@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "c28ea4837432faf2d51729b17a690cbecef6cc0e7e170909c2cc1e7c4e1b5356",
+  "rootSha256": "29b5987eac707053c2b721e007fac61dd2f98f59a4971da1405b90290aec5a4a",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -27,13 +27,13 @@
     },
     {
       "path": "apps/sites/src/archive-stream.js",
-      "sha256": "4488b4b675464f663d0dbe9308477f445b25b1acc1f39a5c17d2a3ad0563e2fe",
-      "bytes": 10215
+      "sha256": "d9b3c7749a32a2f71709671a414155689e389cd9653a6016c808e8ffe0735f82",
+      "bytes": 10448
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "9303c1c32cbac672591427f8df59132a760b39c3aa85b5f22f28fd1184707126",
-      "bytes": 4074
+      "sha256": "8930beaa0399d52678fb7e7d5c7f444c9f6804d58e351e3434a78c677f644314",
+      "bytes": 5053
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -79,6 +79,11 @@
       "path": "apps/sites/src/qa-v2.js",
       "sha256": "a2082de286bf2ecaf30c49e43ac321249f7961837e6d484380ae02b737b085e2",
       "bytes": 1441
+    },
+    {
+      "path": "apps/sites/src/recovery-batch.js",
+      "sha256": "25fe2cc848743140a636b1f49978967b41a1ef0e53c3195263723d55016f875e",
+      "bytes": 52776
     },
     {
       "path": "apps/sites/src/repair.js",
@@ -137,8 +142,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "4befce6d7d679113f13eb73837c10239b9f74f7136a5147d36caa364477dfe51",
-      "bytes": 105045
+      "sha256": "07c7a6696d3145bee75fd05a3e8fb7e9159e04905a181a672846be92a9f0feaa",
+      "bytes": 106190
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -177,8 +182,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "001a8bb398b912c637d39e934d92f022fa5c9b632881336417b228f45d2bce7a",
-      "bytes": 15869
+      "sha256": "45856a4090edb99d5aa1f5877cb9f408cc75bae58c306c17847128beb5d83186",
+      "bytes": 18630
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -212,8 +217,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "13e2f29667b24e7890a0a51964ee3c84af902fd3350824c002bb2479995a26ba",
-      "bytes": 6907
+      "sha256": "b68e8c8de944eb6a042cb91bc63629e5ef227a26bdea54f5bcca050ec70cd2b9",
+      "bytes": 8346
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -392,8 +397,8 @@
     },
     {
       "path": "packages/local/host.ts",
-      "sha256": "deb1304912051e5defa29122180b101d66ecc33a6e436720836e5f6b4c2bbe97",
-      "bytes": 2996
+      "sha256": "7853f0af13665e781af8ddc2e4cb7a209649d835dd80634b1a38800a4af865ed",
+      "bytes": 3302
     },
     {
       "path": "packages/local/http.ts",
@@ -402,8 +407,8 @@
     },
     {
       "path": "packages/local/smoke.ts",
-      "sha256": "ca8a99df02e4b9f8a98a3248391f99b87f217e981310b03a713fe6e6adc9b08c",
-      "bytes": 17149
+      "sha256": "d4ef125873fc15f6829b07a843386906e8335f9b6bdb08257251254395f744fb",
+      "bytes": 18660
     },
     {
       "path": "packages/local/stdio.ts",
@@ -511,6 +516,16 @@
       "bytes": 1892
     },
     {
+      "path": "scripts/noa-infra-002.mjs",
+      "sha256": "e07bff66bb93fdd5490505f32cbc92fe6adaf739a4319a0b74ba96bd43a3f15f",
+      "bytes": 24970
+    },
+    {
+      "path": "scripts/noa-infra-003.mjs",
+      "sha256": "addd870c544f9a78f004c1cc98eae33f0cfbd278cf3abc8ba85a3f65482a4470",
+      "bytes": 17785
+    },
+    {
       "path": "scripts/persona.ts",
       "sha256": "1fb85cb8819531229985c9e8eb631db90b05ef6af900f3881da0296a7aa9609e",
       "bytes": 1616
@@ -537,8 +552,8 @@
     },
     {
       "path": "scripts/test-gate.mjs",
-      "sha256": "520774124741bed00a06b27b72503e0d9a97f2e0c69bf3c80dbdd994000e9b30",
-      "bytes": 3278
+      "sha256": "ecfe9dd9ecacb67d1b8685200f6e316593985380f8b69761483363123ada0ed5",
+      "bytes": 3679
     },
     {
       "path": "scripts/typecheck.mjs",
@@ -597,8 +612,13 @@
     },
     {
       "path": "tests/miniflare-d1.test.ts",
-      "sha256": "fde468d4a752828af5334f54ad60a886502c91cefc8a0270fd50d3eb0ca9f590",
-      "bytes": 2767
+      "sha256": "215dd96a8bd5436f48f5ed1c94757771cda616cbd8bddb052ce9b92b5ab85a4c",
+      "bytes": 5793
+    },
+    {
+      "path": "tests/noa-infra-003.test.ts",
+      "sha256": "4bddfea1dbcac75ceb319dc38567f28debeae6280129b4e021616095978b0d3d",
+      "bytes": 30651
     },
     {
       "path": "tests/phase2.test.ts",

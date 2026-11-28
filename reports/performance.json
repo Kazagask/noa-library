@@ -3,9 +3,9 @@
   "equivalent": true,
   "nodes": 4,
   "edges": 40,
-  "fullScanMs": 0.899,
-  "adjacencyMs": 8.788,
-  "speedup": 0.1,
+  "fullScanMs": 0.083,
+  "adjacencyMs": 11.762,
+  "speedup": 0.01,
   "queries": 4,
   "note": "两侧节点/边集合先断言完全相等，再比较平均耗时；不再用不等价结果做性能结论。"
 }
