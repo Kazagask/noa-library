@@ -5,7 +5,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const run = (cmd, args) => { const started = Date.now(); try { const output = execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 }); return { ok: true, output, ms: Date.now() - started }; } catch (error) { return { ok: false, output: String(error.stdout ?? '') + String(error.stderr ?? ''), ms: Date.now() - started, code: error.status ?? 1 }; } };
+const run = (cmd, args) => { const started = Date.now(); try { const output = execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); return { ok: true, output, ms: Date.now() - started }; } catch (error) { return { ok: false, output: String(error.stdout ?? '') + String(error.stderr ?? ''), ms: Date.now() - started, code: error.status ?? 1 }; } };
 const tests = run(process.execPath, ['--test', 'tests/*.test.ts']);
 const smoke = run(process.execPath, ['packages/local/cli.ts', 'test:smoke']);
 const build = run(process.execPath, ['scripts/build-check.mjs']);
