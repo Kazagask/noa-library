@@ -12,6 +12,7 @@ import {
   recoveryBegin, recoveryPush, recoveryStatus, recoveryFinalize, recoveryAbort
 } from '../apps/sites/src/recovery-batch.js';
 import { unfreezeAuthority } from '../apps/sites/src/storage-v3.js';
+import { initialVault } from '../apps/sites/src/vault.js';
 import { prepareBatches } from '../scripts/noa-infra-003.mjs';
 
 const ROOT = resolve(process.cwd());
@@ -100,6 +101,94 @@ test('INFRA-003 owner/session/abort 安全与事务边界', async () => {
     assert.equal(otherSession.n, 1);
     const pointer = await db.prepare('SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).first();
     assert.deepEqual({ target: pointer.target, frozen: Number(pointer.frozen), generation: pointer.v3_generation }, { target: 'v3', frozen: 1, generation: 'manual-generation' });
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 默认 DEMO 清理仅在隔离鉴权、内容精确匹配且原子条件下执行', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-demo-'));
+  const db = openLocalDb(join(dir, 'demo.sqlite'), join(ROOT, 'apps/sites'));
+  const otherOwner = 'other-owner';
+  const defaultDocument = JSON.stringify(initialVault());
+  try {
+    for (const owner of [DATA_OWNER, otherOwner]) {
+      await db.prepare('INSERT INTO noa_vault(owner_id,version,document) VALUES (?,?,?)').bind(owner, 0, defaultDocument).run();
+    }
+    const batch = makeBatch('b-demo', 0, 'demo');
+    const manifest = makeManifest([batch]);
+    const manifestSha256 = sha256(manifest);
+    const context = { isolated: true, ownerAuthenticated: true };
+    const begin = (ctx: any, sessionId = 'rec-demo') => recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId }, ctx);
+
+    const notIsolated = await begin({ isolated: false, ownerAuthenticated: true });
+    assert.equal(notIsolated.ok, false);
+    assert.equal(notIsolated.code, 'recovery_target_conflict');
+    const notOwner = await begin({ isolated: true, ownerAuthenticated: false });
+    assert.equal(notOwner.ok, false);
+    assert.equal(notOwner.code, 'recovery_target_conflict');
+
+    const tampered = structuredClone(initialVault()) as any;
+    tampered.active.campaignId = 'tampered';
+    await db.prepare('UPDATE noa_vault SET document=? WHERE owner_id=?').bind(JSON.stringify(tampered), DATA_OWNER).run();
+    const wrongContent = await begin(context);
+    assert.equal(wrongContent.ok, false);
+    assert.equal(wrongContent.code, 'recovery_target_conflict');
+    await db.prepare('UPDATE noa_vault SET document=?,version=0 WHERE owner_id=?').bind(defaultDocument, DATA_OWNER).run();
+
+    await db.prepare('INSERT INTO noa_v3_index (owner_id,kind,key,value) VALUES (?,?,?,?)').bind(DATA_OWNER, 'probe', 'demo-v3', '1').run();
+    const withV3 = await begin(context);
+    assert.equal(withV3.ok, false);
+    assert.equal(withV3.code, 'recovery_target_conflict');
+    await db.prepare('DELETE FROM noa_v3_index WHERE owner_id=?').bind(DATA_OWNER).run();
+
+    await db.prepare('INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)').bind(DATA_OWNER, 'v3', 'demo-generation', 1, new Date().toISOString()).run();
+    const withPointer = await begin(context);
+    assert.equal(withPointer.ok, false);
+    assert.equal(withPointer.code, 'recovery_target_conflict');
+    await db.prepare('DELETE FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).run();
+
+    await db.prepare('INSERT INTO noa_recovery_session (owner_id,session_id,manifest_sha256,manifest,state,expected_batches,applied_batches,expected_rows,applied_rows,started_at,finalized_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(DATA_OWNER, 'rec-other', 'manual', '{}', 'finalized', 0, 0, 0, 0, new Date().toISOString(), new Date().toISOString()).run();
+    const withSession = await begin(context);
+    assert.equal(withSession.ok, false);
+    assert.equal(withSession.code, 'recovery_target_conflict');
+    await db.prepare('DELETE FROM noa_recovery_session WHERE session_id=?').bind('rec-other').run();
+
+    const originalBatch = (db as any).batch.bind(db);
+    (db as any).batch = async () => { throw new Error('forced batch failure'); };
+    await assert.rejects(() => begin(context));
+    (db as any).batch = originalBatch;
+    const afterFailure = await db.prepare('SELECT count(*) n FROM noa_vault WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(afterFailure.n, 1);
+    const noSession = await db.prepare('SELECT count(*) n FROM noa_recovery_session WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(noSession.n, 0);
+
+    const rpc = async (env: any, user: string) => {
+      const req = new Request('https://sites.local/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': user },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recovery_begin', arguments: { manifest, manifestSha256, sessionId: 'rec-demo-worker' } } })
+      });
+      const res = await (worker.fetch as any)(req, env, {});
+      const json: any = await res.json();
+      return JSON.parse(json.result.content[0].text);
+    };
+    const base = { DB: db, NOA_REPAIR_OWNER: CALLER, NOA_ALLOW_LEGACY_GOVERNANCE: '0' };
+    const wrongCaller = await rpc({ ...base, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER }, 'other-user');
+    assert.equal(wrongCaller.ok, false);
+    assert.equal(wrongCaller.code, 'forbidden');
+    const workerNotIsolated = await rpc({ ...base, NOA_RECOVERY_OWNER: DATA_OWNER }, CALLER);
+    assert.equal(workerNotIsolated.ok, false);
+    assert.equal(workerNotIsolated.code, 'recovery_not_allowed');
+
+    const workerBegin = await rpc({ ...base, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER }, CALLER);
+    assert.equal(workerBegin.ok, true, JSON.stringify(workerBegin));
+    assert.equal(workerBegin.data.defaultDemoCleaned, true);
+    const cleaned = await db.prepare('SELECT count(*) n FROM noa_vault WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(cleaned.n, 0);
+    const untouched = await db.prepare('SELECT document FROM noa_vault WHERE owner_id=?').bind(otherOwner).first();
+    assert.equal(untouched.document, defaultDocument);
+    const created = await db.prepare('SELECT count(*) n FROM noa_recovery_session WHERE session_id=?').bind('rec-demo-worker').first();
+    assert.equal(created.n, 1);
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

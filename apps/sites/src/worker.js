@@ -76,7 +76,7 @@ async function executeTool(env,owner,params) {
     if (name.startsWith('recovery_')) {
       if (!allowGM || !env.NOA_REPAIR_OWNER || owner!==env.NOA_REPAIR_OWNER) throw new VaultError('forbidden','恢复接口需要 Sites 验证的所有者身份',403);
       if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return fail('recovery_not_allowed','恢复接口仅允许隔离恢复环境执行');
-      const result=await recoveryTool(env.DB,env.NOA_RECOVERY_OWNER,name,args);
+      const result=await recoveryTool(env.DB,env.NOA_RECOVERY_OWNER,name,args,{ isolated:env.NOA_RECOVERY_MODE==='isolated', ownerAuthenticated:allowGM });
       return result.ok?ok(withRelease(result.data)):result;
     }
     const isQA=isQaId(args.campaignId);

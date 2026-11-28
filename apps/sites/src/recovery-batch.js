@@ -1,6 +1,7 @@
 import { sha256, hashText, stableStringify, ok, fail, isObject } from '../../../packages/core/shared.ts';
 import { documentV3 } from './storage-v3.js';
 import { stateFromComponents } from './state-core.js';
+import { initialVault } from './vault.js';
 
 /**
  * NOA-INFRA-003: minimum structured batch recovery.
@@ -54,13 +55,21 @@ export const RECOVERY_TABLES = Object.freeze({
 // Authority tables are never pushed: the pointer is published only by finalize,
 // and the smoke marker is owned by the separate unfreeze boundary.
 const SKIP_TABLES = new Set(['noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard']);
+// Every known business/authority/recovery table except noa_vault must be empty
+// before the tightly scoped default-DEMO cleanup is allowed.
+const DEFAULT_DEMO_EMPTY_TABLES = Object.freeze([...new Set([
+  ...Object.keys(RECOVERY_TABLES).filter(table => table !== 'noa_vault'),
+  'noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard',
+  'noa_recovery_session', 'noa_recovery_batch', 'noa_recovery_batch_payload', 'noa_recovery_cas_guard'
+])]);
 const utf8 = value => new TextEncoder().encode(value).length;
 
 export const RECOVERY_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS noa_recovery_session (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, state TEXT NOT NULL, expected_batches INTEGER NOT NULL, applied_batches INTEGER NOT NULL DEFAULT 0, expected_rows INTEGER NOT NULL, applied_rows INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, finalized_at TEXT, PRIMARY KEY(owner_id,session_id))',
   'CREATE UNIQUE INDEX IF NOT EXISTS noa_recovery_active_session ON noa_recovery_session(owner_id) WHERE state=\'applying\'',
   'CREATE TABLE IF NOT EXISTS noa_recovery_batch (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, ordinal INTEGER NOT NULL, sha256 TEXT NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, state TEXT NOT NULL, applied_at TEXT, PRIMARY KEY(owner_id,session_id,batch_id))',
-  'CREATE TABLE IF NOT EXISTS noa_recovery_batch_payload (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,batch_id))'
+  'CREATE TABLE IF NOT EXISTS noa_recovery_batch_payload (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,batch_id))',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_cas_guard (success INTEGER CHECK(success=1))'
 ];
 
 const statementMeta = new WeakMap();
@@ -181,8 +190,31 @@ async function authorityState(db, dataOwner) {
 
 const isUniqueConflict = error => /UNIQUE constraint failed/i.test(String(error?.message ?? error));
 
+/**
+ * Inspect the only tolerated pre-existing state in a freshly provisioned
+ * isolated D1: one untouched default DEMO vault row for the recovery owner.
+ * Other owners are never inspected for cleanup or deleted.
+ */
+async function inspectDefaultDemo(db, dataOwner, allowCleanup) {
+  const rows = await q(db, 'SELECT version,document FROM noa_vault WHERE owner_id=?', dataOwner).all();
+  if (rows.results.length === 0) return ok({ cleanup: false, document: null });
+  if (!allowCleanup) return fail('recovery_target_conflict', `目标库已存在 ${dataOwner} 的 noa_vault 数据，拒绝覆盖`);
+  if (rows.results.length !== 1) return fail('recovery_target_conflict', '默认 DEMO 记录数量不符合预期');
+  const row = rows.results[0];
+  if (Number(row.version) !== 0) return fail('recovery_target_conflict', '默认 DEMO 版本不是 0');
+  let document;
+  try { document = JSON.parse(row.document); } catch { return fail('recovery_target_conflict', '默认 DEMO 文档无法解析'); }
+  if (stableStringify(document) !== stableStringify(initialVault())) return fail('recovery_target_conflict', '默认 DEMO 内容与 seed 不一致');
+  for (const table of DEFAULT_DEMO_EMPTY_TABLES) {
+    const exists = await q(db, `SELECT 1 AS ok FROM "${table}" LIMIT 1`).first();
+    if (exists) return fail('recovery_target_conflict', `默认 DEMO 之外仍存在 ${table} 数据`);
+  }
+  return ok({ cleanup: true, document: row.document });
+}
+
 async function assertTargetEmpty(db, dataOwner) {
-  const tables = [...Object.keys(RECOVERY_TABLES), 'noa_authority_pointer', 'noa_authority_smoke'];
+  // noa_vault is validated separately by inspectDefaultDemo.
+  const tables = [...Object.keys(RECOVERY_TABLES).filter(table => table !== 'noa_vault'), 'noa_authority_pointer', 'noa_authority_smoke'];
   for (const table of tables) {
     const exists = await q(db, `SELECT 1 AS ok FROM "${table}" WHERE owner_id=? LIMIT 1`, dataOwner).first();
     if (exists) return fail('recovery_target_conflict', `目标库已存在 ${table} 数据，拒绝覆盖`);
@@ -190,7 +222,7 @@ async function assertTargetEmpty(db, dataOwner) {
   return ok({});
 }
 
-export async function recoveryBegin(db, dataOwner, args = {}) {
+export async function recoveryBegin(db, dataOwner, args = {}, context = {}) {
   await ensureRecoverySchema(db);
   const checked = validateManifest(args.manifest, dataOwner);
   if (!checked.ok) return checked;
@@ -207,19 +239,31 @@ export async function recoveryBegin(db, dataOwner, args = {}) {
   }
   const active = await q(db, 'SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? LIMIT 1', dataOwner, 'applying').first();
   if (active) return fail('recovery_session_conflict', `dataOwner ${dataOwner} 已有活动恢复会话 ${active.session_id}`);
+  const allowDefaultDemoCleanup = context.isolated === true && context.ownerAuthenticated === true;
+  const demo = await inspectDefaultDemo(db, dataOwner, allowDefaultDemoCleanup);
+  if (!demo.ok) return demo;
   const conflict = await assertTargetEmpty(db, dataOwner);
   if (!conflict.ok) return conflict;
 
   const expectedBatches = manifest.batches.length;
   const expectedRows = manifest.batches.reduce((n, batch) => n + batch.rows, 0);
+  const sessionValues = [dataOwner, sessionId, manifestSha256, stableStringify(manifest), 'applying', expectedBatches, 0, expectedRows, 0, new Date().toISOString()];
+  const sessionInsert = q(db, 'INSERT INTO noa_recovery_session VALUES (?,?,?,?,?,?,?,?,?,?,NULL)', ...sessionValues);
   try {
-    await q(db, 'INSERT INTO noa_recovery_session VALUES (?,?,?,?,?,?,?,?,?,?,NULL)',
-      dataOwner, sessionId, manifestSha256, stableStringify(manifest), 'applying', expectedBatches, 0, expectedRows, 0, new Date().toISOString()).run();
+    if (demo.data.cleanup) {
+      await db.batch([
+        q(db, 'DELETE FROM noa_vault WHERE owner_id=? AND version=0 AND document=?', dataOwner, demo.data.document),
+        // CHECK(success=1) makes the batch fail if the exact DEMO row survived.
+        q(db, 'INSERT INTO noa_recovery_cas_guard SELECT CASE WHEN (SELECT count(*) FROM noa_vault WHERE owner_id=?) = 0 THEN 1 ELSE 0 END', dataOwner),
+        q(db, 'DELETE FROM noa_recovery_cas_guard'),
+        sessionInsert
+      ]);
+    } else await sessionInsert.run();
   } catch (error) {
     if (isUniqueConflict(error)) return fail('recovery_session_conflict', `dataOwner ${dataOwner} 已有活动恢复会话`);
     throw error;
   }
-  return ok({ sessionId, state: 'applying', appliedBatches: 0, expectedBatches, appliedRows: 0, expectedRows, manifestSha256, duplicate: false });
+  return ok({ sessionId, state: 'applying', appliedBatches: 0, expectedBatches, appliedRows: 0, expectedRows, manifestSha256, duplicate: false, defaultDemoCleaned: demo.data.cleanup });
 }
 
 export async function recoveryPush(db, dataOwner, args = {}) {
@@ -394,9 +438,9 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
   return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });
 }
 
-export async function recoveryTool(db, dataOwner, name, args) {
+export async function recoveryTool(db, dataOwner, name, args, context = {}) {
   switch (name) {
-    case 'recovery_begin': return recoveryBegin(db, dataOwner, args);
+    case 'recovery_begin': return recoveryBegin(db, dataOwner, args, context);
     case 'recovery_push': return recoveryPush(db, dataOwner, args);
     case 'recovery_status': return recoveryStatus(db, dataOwner, args);
     case 'recovery_finalize': return recoveryFinalize(db, dataOwner, args);
