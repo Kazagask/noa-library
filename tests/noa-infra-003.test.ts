@@ -51,6 +51,58 @@ test('INFRA-003 白名单拒绝任意表与字段', () => {
   assert.equal(wrongField.code, 'recovery_field_not_allowed');
 });
 
+test('INFRA-003 owner/session/abort 安全与事务边界', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-boundary-'));
+  const db = openLocalDb(join(dir, 'boundary.sqlite'), join(ROOT, 'apps/sites'));
+  try {
+    const wrongBatch = makeBatch('b-wrong', 0, 'wrong');
+    wrongBatch.records[0].rows[0][0] = 'other-owner';
+    const wrongManifest = makeManifest([wrongBatch]);
+    const wrongBegin = await recoveryBegin(db, DATA_OWNER, { manifest: wrongManifest, manifestSha256: sha256(wrongManifest), sessionId: 'rec-wrong' });
+    assert.equal(wrongBegin.ok, true, JSON.stringify(wrongBegin));
+    const wrongPush = await recoveryPush(db, DATA_OWNER, {
+      sessionId: 'rec-wrong', batchId: 'b-wrong', sha256: recoveryBatchSha256(wrongBatch), batch: wrongBatch
+    });
+    assert.equal(wrongPush.ok, false);
+    assert.equal(wrongPush.code, 'recovery_owner_mismatch');
+    const wrongRows = await db.prepare('SELECT count(*) n FROM noa_v3_index WHERE key=?').bind('wrong').first();
+    assert.equal(wrongRows.n, 0);
+    await recoveryAbort(db, DATA_OWNER, { sessionId: 'rec-wrong' });
+
+    const batch = makeBatch('b-a', 0, 'boundary-a');
+    const manifest = makeManifest([batch]);
+    const manifestSha256 = sha256(manifest);
+    const first = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId: 'rec-a' });
+    assert.equal(first.ok, true, JSON.stringify(first));
+    const second = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId: 'rec-b-active' });
+    assert.equal(second.ok, false);
+    assert.equal(second.code, 'recovery_session_conflict');
+
+    // A non-active session and published authority are independent of this session.
+    await db.prepare('INSERT INTO noa_recovery_session (owner_id,session_id,manifest_sha256,manifest,state,expected_batches,applied_batches,expected_rows,applied_rows,started_at,finalized_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(DATA_OWNER, 'rec-b-finalized', 'manual', '{}', 'finalized', 0, 0, 0, 0, new Date().toISOString(), new Date().toISOString()).run();
+    await db.prepare('INSERT INTO noa_v3_index (owner_id,kind,key,value) VALUES (?,?,?,?)')
+      .bind(DATA_OWNER, 'probe', 'boundary-b', '1').run();
+    await db.prepare('INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)')
+      .bind(DATA_OWNER, 'v3', 'manual-generation', 1, new Date().toISOString()).run();
+
+    const digest = recoveryBatchSha256(batch) as any;
+    const pushed = await recoveryPush(db, DATA_OWNER, { sessionId: 'rec-a', batchId: 'b-a', sha256: digest, batch });
+    assert.equal(pushed.ok, true, JSON.stringify(pushed));
+    const aborted = await recoveryAbort(db, DATA_OWNER, { sessionId: 'rec-a' });
+    assert.equal(aborted.ok, true, JSON.stringify(aborted));
+
+    const ownRow = await db.prepare('SELECT count(*) n FROM noa_v3_index WHERE key=?').bind('boundary-a').first();
+    assert.equal(ownRow.n, 0);
+    const otherRow = await db.prepare('SELECT count(*) n FROM noa_v3_index WHERE key=?').bind('boundary-b').first();
+    assert.equal(otherRow.n, 1);
+    const otherSession = await db.prepare('SELECT count(*) n FROM noa_recovery_session WHERE session_id=?').bind('rec-b-finalized').first();
+    assert.equal(otherSession.n, 1);
+    const pointer = await db.prepare('SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.deepEqual({ target: pointer.target, frozen: Number(pointer.frozen), generation: pointer.v3_generation }, { target: 'v3', frozen: 1, generation: 'manual-generation' });
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲突拒绝', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-unit-'));
   const db = openLocalDb(join(dir, 'unit.sqlite'), join(ROOT, 'apps/sites'));
@@ -91,7 +143,7 @@ test('INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲�
 
     const targetConflict = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId: 'rec-conflict' });
     assert.equal(targetConflict.ok, false);
-    assert.equal(targetConflict.code, 'recovery_target_conflict');
+    assert.equal(targetConflict.code, 'recovery_session_conflict');
 
     const aborted = await recoveryAbort(db, DATA_OWNER, { sessionId: begun.data.sessionId });
     assert.equal(aborted.ok, true, JSON.stringify(aborted));
@@ -205,6 +257,11 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(finalized.data.authority.target, 'v3');
     assert.equal(finalized.data.authority.frozen, 1);
     assert.ok(finalized.data.checks > 30);
+
+    const replay = await call('recovery_finalize', { sessionId });
+    assert.equal(replay.ok, true, JSON.stringify(replay));
+    assert.equal(replay.data.duplicate, true);
+    assert.deepEqual(replay.data.authority, finalized.data.authority);
 
     const read = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
     assert.equal(read.ok, true, JSON.stringify(read));

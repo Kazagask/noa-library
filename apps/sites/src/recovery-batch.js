@@ -58,7 +58,9 @@ const utf8 = value => new TextEncoder().encode(value).length;
 
 export const RECOVERY_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS noa_recovery_session (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, state TEXT NOT NULL, expected_batches INTEGER NOT NULL, applied_batches INTEGER NOT NULL DEFAULT 0, expected_rows INTEGER NOT NULL, applied_rows INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, finalized_at TEXT, PRIMARY KEY(owner_id,session_id))',
-  'CREATE TABLE IF NOT EXISTS noa_recovery_batch (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, ordinal INTEGER NOT NULL, sha256 TEXT NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, state TEXT NOT NULL, applied_at TEXT, PRIMARY KEY(owner_id,session_id,batch_id))'
+  'CREATE UNIQUE INDEX IF NOT EXISTS noa_recovery_active_session ON noa_recovery_session(owner_id) WHERE state=\'applying\'',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_batch (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, ordinal INTEGER NOT NULL, sha256 TEXT NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, state TEXT NOT NULL, applied_at TEXT, PRIMARY KEY(owner_id,session_id,batch_id))',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_batch_payload (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,batch_id))'
 ];
 
 const statementMeta = new WeakMap();
@@ -92,7 +94,7 @@ function normalizeValue(value, table, column) {
 }
 
 /** Canonicalize a batch before hashing or binding. Shared by Worker and CLI. */
-export function normalizeBatch(batch) {
+export function normalizeBatch(batch, expectedOwner = null) {
   if (!isObject(batch) || batch.format !== RECOVERY_BATCH_FORMAT || batch.version !== 1) return fail('recovery_invalid_batch', '批量格式不支持');
   if (typeof batch.batchId !== 'string' || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(batch.batchId)) return fail('recovery_invalid_batch', 'batchId 非法');
   if (!Number.isInteger(batch.ordinal) || batch.ordinal < 0) return fail('recovery_invalid_batch', 'ordinal 非法');
@@ -110,6 +112,11 @@ export function normalizeBatch(batch) {
     const values = [];
     for (const row of record.rows) {
       if (!Array.isArray(row) || row.length !== record.columns.length) return fail('recovery_invalid_batch', `${record.table} 行列数不一致`);
+      if (expectedOwner !== null) {
+        const ownerIndex = record.columns.indexOf(OWNER_TABLE);
+        if (ownerIndex < 0) return fail('recovery_owner_required', `${record.table} 缺少 owner_id`);
+        if (row[ownerIndex] !== expectedOwner) return fail('recovery_owner_mismatch', `${record.table} 包含非 ${expectedOwner} 的 owner_id`);
+      }
       const normalized = [];
       for (let i = 0; i < row.length; i++) {
         const value = normalizeValue(row[i], record.table, record.columns[i]);
@@ -127,8 +134,8 @@ export function normalizeBatch(batch) {
   return ok({ ...canonical, bytes, rows });
 }
 
-export function recoveryBatchSha256(batch) {
-  const normalized = normalizeBatch(batch);
+export function recoveryBatchSha256(batch, expectedOwner = null) {
+  const normalized = normalizeBatch(batch, expectedOwner);
   if (!normalized.ok) return null;
   return sha256({ format: RECOVERY_BATCH_FORMAT, version: 1, batchId: normalized.data.batchId, ordinal: normalized.data.ordinal, records: normalized.data.records });
 }
@@ -167,6 +174,13 @@ async function loadSession(db, dataOwner, sessionId) {
   return ok({ row, manifest: JSON.parse(row.manifest) });
 }
 
+async function authorityState(db, dataOwner) {
+  const pointer = await q(db, 'SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?', dataOwner).first();
+  return pointer ? { target: pointer.target, frozen: Number(pointer.frozen), generation: pointer.v3_generation } : null;
+}
+
+const isUniqueConflict = error => /UNIQUE constraint failed/i.test(String(error?.message ?? error));
+
 async function assertTargetEmpty(db, dataOwner) {
   const tables = [...Object.keys(RECOVERY_TABLES), 'noa_authority_pointer', 'noa_authority_smoke'];
   for (const table of tables) {
@@ -191,29 +205,37 @@ export async function recoveryBegin(db, dataOwner, args = {}) {
     if (existing.manifest_sha256 !== manifestSha256) return fail('recovery_session_conflict', '会话已绑定其他清单');
     return ok({ sessionId, state: existing.state, appliedBatches: existing.applied_batches, expectedBatches: existing.expected_batches, appliedRows: existing.applied_rows, expectedRows: existing.expected_rows, manifestSha256, duplicate: true });
   }
+  const active = await q(db, 'SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? LIMIT 1', dataOwner, 'applying').first();
+  if (active) return fail('recovery_session_conflict', `dataOwner ${dataOwner} 已有活动恢复会话 ${active.session_id}`);
   const conflict = await assertTargetEmpty(db, dataOwner);
   if (!conflict.ok) return conflict;
 
   const expectedBatches = manifest.batches.length;
   const expectedRows = manifest.batches.reduce((n, batch) => n + batch.rows, 0);
-  await q(db, 'INSERT INTO noa_recovery_session VALUES (?,?,?,?,?,?,?,?,?,?,NULL)',
-    dataOwner, sessionId, manifestSha256, stableStringify(manifest), 'applying', expectedBatches, 0, expectedRows, 0, new Date().toISOString()).run();
+  try {
+    await q(db, 'INSERT INTO noa_recovery_session VALUES (?,?,?,?,?,?,?,?,?,?,NULL)',
+      dataOwner, sessionId, manifestSha256, stableStringify(manifest), 'applying', expectedBatches, 0, expectedRows, 0, new Date().toISOString()).run();
+  } catch (error) {
+    if (isUniqueConflict(error)) return fail('recovery_session_conflict', `dataOwner ${dataOwner} 已有活动恢复会话`);
+    throw error;
+  }
   return ok({ sessionId, state: 'applying', appliedBatches: 0, expectedBatches, appliedRows: 0, expectedRows, manifestSha256, duplicate: false });
 }
 
 export async function recoveryPush(db, dataOwner, args = {}) {
+  await ensureRecoverySchema(db);
   const session = await loadSession(db, dataOwner, args.sessionId);
   if (!session.ok) return session;
   if (session.data.row.state === 'finalized') return fail('recovery_session_finalized', '会话已 finalize，禁止继续推送');
   if (session.data.row.state === 'aborted') return fail('recovery_session_aborted', '会话已 abort');
-  const normalized = normalizeBatch(args.batch);
+  const normalized = normalizeBatch(args.batch, dataOwner);
   if (!normalized.ok) return normalized;
   const batch = normalized.data;
   const expected = session.data.manifest.batches.find(row => row.batchId === batch.batchId);
   if (!expected) return fail('recovery_batch_unknown', `批次 ${batch.batchId} 不在清单`);
   if (expected.ordinal !== batch.ordinal) return fail('recovery_ordinal_conflict', `批次 ${batch.batchId} ordinal 不匹配`);
   if (expected.rows !== batch.rows) return fail('recovery_row_count', `批次 ${batch.batchId} 行数不匹配`);
-  const digest = recoveryBatchSha256(batch);
+  const digest = recoveryBatchSha256(batch, dataOwner);
   if (digest !== expected.sha256) return fail('recovery_sha256_mismatch', `批次 ${batch.batchId} SHA-256 与清单不一致`);
   if (args.sha256 !== digest) return fail('recovery_sha256_mismatch', `批次 ${batch.batchId} 提交 SHA-256 不一致`);
 
@@ -230,12 +252,13 @@ export async function recoveryPush(db, dataOwner, args = {}) {
     const sql = `INSERT OR REPLACE INTO "${record.table}" (${columns}) VALUES (${placeholders})`;
     for (const row of record.rows) statements.push(q(db, sql, ...row));
   }
-  if (statements.length > RECOVERY_LIMITS.maxStatementsPerBatch - 2) return fail('recovery_too_many_statements', `单批语句数超出 ${RECOVERY_LIMITS.maxStatementsPerBatch - 2}`);
+  if (statements.length > RECOVERY_LIMITS.maxStatementsPerBatch - 3) return fail('recovery_too_many_statements', `单批语句数超出 ${RECOVERY_LIMITS.maxStatementsPerBatch - 3}`);
   const bytes = statements.reduce((n, statement) => n + bytesOf(statement), 0);
   if (bytes > RECOVERY_LIMITS.maxPayloadBytes) return fail('recovery_batch_too_large', `单批语句 ${bytes} bytes 超出上限`);
   const at = new Date().toISOString();
   statements.push(
     q(db, 'INSERT INTO noa_recovery_batch VALUES (?,?,?,?,?,?,?,?,?)', dataOwner, args.sessionId, batch.batchId, batch.ordinal, digest, batch.rows, batch.bytes, 'applied', at),
+    q(db, 'INSERT INTO noa_recovery_batch_payload VALUES (?,?,?,?)', dataOwner, args.sessionId, batch.batchId, stableStringify(batch.records)),
     q(db, 'UPDATE noa_recovery_session SET applied_batches=applied_batches+1, applied_rows=applied_rows+? WHERE owner_id=? AND session_id=?', batch.rows, dataOwner, args.sessionId)
   );
   await db.batch(statements);
@@ -246,13 +269,12 @@ export async function recoveryStatus(db, dataOwner, args = {}) {
   const session = await loadSession(db, dataOwner, args.sessionId);
   if (!session.ok) return session;
   const batches = await q(db, 'SELECT batch_id,ordinal,sha256,rows,state FROM noa_recovery_batch WHERE owner_id=? AND session_id=? ORDER BY ordinal', dataOwner, args.sessionId).all();
-  const pointer = await q(db, 'SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?', dataOwner).first();
   return ok({
     sessionId: args.sessionId, state: session.data.row.state,
     appliedBatches: session.data.row.applied_batches, expectedBatches: session.data.row.expected_batches,
     appliedRows: session.data.row.applied_rows, expectedRows: session.data.row.expected_rows,
     manifestSha256: session.data.row.manifest_sha256, applied: batches.results.map(row => row.batch_id),
-    authority: pointer ? { target: pointer.target, frozen: Number(pointer.frozen), generation: pointer.v3_generation } : null
+    authority: await authorityState(db, dataOwner)
   });
 }
 
@@ -318,7 +340,10 @@ async function verifyEvidence(db, dataOwner, evidence) {
 export async function recoveryFinalize(db, dataOwner, args = {}) {
   const session = await loadSession(db, dataOwner, args.sessionId);
   if (!session.ok) return session;
-  if (session.data.row.state === 'finalized') return ok({ sessionId: args.sessionId, state: 'finalized', duplicate: true, checks: [] });
+  if (session.data.row.state === 'finalized') return ok({
+    sessionId: args.sessionId, state: 'finalized', duplicate: true,
+    authority: await authorityState(db, dataOwner), checks: 0, failed: 0
+  });
   if (session.data.row.state !== 'applying') return fail('recovery_session_invalid', `会话状态 ${session.data.row.state} 不可 finalize`);
   if (session.data.row.applied_batches !== session.data.row.expected_batches || session.data.row.applied_rows !== session.data.row.expected_rows) {
     return fail('recovery_incomplete', `尚有 ${session.data.row.expected_batches - session.data.row.applied_batches} 批未导入`);
@@ -334,22 +359,39 @@ export async function recoveryFinalize(db, dataOwner, args = {}) {
     q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', dataOwner, 'v3', migration.generation, 1, at),
     q(db, 'UPDATE noa_recovery_session SET state=?,finalized_at=? WHERE owner_id=? AND session_id=?', 'finalized', at, dataOwner, args.sessionId)
   ]);
-  return ok({ sessionId: args.sessionId, state: 'finalized', authority: { target: 'v3', frozen: 1, generation: migration.generation }, checks: checks.length, failed: 0 });
+  return ok({ sessionId: args.sessionId, state: 'finalized', authority: await authorityState(db, dataOwner), checks: checks.length, failed: 0 });
 }
 
 export async function recoveryAbort(db, dataOwner, args = {}) {
+  await ensureRecoverySchema(db);
   const session = await loadSession(db, dataOwner, args.sessionId);
   if (!session.ok) return session;
   if (session.data.row.state === 'finalized') return fail('recovery_session_finalized', '已发布权威指针，禁止 abort');
-  const statements = [];
-  for (const table of [...Object.keys(RECOVERY_TABLES), 'noa_authority_pointer', 'noa_authority_smoke']) {
-    statements.push(q(db, `DELETE FROM "${table}" WHERE owner_id=?`, dataOwner));
+  const payloads = await q(db, 'SELECT b.ordinal,p.payload FROM noa_recovery_batch_payload p JOIN noa_recovery_batch b ON b.owner_id=p.owner_id AND b.session_id=p.session_id AND b.batch_id=p.batch_id WHERE p.owner_id=? AND p.session_id=? ORDER BY b.ordinal', dataOwner, args.sessionId).all();
+  const deletes = [];
+  for (const entry of payloads.results) {
+    const canonical = {
+      format: RECOVERY_BATCH_FORMAT, version: 1,
+      batchId: `abort-${entry.ordinal}`, ordinal: entry.ordinal,
+      records: JSON.parse(entry.payload)
+    };
+    const normalized = normalizeBatch(canonical, dataOwner);
+    if (!normalized.ok) return normalized;
+    for (const record of normalized.data.records) {
+      const where = record.columns.map(name => `"${name}" IS ?`).join(' AND ');
+      const sql = `DELETE FROM "${record.table}" WHERE ${where}`;
+      for (const row of record.rows) deletes.push(q(db, sql, ...row));
+    }
   }
-  statements.push(q(db, 'DELETE FROM noa_recovery_batch WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId));
-  statements.push(q(db, 'DELETE FROM noa_recovery_session WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId));
-  if (statements.length > RECOVERY_LIMITS.maxStatementsPerBatch) return fail('recovery_abort_too_large', 'abort 语句数超限');
-  await db.batch(statements);
-  return ok({ sessionId: args.sessionId, state: 'aborted', removedTables: statements.length - 2 });
+  for (let i = 0; i < deletes.length; i += RECOVERY_LIMITS.maxRowsPerBatch) {
+    await db.batch(deletes.slice(i, i + RECOVERY_LIMITS.maxRowsPerBatch));
+  }
+  await db.batch([
+    q(db, 'DELETE FROM noa_recovery_batch_payload WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId),
+    q(db, 'DELETE FROM noa_recovery_batch WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId),
+    q(db, 'DELETE FROM noa_recovery_session WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId)
+  ]);
+  return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });
 }
 
 export async function recoveryTool(db, dataOwner, name, args) {
