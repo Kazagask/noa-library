@@ -23,7 +23,7 @@ const flag = (name, fallback = '') => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? (process.argv[i + 1] ?? fallback) : fallback;
 };
-const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize']);
+const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize', 'recovery_repair_demo']);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function fail(message) { throw new Error(message); }
@@ -345,10 +345,21 @@ async function machineFinalize() {
   out('machine-finalize', report);
 }
 
+async function machineRepairDemo() {
+  const { dir, manifest, sessionId } = machineSession();
+  const manifestSha256 = sha256(manifest);
+  const response = await callMaintenance('recovery_repair_demo', { sessionId, manifestSha256 });
+  if (!response.ok) fail(`repair-demo 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
+  const report = { sessionId, manifestSha256, ...response.data };
+  writeFileSync(join(dir, 'repair-demo-report.json'), JSON.stringify(report, null, 2) + '\n');
+  out('repair-demo', report);
+}
+
 const handlers = {
   prepare, import: importBatches,
   status: () => simpleCommand('status'), finalize: () => simpleCommand('finalize'), abort: () => simpleCommand('abort'),
-  'machine-status': machineStatus, verify: machineVerify, 'machine-verify': machineVerify, 'machine-finalize': machineFinalize
+  'machine-status': machineStatus, verify: machineVerify, 'machine-verify': machineVerify, 'machine-finalize': machineFinalize,
+  'repair-demo': machineRepairDemo
 };
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {

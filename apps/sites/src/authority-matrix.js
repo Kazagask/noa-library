@@ -34,6 +34,7 @@ export const AUTHORITY_MATRIX = {
   recovery_status: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
   recovery_verify: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'cursor', idempotency: 'required' },
   recovery_finalize: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'evidence', idempotency: 'required' },
+  recovery_repair_demo: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
   recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' }
 };
 

@@ -64,6 +64,10 @@ const DEFAULT_DEMO_EMPTY_TABLES = Object.freeze([...new Set([
   'noa_recovery_session', 'noa_recovery_batch', 'noa_recovery_batch_payload', 'noa_recovery_cas_guard'
 ])]);
 const utf8 = value => new TextEncoder().encode(value).length;
+// INFRA-004: hosted evidence for the single stray initialVault() DEMO row.
+const INFRA004_DEMO_ROW_SHA256 = 'c6b6271f00f0c35d6228d62061008d6023622b3db12f6a563f24a80a90358442';
+const INFRA004_EXPECTED_BATCHES = 397;
+const INFRA004_EXPECTED_ROWS = 15182;
 
 export const RECOVERY_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS noa_recovery_session (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, state TEXT NOT NULL, expected_batches INTEGER NOT NULL, applied_batches INTEGER NOT NULL DEFAULT 0, expected_rows INTEGER NOT NULL, applied_rows INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, finalized_at TEXT, PRIMARY KEY(owner_id,session_id))',
@@ -326,6 +330,74 @@ export async function recoveryStatus(db, dataOwner, args = {}) {
     authority: await authorityState(db, dataOwner),
     verification: await verificationSummary(db, dataOwner, args.sessionId, session.data.manifest)
   });
+}
+
+/**
+ * INFRA-004 one-shot repair: delete only the known stray initialVault() DEMO
+ * row and its failed table:noa_vault evidence. Every other segment, owner,
+ * recovery row and the original manifest are untouched. All preconditions are
+ * re-checked inside the same D1 atomic batch with CHECK(success=1) guards.
+ */
+export async function recoveryRepairDemo(db, dataOwner, args = {}, context = {}) {
+  await ensureRecoverySchema(db);
+  if (context.isolated !== true || context.ownerAuthenticated !== true)
+    return fail('forbidden', 'DEMO 修复仅允许隔离恢复环境的所有者调用');
+  const session = await loadSession(db, dataOwner, args.sessionId);
+  if (!session.ok) return session;
+  if (session.data.row.state !== 'applying') return fail('recovery_session_invalid', `会话状态 ${session.data.row.state} 不可修复`);
+  const manifestSha256 = session.data.row.manifest_sha256;
+  if (args.manifestSha256 !== manifestSha256 || sha256(session.data.manifest) !== manifestSha256)
+    return fail('recovery_manifest_hash', '原 Manifest 哈希不匹配');
+  const vaultEvidence = session.data.manifest.evidence?.tableHashes?.noa_vault;
+  if (!vaultEvidence || Number(vaultEvidence.rows) !== 0 || vaultEvidence.sha256 !== sha256([]))
+    return fail('recovery_manifest_vault_conflict', '原 Manifest 预期 noa_vault 非零行');
+  if (await q(db, 'SELECT 1 FROM noa_authority_pointer WHERE owner_id=?', dataOwner).first())
+    return fail('recovery_authority_conflict', '权威指针已发布，禁止 DEMO 修复');
+  const row = session.data.row;
+  if (Number(row.expected_batches) !== INFRA004_EXPECTED_BATCHES || Number(row.applied_batches) !== INFRA004_EXPECTED_BATCHES
+    || Number(row.expected_rows) !== INFRA004_EXPECTED_ROWS || Number(row.applied_rows) !== INFRA004_EXPECTED_ROWS)
+    return fail('recovery_repair_precondition', '恢复会话批次或行数不符合已验收基线');
+  const applied = await q(db, 'SELECT count(*) n,COALESCE(sum(rows),0) total FROM noa_recovery_batch WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId).first();
+  if (Number(applied.n) !== INFRA004_EXPECTED_BATCHES || Number(applied.total) !== INFRA004_EXPECTED_ROWS)
+    return fail('recovery_repair_precondition', '已应用批次记录不符合已验收基线');
+  const vaultRows = (await q(db, 'SELECT owner_id,version,document FROM noa_vault WHERE owner_id=?', dataOwner).all()).results;
+  const evidence = await q(db, "SELECT status,cursor,data,checks FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment='table:noa_vault'", dataOwner, args.sessionId).first();
+  if (vaultRows.length === 0 && !evidence) return ok({ sessionId: args.sessionId, duplicate: true, cleaned: false, manifestSha256 });
+  if (vaultRows.length !== 1 || !evidence) return fail('recovery_repair_precondition', '额外记录或失败校验证据不完整');
+  const extra = vaultRows[0];
+  const document = JSON.stringify(initialVault());
+  if (Number(extra.version) !== 0 || extra.document !== document || sha256([extra]) !== INFRA004_DEMO_ROW_SHA256)
+    return fail('recovery_repair_precondition', '额外记录不是标准 initialVault() DEMO');
+  let checks;
+  try { checks = JSON.parse(evidence.checks ?? '[]'); } catch { return fail('recovery_repair_precondition', '失败校验证据无法解析'); }
+  const failed = checks.find(entry => entry.name === 'table:noa_vault' && entry.ok === false
+    && Number(entry.actualRows) === 1 && Number(entry.expectedRows) === 0
+    && entry.actualSha256 === INFRA004_DEMO_ROW_SHA256);
+  if (evidence.status !== 'done' || !failed) return fail('recovery_repair_precondition', 'table:noa_vault 失败证据不匹配');
+  const guard = (sql, ...params) => q(db, `INSERT INTO noa_recovery_cas_guard SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END`, ...params);
+  const unguard = () => q(db, 'DELETE FROM noa_recovery_cas_guard');
+  const statements = [
+    guard('NOT EXISTS (SELECT 1 FROM noa_authority_pointer WHERE owner_id=?)', dataOwner), unguard(),
+    guard("(SELECT state FROM noa_recovery_session WHERE owner_id=? AND session_id=?)='applying'", dataOwner, args.sessionId), unguard(),
+    guard('(SELECT manifest_sha256 FROM noa_recovery_session WHERE owner_id=? AND session_id=?)=?', dataOwner, args.sessionId, manifestSha256), unguard(),
+    guard(`(SELECT count(*) FROM noa_recovery_batch WHERE owner_id=? AND session_id=?)=${INFRA004_EXPECTED_BATCHES}
+      AND (SELECT COALESCE(sum(rows),0) FROM noa_recovery_batch WHERE owner_id=? AND session_id=?)=${INFRA004_EXPECTED_ROWS}
+      AND (SELECT applied_batches FROM noa_recovery_session WHERE owner_id=? AND session_id=?)=${INFRA004_EXPECTED_BATCHES}
+      AND (SELECT applied_rows FROM noa_recovery_session WHERE owner_id=? AND session_id=?)=${INFRA004_EXPECTED_ROWS}`,
+      dataOwner, args.sessionId, dataOwner, args.sessionId, dataOwner, args.sessionId, dataOwner, args.sessionId), unguard(),
+    guard('(SELECT count(*) FROM noa_vault WHERE owner_id=?)=1 AND EXISTS (SELECT 1 FROM noa_vault WHERE owner_id=? AND version=0 AND document=?)', dataOwner, dataOwner, document), unguard(),
+    guard("(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment='table:noa_vault' AND status='done' AND checks=?)=1", dataOwner, args.sessionId, evidence.checks), unguard(),
+    q(db, 'DELETE FROM noa_vault WHERE owner_id=? AND version=0 AND document=?', dataOwner, document),
+    q(db, "DELETE FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment='table:noa_vault' AND status='done' AND checks=?", dataOwner, args.sessionId, evidence.checks),
+    guard('(SELECT count(*) FROM noa_vault WHERE owner_id=?)=0', dataOwner), unguard(),
+    guard("(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment='table:noa_vault')=0", dataOwner, args.sessionId), unguard()
+  ];
+  try { await db.batch(statements); }
+  catch (error) {
+    if (/constraint failed/i.test(String(error?.message ?? error))) return fail('recovery_repair_conflict', '修复前置条件在事务中不再满足，已原子回滚');
+    throw error;
+  }
+  return ok({ sessionId: args.sessionId, duplicate: false, cleaned: true, manifestSha256, rowSha256: sha256([extra]) });
 }
 
 const VERIFY_SKIP_TABLES = new Set(['noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard']);
@@ -767,10 +839,24 @@ export async function recoveryFinalize(db, dataOwner, args = {}) {
   let migration = {}; try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
   if (!migration.generation) return fail('recovery_generation_missing', 'V3 generation 缺失');
   const at = new Date().toISOString();
-  await db.batch([
+  // INFRA-004: manifests expecting zero noa_vault rows must still see zero rows
+  // inside the same atomic transaction that publishes the authority pointer.
+  const zeroVault = Number(session.data.manifest.evidence?.tableHashes?.noa_vault?.rows ?? -1) === 0;
+  const statements = [];
+  if (zeroVault) {
+    statements.push(q(db, 'INSERT INTO noa_recovery_cas_guard SELECT CASE WHEN (SELECT count(*) FROM noa_vault WHERE owner_id=?)=0 THEN 1 ELSE 0 END', dataOwner));
+  }
+  statements.push(
     q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', dataOwner, 'v3', migration.generation, 1, at),
     q(db, 'UPDATE noa_recovery_session SET state=?,finalized_at=? WHERE owner_id=? AND session_id=?', 'finalized', at, dataOwner, args.sessionId)
-  ]);
+  );
+  if (zeroVault) statements.push(q(db, 'DELETE FROM noa_recovery_cas_guard'));
+  try { await db.batch(statements); }
+  catch (error) {
+    if (zeroVault && /constraint failed/i.test(String(error?.message ?? error)))
+      return fail('recovery_vault_dirty', 'noa_vault 仍有额外记录，拒绝发布权威指针');
+    throw error;
+  }
   return ok({ sessionId: args.sessionId, state: 'finalized', authority: await authorityState(db, dataOwner), checks: checks.length, failed: 0, verification });
 }
 
@@ -806,7 +892,7 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
   return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });
 }
 
-const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize']);
+const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize', 'recovery_repair_demo']);
 
 /** Machine API uses a fixed data owner and a separate audit actor; no user identity is forged. */
 export async function recoveryMachineTool(db, dataOwner, actor, name, args = {}, context = {}) {
@@ -826,6 +912,7 @@ export async function recoveryTool(db, dataOwner, name, args, context = {}) {
     case 'recovery_begin': return recoveryBegin(db, dataOwner, args, context);
     case 'recovery_push': return recoveryPush(db, dataOwner, args);
     case 'recovery_status': return recoveryStatus(db, dataOwner, args);
+    case 'recovery_repair_demo': return recoveryRepairDemo(db, dataOwner, args, context);
     case 'recovery_verify': return recoveryVerify(db, dataOwner, args);
     case 'recovery_finalize': return recoveryFinalize(db, dataOwner, args);
     case 'recovery_abort': return recoveryAbort(db, dataOwner, args);

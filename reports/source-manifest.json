@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "29b5987eac707053c2b721e007fac61dd2f98f59a4971da1405b90290aec5a4a",
+  "rootSha256": "e07bbf90ef27456fc365b340faa390f0e0cef9c9953415a78c511495cc051657",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -32,8 +32,8 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "8930beaa0399d52678fb7e7d5c7f444c9f6804d58e351e3434a78c677f644314",
-      "bytes": 5053
+      "sha256": "f286e8207523ab8b8b7200c7c76bef73bfd5b3ebe79e1fa5b33855a6c3dbdf7d",
+      "bytes": 5200
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -82,8 +82,8 @@
     },
     {
       "path": "apps/sites/src/recovery-batch.js",
-      "sha256": "25fe2cc848743140a636b1f49978967b41a1ef0e53c3195263723d55016f875e",
-      "bytes": 52776
+      "sha256": "f05559f69b86a01f048ebf2e1781d916811ed980a1e4701cb18700a4e8c09ce7",
+      "bytes": 60186
     },
     {
       "path": "apps/sites/src/repair.js",
@@ -182,8 +182,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "45856a4090edb99d5aa1f5877cb9f408cc75bae58c306c17847128beb5d83186",
-      "bytes": 18630
+      "sha256": "457a857d80f1a3cb67cae4a9d9e24cfa92c3baf94730882ab66daf3a35f19527",
+      "bytes": 19363
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -217,8 +217,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "b68e8c8de944eb6a042cb91bc63629e5ef227a26bdea54f5bcca050ec70cd2b9",
-      "bytes": 8346
+      "sha256": "d99dc7ca366526ac3fa1b8c9a49009fae8f9168778bc15e6c342c65bb589719a",
+      "bytes": 8631
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -522,8 +522,8 @@
     },
     {
       "path": "scripts/noa-infra-003.mjs",
-      "sha256": "addd870c544f9a78f004c1cc98eae33f0cfbd278cf3abc8ba85a3f65482a4470",
-      "bytes": 17785
+      "sha256": "393b010541560003079d11c5385756fab6a442a8eeb2280238c50169f1623dcd",
+      "bytes": 18428
     },
     {
       "path": "scripts/persona.ts",
@@ -617,8 +617,13 @@
     },
     {
       "path": "tests/noa-infra-003.test.ts",
-      "sha256": "4bddfea1dbcac75ceb319dc38567f28debeae6280129b4e021616095978b0d3d",
-      "bytes": 30651
+      "sha256": "6d2ccb01464047e5235c6643e6cc071346e3b9d615f24092a8ce339fb940d7b5",
+      "bytes": 31192
+    },
+    {
+      "path": "tests/noa-infra-004.test.ts",
+      "sha256": "73285baca6aeca657e0505f4f005fe555ecbc78ce7fe561efbe0b54400dfbd90",
+      "bytes": 13264
     },
     {
       "path": "tests/phase2.test.ts",

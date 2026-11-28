@@ -44,7 +44,7 @@ X-NOA-Machine-Key: <NOA_MACHINE_SECRET>
 { "op": "recovery_status", "args": { "sessionId": "rec-..." } }
 ```
 
-仅允许 `recovery_status`、`recovery_verify`、`recovery_finalize`；通用工具转发、游戏写入、任意 SQL、`recovery_abort`、解冻与删除归档均拒绝（403）。每次调用写入 `noa_recovery_audit`，审计 actor 固定为 `machine:noa-infra-003`，与数据 owner 分离。
+仅允许 `recovery_status`、`recovery_verify`、`recovery_finalize` 与 INFRA-004 单次修复 `recovery_repair_demo`；通用工具转发、游戏写入、任意 SQL、`recovery_abort`、解冻与删除归档均拒绝（403）。每次调用写入 `noa_recovery_audit`，审计 actor 固定为 `machine:noa-infra-003`，与数据 owner 分离。
 
 ## 导入产物
 
@@ -127,6 +127,16 @@ finalize 汇总以下 INFRA-002 证据；这些证据由 `recovery_verify` 的 3
 - events `8dcade82…3492`、receipts `030beb0d…79cb`、checkpoints `30be8108…8999`
 - persona `912263ac…ec608`、graph `b8b8f879…4758a`
 - 全部业务表逐表行数与 SHA-256 一致（authority pointer/smoke 与 CAS guard 除外，由 finalize 单独管理）
+
+## INFRA-004 残留修复
+
+托管验收中唯一失败项 `table:noa_vault` 来自标准 `initialVault()` 自动初始化产物（完整表行 SHA-256 `c6b6271f00f0c35d6228d62061008d6023622b3db12f6a563f24a80a90358442`，owner `save481-recovery`，version 0）。修复不改变原 Manifest、不重新导入 397 批、不重跑全部 38 段校验：
+
+- 目标 owner 存在 `applying` 会话期间，普通业务接口统一返回 `recovery_in_progress`，不回落至 V2 `transactVault`/`openVault` 初始化路径；恢复工具不受影响。
+- `POST /api/maintenance` 的 `recovery_repair_demo`（CLI：`node scripts/noa-infra-003.mjs repair-demo --session rec-62a789646453a20b`）在同一 D1 原子 batch 与 CAS 护栏内确认会话仍为 applying、权威指针为空、原 Manifest 哈希不变且预期 `noa_vault` 为 0 行、397 批/15182 行已导入、目标 owner 恰好一条标准 DEMO 记录及其失败校验证据，然后仅删除该记录与当前会话 `table:noa_vault` 分段证据。其他分段、owner、恢复数据与原 Manifest 保持不变；重复执行返回 `duplicate=true`。
+- `recovery_finalize` 在发布权威指针的同一个原子事务中，对预期 `noa_vault` 为 0 行的 Manifest 再次检查目标 owner 的 `noa_vault` 仍为 0 行，否则返回 `recovery_vault_dirty` 并整体回滚。
+
+修复后仅需重新校验 `table:noa_vault` 单分段，再执行 finalize。
 
 ## 本地验证
 

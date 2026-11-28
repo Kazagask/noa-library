@@ -61,6 +61,15 @@ async function mcp(request,env,owner) {
   return rpc(id,toolResult(await executeTool(env,owner,params)));
 }
 
+/** Applying recovery owns the target D1: never let business reads initialize V2 DEMO data. */
+async function applyingRecoverySession(db, owner) {
+  if (!owner) return null;
+  try {
+    const row = await db.prepare('SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? LIMIT 1').bind(owner, 'applying').first();
+    return row?.session_id ?? null;
+  } catch { return null; }
+}
+
 async function executeTool(env,owner,params) {
   try {
     const name=params?.name;
@@ -83,6 +92,10 @@ async function executeTool(env,owner,params) {
     // In an isolated recovery instance the gateway-authenticated caller is mapped
     // to the fixed recovery data owner. Authentication still uses the header owner.
     const effectiveOwner=env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER && allowGM ? env.NOA_RECOVERY_OWNER : owner;
+    if (env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER && effectiveOwner===env.NOA_RECOVERY_OWNER) {
+      const active=await applyingRecoverySession(env.DB,effectiveOwner);
+      if (active) return fail('recovery_in_progress',`恢复会话 ${active} 正在执行，业务接口暂不可用`);
+    }
     const vaultOwner=isQA?effectiveOwner+'/qa/'+args.campaignId:effectiveOwner;
     if (isQA && (args.worldlineId!==undefined && args.worldlineId!=='wl-qa')) {
       throw new VaultError('invalid_qa_scope','QA 仅支持 wl-qa');
@@ -205,7 +218,7 @@ export default {
         if (!env.NOA_MACHINE_SECRET || machineKey!==env.NOA_MACHINE_SECRET) return json({error:'禁止访问',code:'forbidden'},403);
         if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'恢复接口仅允许隔离恢复环境执行',code:'recovery_not_allowed'},403);
         const input=await payload(request);
-        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize']);
+        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize','recovery_repair_demo']);
         if (!allowed.has(input?.op)) return json({error:'机器接口不允许该操作',code:'machine_op_not_allowed'},403);
         const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},{isolated:true,ownerAuthenticated:true});
         return json(result,result.ok?200:400);
@@ -224,6 +237,10 @@ export default {
           vault:status?'ready':'not_initialized',checkedAt:new Date().toISOString()});
       }
       if (url.pathname==='/api/admin' && request.method==='POST') {
+        if (env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER) {
+          const active=await applyingRecoverySession(env.DB,env.NOA_RECOVERY_OWNER);
+          if (active) return json({error:`恢复会话 ${active} 正在执行，业务接口暂不可用`,code:'recovery_in_progress'},409);
+        }
         const input = await payload(request);
         return json(await transactVault(env.DB,owner,(document,version)=>manage(document,version,input ?? {},owner)));
       }
