@@ -277,7 +277,7 @@ test('INFRA-003 隔离环境与真实 MCP 身份映射不可绕过', async () =>
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('INFRA-003 Machine API 双层认证、固定 owner 与权限边界', async () => {
+test('INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固定 owner 与权限边界', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-machine-'));
   const db = openLocalDb(join(dir, 'machine.sqlite'), join(ROOT, 'apps/sites'));
   const serviceToken = 'test-service-token';
@@ -289,9 +289,10 @@ test('INFRA-003 Machine API 双层认证、固定 owner 与权限边界', async 
     const sessionId = 'rec-machine';
     const begun = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId });
     assert.equal(begun.ok, true, JSON.stringify(begun));
+    // Worker 不配置 SITES_SERVICE_TOKEN：Service Access Token 由网关消费，不转发给 Worker。
     const env = {
       DB: db, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER,
-      SITES_SERVICE_TOKEN: serviceToken, NOA_MACHINE_SECRET: machineSecret
+      NOA_MACHINE_SECRET: machineSecret
     };
     const call = async (headers: Record<string, string>, body: Record<string, unknown>) => {
       const request = new Request('https://sites.local/api/maintenance', {
@@ -303,30 +304,34 @@ test('INFRA-003 Machine API 双层认证、固定 owner 与权限边界', async 
       const json: any = await response.json();
       return { status: response.status, json };
     };
-    const goodHeaders = { 'oai-sites-authorization': `Bearer ${serviceToken}`, 'x-noa-machine-key': machineSecret };
+    const machineHeaders = { 'x-noa-machine-key': machineSecret };
 
-    const noGateway = await call({ 'x-noa-machine-key': machineSecret }, { op: 'recovery_status', args: { sessionId } });
-    assert.equal(noGateway.status, 403);
-    const wrongGateway = await call({ ...goodHeaders, 'oai-sites-authorization': 'Bearer wrong' }, { op: 'recovery_status', args: { sessionId } });
-    assert.equal(wrongGateway.status, 403);
+    // 回归：网关已消费认证头，Worker 仅收到合法机器密钥时必须放行。
+    const gatewayConsumed = await call(machineHeaders, { op: 'recovery_status', args: { sessionId } });
+    assert.equal(gatewayConsumed.status, 200, JSON.stringify(gatewayConsumed));
+    assert.equal(gatewayConsumed.json.ok, true);
+    assert.equal(gatewayConsumed.json.data.sessionId, sessionId);
+    // Worker 不读取网关认证头：误传且错误的认证头不影响合法机器密钥。
+    const staleGatewayHeader = await call({ ...machineHeaders, 'oai-sites-authorization': 'Bearer wrong' }, { op: 'recovery_status', args: { sessionId } });
+    assert.equal(staleGatewayHeader.status, 200);
     const noMachineKey = await call({ 'oai-sites-authorization': `Bearer ${serviceToken}` }, { op: 'recovery_status', args: { sessionId } });
     assert.equal(noMachineKey.status, 403);
-    const wrongKey = await call({ ...goodHeaders, 'x-noa-machine-key': 'wrong' }, { op: 'recovery_status', args: { sessionId } });
+    const wrongKey = await call({ ...machineHeaders, 'x-noa-machine-key': 'wrong' }, { op: 'recovery_status', args: { sessionId } });
     assert.equal(wrongKey.status, 403);
-    const forbiddenOp = await call(goodHeaders, { op: 'recovery_abort', args: { sessionId } });
+    const forbiddenOp = await call(machineHeaders, { op: 'recovery_abort', args: { sessionId } });
     assert.equal(forbiddenOp.status, 403);
     assert.equal(forbiddenOp.json.code, 'machine_op_not_allowed');
 
-    const noUser = await call(goodHeaders, { op: 'recovery_status', args: { sessionId } });
+    const noUser = await call(machineHeaders, { op: 'recovery_status', args: { sessionId } });
     assert.equal(noUser.status, 200, JSON.stringify(noUser));
     assert.equal(noUser.json.ok, true);
     assert.equal(noUser.json.data.sessionId, sessionId);
-    const forgedUser = await call({ ...goodHeaders, 'oai-authenticated-user-id': 'other-user' }, { op: 'recovery_status', args: { sessionId } });
+    const forgedUser = await call({ ...machineHeaders, 'oai-authenticated-user-id': 'other-user' }, { op: 'recovery_status', args: { sessionId } });
     assert.equal(forgedUser.status, 200);
     assert.equal(forgedUser.json.data.sessionId, sessionId);
 
     const audit = await db.prepare('SELECT actor,op,ok FROM noa_recovery_audit WHERE op=?').bind('recovery_status').all();
-    assert.ok(audit.results.length >= 2);
+    assert.ok(audit.results.length >= 4);
     assert.ok(audit.results.every((row: any) => row.actor === 'machine:noa-infra-003' && row.ok === 1));
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
@@ -350,14 +355,17 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
     }
     const env = {
       DB: db, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER,
-      SITES_SERVICE_TOKEN: serviceToken, NOA_MACHINE_SECRET: machineSecret
+      NOA_MACHINE_SECRET: machineSecret
     };
     server = createServer(async (req, res) => {
       try {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        // 模拟 Sites 网关消费并剥离 Service Access Token 认证头。
+        const headers = { ...req.headers } as Record<string, string>;
+        delete headers['oai-sites-authorization'];
         const request = new Request(`http://127.0.0.1${req.url}`, {
-          method: req.method ?? 'POST', headers: req.headers as Record<string, string>, body: Buffer.concat(chunks)
+          method: req.method ?? 'POST', headers, body: Buffer.concat(chunks)
         });
         const response = await (worker.fetch as any)(request, env, {});
         res.writeHead(response.status, Object.fromEntries(response.headers.entries()));

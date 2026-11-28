@@ -27,11 +27,11 @@ Sites 脚本通过 MCP 请求头 `oai-authenticated-user-id` 传递**网关已�
 | `NOA_RECOVERY_MODE` | `isolated` | 仅该值允许恢复接口执行 |
 | `NOA_ALLOW_LEGACY_GOVERNANCE` | `0` | 保持 V2 治理写入禁用 |
 | `NOA_MACHINE_SECRET` | 独立部署秘密 | Machine API 第二层校验，仅 Worker Runtime 注入 |
-| `SITES_SERVICE_TOKEN` | Sites Service Access token | 第一层由网关校验；Worker 在配置该变量时复核请求头 |
+| `SITES_SERVICE_TOKEN` | Sites Service Access token | 客户端发送，由 Sites 网关消费校验；Worker 不读取该请求头、不做二次校验 |
 
 ## Machine API（最终化专用）
 
-`POST /api/maintenance` 是独立于 MCP OAuth 链的机器接口，固定映射 `NOA_RECOVERY_OWNER`，**不读取、不信任、不伪造** `oai-authenticated-user-id`。请求头：
+`POST /api/maintenance` 是独立于 MCP OAuth 链的机器接口，固定映射 `NOA_RECOVERY_OWNER`，**不读取、不信任、不伪造** `oai-authenticated-user-id`。客户端仍发送双凭据；网关消费 Service Access Token 后不会把认证头转发给 Worker，Worker 只校验机器密钥。请求头：
 
 ```text
 OAI-Sites-Authorization: Bearer <SITES_SERVICE_TOKEN>

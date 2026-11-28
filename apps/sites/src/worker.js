@@ -197,19 +197,17 @@ export default {
         return json({error:'未知操作'},400);
       }
       // Independent machine route for the isolated recovery owner. The Sites
-      // Service Access gateway validates the first header; the Worker always
-      // validates NOA_MACHINE_SECRET. No MCP user identity is read or forged.
+      // Service Access gateway consumes and validates the service token before
+      // proxying; the Worker validates only NOA_MACHINE_SECRET. No MCP user
+      // identity is read or forged.
       if (url.pathname==='/api/maintenance' && request.method==='POST') {
-        const gateway = request.headers.get('oai-sites-authorization') ?? '';
         const machineKey = request.headers.get('x-noa-machine-key');
-        if (!/^Bearer\s+\S+$/.test(gateway)) return json({error:'禁止访问',code:'forbidden'},403);
-        if (env.SITES_SERVICE_TOKEN && gateway!==`Bearer ${env.SITES_SERVICE_TOKEN}`) return json({error:'禁止访问',code:'forbidden'},403);
         if (!env.NOA_MACHINE_SECRET || machineKey!==env.NOA_MACHINE_SECRET) return json({error:'禁止访问',code:'forbidden'},403);
         if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'恢复接口仅允许隔离恢复环境执行',code:'recovery_not_allowed'},403);
         const input=await payload(request);
         const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize']);
         if (!allowed.has(input?.op)) return json({error:'机器接口不允许该操作',code:'machine_op_not_allowed'},403);
-        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},{isolated:true,ownerAuthenticated:true,gatewayAuthenticated:true});
+        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},{isolated:true,ownerAuthenticated:true});
         return json(result,result.ok?200:400);
       }
       if (!owner) return json({error:'需要 Sites 登录'},401);

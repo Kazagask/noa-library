@@ -48,6 +48,7 @@ async function callMaintenance(op, args) {
           'x-noa-machine-key': secret
         },
         body: JSON.stringify({ op, args }),
+        redirect: 'error',
         signal: AbortSignal.timeout(30_000)
       });
     } catch (error) {
@@ -226,6 +227,7 @@ async function callWorker(endpoint, owner, name, args) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': owner },
+    redirect: 'error',
     body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name, arguments: args } })
   });
   const text = await response.text();
