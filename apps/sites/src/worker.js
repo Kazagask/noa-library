@@ -13,7 +13,7 @@ import { transactVault, storageStats, promoteVault, compactVault } from './stora
 import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
 import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
-import { recoveryTool } from './recovery-batch.js';
+import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -195,6 +195,22 @@ export default {
         if (input.action==='apply') return json(await repairSave(env.DB,env.NOA_REPAIR_OWNER));
         if (input.action==='verify') return json(await verifyRepair(env.DB,env.NOA_REPAIR_OWNER));
         return json({error:'未知操作'},400);
+      }
+      // Independent machine route for the isolated recovery owner. The Sites
+      // Service Access gateway validates the first header; the Worker always
+      // validates NOA_MACHINE_SECRET. No MCP user identity is read or forged.
+      if (url.pathname==='/api/maintenance' && request.method==='POST') {
+        const gateway = request.headers.get('oai-sites-authorization') ?? '';
+        const machineKey = request.headers.get('x-noa-machine-key');
+        if (!/^Bearer\s+\S+$/.test(gateway)) return json({error:'禁止访问',code:'forbidden'},403);
+        if (env.SITES_SERVICE_TOKEN && gateway!==`Bearer ${env.SITES_SERVICE_TOKEN}`) return json({error:'禁止访问',code:'forbidden'},403);
+        if (!env.NOA_MACHINE_SECRET || machineKey!==env.NOA_MACHINE_SECRET) return json({error:'禁止访问',code:'forbidden'},403);
+        if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'恢复接口仅允许隔离恢复环境执行',code:'recovery_not_allowed'},403);
+        const input=await payload(request);
+        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize']);
+        if (!allowed.has(input?.op)) return json({error:'机器接口不允许该操作',code:'machine_op_not_allowed'},403);
+        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},{isolated:true,ownerAuthenticated:true,gatewayAuthenticated:true});
+        return json(result,result.ok?200:400);
       }
       if (!owner) return json({error:'需要 Sites 登录'},401);
       if (url.pathname==='/' && request.method==='GET') return new Response(page,{headers:{

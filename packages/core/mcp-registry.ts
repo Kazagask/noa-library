@@ -35,6 +35,7 @@ export const MCP_REGISTRY: RegistryTool[] = [
   { canonical: 'recovery.begin', aliases: ['recovery_begin'], scope: 'admin', backends: ['sites'], description: '开始隔离环境下的结构化批量恢复会话', schema: { manifestSha256: str, manifest: obj, sessionId: str }, required: ['manifestSha256', 'manifest'] },
   { canonical: 'recovery.push', aliases: ['recovery_push'], scope: 'admin', backends: ['sites'], description: '提交一批白名单表记录', schema: { sessionId: str, batchId: str, sha256: str, batch: obj }, required: ['sessionId', 'batchId', 'sha256', 'batch'] },
   { canonical: 'recovery.status', aliases: ['recovery_status'], scope: 'admin', backends: ['sites'], description: '查询恢复会话进度', schema: { sessionId: str }, required: ['sessionId'] },
+  { canonical: 'recovery.verify', aliases: ['recovery_verify'], scope: 'admin', backends: ['sites'], description: '分页执行有界完整性校验并持久化游标', schema: { sessionId: str, segment: str, pageSize: int }, required: ['sessionId'] },
   { canonical: 'recovery.finalize', aliases: ['recovery_finalize'], scope: 'admin', backends: ['sites'], description: '全量核验后发布 V3 权威指针（保持冻结）', schema: { sessionId: str }, required: ['sessionId'] },
   { canonical: 'recovery.abort', aliases: ['recovery_abort'], scope: 'admin', backends: ['sites'], description: '中止恢复会话并清理该 owner 数据', schema: { sessionId: str }, required: ['sessionId'] }
 ];

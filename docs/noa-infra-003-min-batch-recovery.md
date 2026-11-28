@@ -26,6 +26,25 @@ Sites 脚本通过 MCP 请求头 `oai-authenticated-user-id` 传递**网关已�
 | `NOA_RECOVERY_OWNER` | `save481-recovery` | 固定数据 owner；由源归档无 owner 绑定决定 |
 | `NOA_RECOVERY_MODE` | `isolated` | 仅该值允许恢复接口执行 |
 | `NOA_ALLOW_LEGACY_GOVERNANCE` | `0` | 保持 V2 治理写入禁用 |
+| `NOA_MACHINE_SECRET` | 独立部署秘密 | Machine API 第二层校验，仅 Worker Runtime 注入 |
+| `SITES_SERVICE_TOKEN` | Sites Service Access token | 第一层由网关校验；Worker 在配置该变量时复核请求头 |
+
+## Machine API（最终化专用）
+
+`POST /api/maintenance` 是独立于 MCP OAuth 链的机器接口，固定映射 `NOA_RECOVERY_OWNER`，**不读取、不信任、不伪造** `oai-authenticated-user-id`。请求头：
+
+```text
+OAI-Sites-Authorization: Bearer <SITES_SERVICE_TOKEN>
+X-NOA-Machine-Key: <NOA_MACHINE_SECRET>
+```
+
+请求体：
+
+```json
+{ "op": "recovery_status", "args": { "sessionId": "rec-..." } }
+```
+
+仅允许 `recovery_status`、`recovery_verify`、`recovery_finalize`；通用工具转发、游戏写入、任意 SQL、`recovery_abort`、解冻与删除归档均拒绝（403）。每次调用写入 `noa_recovery_audit`，审计 actor 固定为 `machine:noa-infra-003`，与数据 owner 分离。
 
 ## 导入产物
 
@@ -65,15 +84,25 @@ npm run recover:r1550:import -- \
   --owner <Sites 网关认证的真实 MCP owner>
 ```
 
-4. 查询或人工收尾：
+4. 397 批导入完成后，**不要**直接 finalize。改用 Machine API 自动执行 `status → 分段 verify 循环 → finalize`：
+
+```bash
+export SITES_URL=https://<isolated-worker>
+export SITES_SERVICE_TOKEN=<Sites Service Access token>
+export NOA_MACHINE_SECRET=<Worker runtime secret>
+npm run recover:r1550:verify -- --session rec-... --page-size 256
+```
+
+凭据只从环境变量读取，不进入 Git、命令行参数、日志或报告。CLI 有 30 秒单请求超时、4 次有限重试与 429/5xx 退避；401/403 立即终止。校验中断后重跑同一命令即可从持久游标续传。
+
+5. 独立状态核查（可选）：
 
 ```bash
 npm run recover:r1550:status -- --endpoint ... --owner ...
-npm run recover:r1550:finalize -- --endpoint ... --owner ...
-npm run recover:r1550:abort -- --endpoint ... --owner ...
+npm run recover:r1550:abort -- --endpoint ... --owner ...   # finalize 前
 ```
 
-导入脚本输出 `deploy/data/r1550-recovery/recovery/import-report.json`。`--session` 可显式指定会话；默认由清单对象哈希派生，天然支持断点续传。
+导入脚本输出 `import-report.json`，Machine API 验证输出 `verify-report.json`（均位于 `deploy/data/r1550-recovery/recovery/`）。`--session` 可显式指定会话；默认由清单对象哈希派生，天然支持断点续传。
 
 ## 协议行为
 
@@ -81,15 +110,16 @@ npm run recover:r1550:abort -- --endpoint ... --owner ...
 | --- | --- |
 | `recovery_begin` | 校验清单哈希与 owner；若目标库已有该 owner 数据则 `recovery_target_conflict`；相同清单重复 begin 返回同一会话。 |
 | `recovery_push` | 校验 batchId/ordinal/行数/逐批 SHA-256；重复提交返回 `duplicate=true`；内容变化返回 `recovery_sha256_mismatch` / `recovery_batch_conflict`。 |
-| `recovery_status` | 返回已应用批次、行数、会话状态与当前权威指针。 |
-| `recovery_finalize` | 仅在全部批次应用后执行；核验计数、表哈希、业务哈希、revision/rng 与 head 状态；通过后写入 `noa_authority_pointer(target=v3, frozen=1)`。 |
+| `recovery_status` | 返回已应用批次、行数、会话状态、38 段校验进度与当前权威指针。 |
+| `recovery_verify` | 分页执行有界完整性校验；游标写入 `noa_recovery_verify`，每页最多 256 行；支持中断续传；一旦开始校验即禁止继续 push。 |
+| `recovery_finalize` | 仅在全部批次应用且 38 段校验全部通过后执行；汇总 443 项原始验收检查，通过后原子写入 `noa_authority_pointer(target=v3, frozen=1)`；重复调用返回实际权威状态。 |
 | `recovery_abort` | finalize 前可中止，按 owner 清理全部白名单表与会话记录；finalize 后禁止 abort。 |
 
 `zzz_activate.sql` 不在本链路执行。解除冻结仍属于独立的托管验收后所有者动作。
 
 ## 完整性证据
 
-finalize 核验以下 INFRA-002 证据（全部在本地 workerd D1 端到端测试中通过）：
+finalize 汇总以下 INFRA-002 证据；这些证据由 `recovery_verify` 的 38 个有界分段重算，不构造完整归档文档，不在 finalize 时重新导入数据。全部在本地 workerd D1 与独立 Node 进程 Machine API 测试中通过：
 
 - revision `1550`、RNG cursor `657`、seed `1581654255`
 - events `2234`、receipts `1559`、checkpoints `9`、entities `20`、relations `48`、episodes `618`、rng `657`、campaigns `2`、worldlines `2`
@@ -100,6 +130,6 @@ finalize 核验以下 INFRA-002 证据（全部在本地 workerd D1 端到端测
 
 ## 本地验证
 
-`tests/noa-infra-003.test.ts`：白名单拒绝、幂等/冲突/断点/abort、隔离环境与身份映射不可绕过；并使用实际 R1550 产物在 Miniflare/workerd D1 中完成 397 批导入、finalize 冻结、`state_read`/`session_bootstrap`/`memory_recall`/`archive_export` 冒烟、冻结写入拒绝、解冻后业务写入与回执验证。
+`tests/noa-infra-003.test.ts`：白名单拒绝、幂等/冲突/断点/abort、隔离环境与身份映射不可绕过；Machine API 双层认证与权限边界；独立 Node.js 进程通过 Machine API 获得 HTTP 200 并推进真实 R1550 校验至 finalize；Miniflare/workerd D1 中完成 397 批导入、分段校验中断续传、finalize 冻结、`state_read`/`session_bootstrap`/`memory_recall`/`archive_export` 冒烟、冻结写入拒绝、解冻后业务写入与回执验证。
 
 原有 100 项回归测试继续通过。

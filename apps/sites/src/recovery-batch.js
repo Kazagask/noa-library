@@ -1,7 +1,8 @@
 import { sha256, hashText, stableStringify, ok, fail, isObject } from '../../../packages/core/shared.ts';
-import { documentV3 } from './storage-v3.js';
+import { readDoc, wfamily, readCheckpointDelta } from './storage-v3.js';
 import { stateFromComponents } from './state-core.js';
 import { initialVault } from './vault.js';
+import { Sha256Stream } from './archive-stream.js';
 
 /**
  * NOA-INFRA-003: minimum structured batch recovery.
@@ -69,7 +70,9 @@ export const RECOVERY_SCHEMA_SQL = [
   'CREATE UNIQUE INDEX IF NOT EXISTS noa_recovery_active_session ON noa_recovery_session(owner_id) WHERE state=\'applying\'',
   'CREATE TABLE IF NOT EXISTS noa_recovery_batch (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, ordinal INTEGER NOT NULL, sha256 TEXT NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, state TEXT NOT NULL, applied_at TEXT, PRIMARY KEY(owner_id,session_id,batch_id))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_batch_payload (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,batch_id))',
-  'CREATE TABLE IF NOT EXISTS noa_recovery_cas_guard (success INTEGER CHECK(success=1))'
+  'CREATE TABLE IF NOT EXISTS noa_recovery_cas_guard (success INTEGER CHECK(success=1))',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_verify (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, segment TEXT NOT NULL, status TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, checks TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,segment))',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_audit (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, actor TEXT NOT NULL, op TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT NOT NULL, at TEXT NOT NULL)'
 ];
 
 const statementMeta = new WeakMap();
@@ -272,6 +275,8 @@ export async function recoveryPush(db, dataOwner, args = {}) {
   if (!session.ok) return session;
   if (session.data.row.state === 'finalized') return fail('recovery_session_finalized', '会话已 finalize，禁止继续推送');
   if (session.data.row.state === 'aborted') return fail('recovery_session_aborted', '会话已 abort');
+  const verifying = await q(db, 'SELECT 1 FROM noa_recovery_verify WHERE owner_id=? AND session_id=? LIMIT 1', dataOwner, args.sessionId).first();
+  if (verifying) return fail('recovery_verify_started', '完整性校验已开始，禁止继续导入');
   const normalized = normalizeBatch(args.batch, dataOwner);
   if (!normalized.ok) return normalized;
   const batch = normalized.data;
@@ -318,27 +323,88 @@ export async function recoveryStatus(db, dataOwner, args = {}) {
     appliedBatches: session.data.row.applied_batches, expectedBatches: session.data.row.expected_batches,
     appliedRows: session.data.row.applied_rows, expectedRows: session.data.row.expected_rows,
     manifestSha256: session.data.row.manifest_sha256, applied: batches.results.map(row => row.batch_id),
-    authority: await authorityState(db, dataOwner)
+    authority: await authorityState(db, dataOwner),
+    verification: await verificationSummary(db, dataOwner, args.sessionId, session.data.manifest)
   });
 }
 
-async function tableHashes(db, dataOwner) {
-  const result = {};
-  for (const table of Object.keys(RECOVERY_TABLES)) {
-    let rows;
-    try { rows = (await q(db, `SELECT * FROM "${table}" WHERE owner_id=? ORDER BY rowid`, dataOwner).all()).results; }
-    catch { rows = (await q(db, `SELECT * FROM "${table}" WHERE owner_id=?`, dataOwner).all()).results.slice().sort((a, b) => sha256(a).localeCompare(sha256(b))); }
-    result[table] = { rows: rows.length, sha256: sha256(rows) };
+const VERIFY_SKIP_TABLES = new Set(['noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard']);
+const checkRow = (name, okValue, detail = {}) => ({ name, ok: Boolean(okValue), ...detail });
+const verifyEncoder = new TextEncoder();
+const pushText = (stream, text) => stream.update(verifyEncoder.encode(text));
+const pushValue = (stream, value) => pushText(stream, stableStringify(value));
+const copyStream = state => new Sha256Stream(state);
+const arrayStream = state => {
+  const stream = state ? new Sha256Stream(state) : new Sha256Stream();
+  if (!state) pushText(stream, '[');
+  return stream;
+};
+const finishStream = (stream, suffix) => {
+  const copy = copyStream(stream.state());
+  pushText(copy, suffix);
+  return copy.digest();
+};
+const sortById = rows => rows.slice().sort((a, b) => String(a.id ?? a.eventId ?? a.receipt?.id ?? '').localeCompare(String(b.id ?? b.eventId ?? b.receipt?.id ?? '')));
+
+/** Deterministic, resumable verification plan derived from the original manifest. */
+export function verificationPlan(manifest) {
+  const plan = [
+    { id: 'batch' }, { id: 'counts' },
+    { id: 'domain:persona' }, { id: 'domain:campaigns' },
+    { id: 'history:events' }, { id: 'history:receipts' }, { id: 'history:checkpoints' },
+    { id: 'business:working' }, { id: 'business:state' }, { id: 'graph:head' }
+  ];
+  for (const table of Object.keys(manifest.evidence?.tableHashes ?? {}).sort()) {
+    if (!VERIFY_SKIP_TABLES.has(table)) plan.push({ id: `table:${table}` });
   }
-  return result;
+  return plan;
 }
 
-async function verifyEvidence(db, dataOwner, evidence) {
+async function loadVerify(db, dataOwner, sessionId, segment) {
+  const row = await q(db, 'SELECT * FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?', dataOwner, sessionId, segment).first();
+  if (!row) return { status: 'pending', cursor: 0, data: {}, checks: [] };
+  let data = {}, checks = [];
+  try { data = JSON.parse(row.data ?? '{}'); } catch {}
+  try { checks = JSON.parse(row.checks ?? '[]'); } catch {}
+  return { status: row.status, cursor: row.cursor, data, checks };
+}
+
+async function saveVerify(db, dataOwner, sessionId, segment, value) {
+  await q(db, 'INSERT OR REPLACE INTO noa_recovery_verify VALUES (?,?,?,?,?,?,?,?)',
+    dataOwner, sessionId, segment, value.status, value.cursor, stableStringify(value.data ?? {}), stableStringify(value.checks ?? []), new Date().toISOString()).run();
+}
+
+async function verificationSummary(db, dataOwner, sessionId, manifest) {
+  await ensureRecoverySchema(db);
+  const plan = verificationPlan(manifest);
+  const rows = await q(db, 'SELECT segment,status FROM noa_recovery_verify WHERE owner_id=? AND session_id=?', dataOwner, sessionId).all();
+  const bySegment = new Map(rows.results.map(row => [row.segment, row.status]));
+  const done = plan.filter(segment => bySegment.get(segment.id) === 'done').length;
+  return { done, total: plan.length, complete: done === plan.length };
+}
+
+async function nextVerifySegment(db, dataOwner, sessionId, manifest) {
+  const summary = await verificationSummary(db, dataOwner, sessionId, manifest);
+  const plan = verificationPlan(manifest);
+  const rows = await q(db, 'SELECT segment,status FROM noa_recovery_verify WHERE owner_id=? AND session_id=?', dataOwner, sessionId).all();
+  const bySegment = new Map(rows.results.map(row => [row.segment, row.status]));
+  return { ...summary, segment: plan.find(segment => bySegment.get(segment.id) !== 'done')?.id ?? null };
+}
+
+async function verificationChecks(db, dataOwner, sessionId) {
+  const rows = await q(db, 'SELECT checks FROM noa_recovery_verify WHERE owner_id=? AND session_id=?', dataOwner, sessionId).all();
   const checks = [];
-  const check = (name, okValue, detail = {}) => checks.push({ name, ok: Boolean(okValue), ...detail });
+  for (const row of rows.results) {
+    try { checks.push(...JSON.parse(row.checks ?? '[]')); } catch {}
+  }
+  return checks;
+}
+
+async function evidenceCountChecks(db, dataOwner, evidence) {
+  const checks = [];
   const count = async (sql, ...params) => Number((await q(db, sql, ...params).first())?.n ?? 0);
-  const expectedCounts = evidence.counts ?? {};
-  const actualCounts = {
+  const expected = evidence.counts ?? {};
+  const actual = {
     events: await count('SELECT count(*) n FROM noa_v3_event WHERE owner_id=?', dataOwner),
     receipts: await count('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=?', dataOwner),
     checkpoints: await count('SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=?', dataOwner),
@@ -347,41 +413,341 @@ async function verifyEvidence(db, dataOwner, evidence) {
     episodes: await count("SELECT count(*) n FROM noa_v3_doc WHERE owner_id=? AND family LIKE 'episode:%'", dataOwner),
     rng: await count('SELECT count(*) n FROM noa_v3_rng WHERE owner_id=?', dataOwner)
   };
-  for (const key of Object.keys(actualCounts)) check(`count:${key}`, actualCounts[key] === expectedCounts[key], { actual: actualCounts[key], expected: expectedCounts[key] });
-
-  const document = await documentV3(db, dataOwner);
-  const line = document.campaigns?.['SAVE-481']?.lines?.['wl-main'];
-  check('domain:persona', sha256(document.persona) === evidence.personaSha256);
-  check('domain:campaigns', sha256(document.campaigns) === evidence.businessSha256);
-  const sortById = rows => rows.slice().sort((a, b) => String(a.id ?? a.eventId ?? a.receipt?.id ?? '').localeCompare(String(b.id ?? b.eventId ?? b.receipt?.id ?? '')));
-  check('history:events', sha256(sortById(document.events ?? [])) === evidence.eventSha256);
-  check('history:receipts', sha256(sortById(Object.values(document.receipts ?? {}))) === evidence.receiptSha256);
-  const cpView = value => sortById(Object.values(value).map(cp => ({ id: cp.id, snapshot: cp.snapshot })));
-  check('history:checkpoints', sha256(cpView(document.checkpoints ?? {})) === evidence.checkpointSha256);
-  if (line) {
-    check('business:working', sha256(line.working) === evidence.workingSha256);
-    const built = await stateFromComponents(db, dataOwner, { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
-    check('business:state', sha256(built) === evidence.stateSha256, { revision: built?.revision });
-    check('business:rng-cursor', built?.rng?.cursor === evidence.rngCursor);
-    check('business:rng-seed', built?.rng?.seed === evidence.rngSeed);
-  } else check('business:line', false);
-  const graph = await q(db, 'SELECT count(*) n FROM noa_v3_adjacency WHERE owner_id=?', dataOwner).first();
-  check('graph:adjacency', sha256([graph?.n ?? 0]) === evidence.graphSha256, { edges: graph?.n });
-  const head = await q(db, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
-  let migration = {}; try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
-  check('head:complete', migration.status === 'complete', { status: migration.status });
-
-  const hashes = await tableHashes(db, dataOwner);
-  const skip = new Set(['noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard']);
-  for (const [table, meta] of Object.entries(evidence.tableHashes ?? {})) {
-    if (skip.has(table)) continue;
-    const actual = hashes[table];
-    check(`table:${table}`, actual?.rows === meta.rows && actual?.sha256 === meta.sha256, { actualRows: actual?.rows, expectedRows: meta.rows, actualSha256: actual?.sha256, expectedSha256: meta.sha256 });
-  }
+  for (const key of Object.keys(actual)) checks.push(checkRow(`count:${key}`, actual[key] === expected[key], { actual: actual[key], expected: expected[key] }));
   return checks;
 }
 
+/** Re-hash stored batch payloads against the manifest, one bounded page per call. */
+async function verifyBatchPage(db, dataOwner, session, manifest, cursor, pageSize, checks) {
+  const slice = manifest.batches.slice(cursor, cursor + pageSize);
+  for (const expected of slice) {
+    const row = await q(db, 'SELECT payload FROM noa_recovery_batch_payload WHERE owner_id=? AND session_id=? AND batch_id=?', dataOwner, session.session_id, expected.batchId).first();
+    if (!row) { checks.push(checkRow(`batch:${expected.batchId}`, false, { reason: 'missing_payload' })); continue; }
+    let batch;
+    try { batch = { format: RECOVERY_BATCH_FORMAT, version: 1, batchId: expected.batchId, ordinal: expected.ordinal, records: JSON.parse(row.payload) }; }
+    catch { checks.push(checkRow(`batch:${expected.batchId}`, false, { reason: 'invalid_payload' })); continue; }
+    const digest = recoveryBatchSha256(batch, dataOwner);
+    checks.push(checkRow(`batch:${expected.batchId}`, digest === expected.sha256, { actual: digest, expected: expected.sha256 }));
+  }
+  const next = cursor + slice.length;
+  return { cursor: next, done: next >= manifest.batches.length, checks };
+}
+
+/** Stream a JSON array hash in the exact sha256(stableStringify(array)) form. */
+async function verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, makeElement) {
+  const state = { ...segmentState };
+  const newChecks = [];
+  if (!state.phase) state.phase = 'index';
+  if (state.phase === 'index') {
+    state.order ??= [];
+    const rows = (await q(db, `${source.sql} LIMIT ? OFFSET ?`, ...source.params, pageSize, cursor).all()).results;
+    for (const [index, row] of rows.entries()) {
+      state.order.push({ id: makeElement.id(row), ordinal: cursor + index, key: row.__noa_rowid });
+    }
+    const next = cursor + rows.length;
+    if (rows.length === 0 || next >= source.total) {
+      state.order.sort((a, b) => String(a.id).localeCompare(String(b.id)) || a.ordinal - b.ordinal);
+      state.phase = 'hash';
+      return { state, cursor: 0, done: false, checks: newChecks };
+    }
+    return { state, cursor: next, done: false, checks: newChecks };
+  }
+  const stream = arrayStream(state.stream);
+  state.count ??= 0;
+  const entries = state.order.slice(cursor, cursor + pageSize);
+  for (const entry of entries) {
+    const row = await q(db, source.byKey, ...source.params, entry.key).first();
+    if (!row) throw new Error(`verify_order_missing:${entry.ordinal}`);
+    if (state.count++) pushText(stream, ',');
+    pushValue(stream, await makeElement.value(row));
+  }
+  state.stream = stream.state();
+  const next = cursor + entries.length;
+  if (next >= state.order.length) {
+    const actual = finishStream(stream, ']');
+    newChecks.push(checkRow(makeElement.name, actual === makeElement.expected, { actual, expected: makeElement.expected, elements: state.count }));
+    return { state, cursor: next, done: true, checks: newChecks };
+  }
+  return { state, cursor: next, done: false, checks: newChecks };
+}
+
+async function verifyOrderedEvents(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+  const source = {
+    sql: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_event WHERE owner_id=? ORDER BY campaign_id,worldline_id,seq,event_id,rowid',
+    byKey: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_event WHERE owner_id=? AND rowid=?',
+    params: [dataOwner],
+    total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_event WHERE owner_id=?', dataOwner).first())?.n ?? 0)
+  };
+  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+    name: 'history:events', expected: evidence.eventSha256,
+    id: row => { try { const event = JSON.parse(row.body); return String(event.id ?? event.eventId ?? ''); } catch { return ''; } },
+    value: async row => JSON.parse(row.body)
+  });
+}
+
+async function verifyOrderedReceipts(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+  const source = {
+    sql: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_tx WHERE owner_id=? ORDER BY rowid',
+    byKey: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_tx WHERE owner_id=? AND rowid=?',
+    params: [dataOwner],
+    total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=?', dataOwner).first())?.n ?? 0)
+  };
+  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+    name: 'history:receipts', expected: evidence.receiptSha256,
+    id: row => { try { const stored = JSON.parse(row.body); return String(stored.receipt?.id ?? ''); } catch { return ''; } },
+    value: async row => JSON.parse(row.body)
+  });
+}
+
+async function verifyOrderedCheckpoints(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+  const source = {
+    sql: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? ORDER BY c.id',
+    byKey: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? AND c.rowid=?',
+    params: [dataOwner],
+    total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=?', dataOwner).first())?.n ?? 0)
+  };
+  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+    name: 'history:checkpoints', expected: evidence.checkpointSha256,
+    id: row => String(row.id ?? ''),
+    value: async row => ({ id: row.id, snapshot: await readCheckpointDelta(db, dataOwner, row) })
+  });
+}
+
+async function streamCampaignsHash(db, dataOwner, evidence) {
+  const revisions = (await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', dataOwner).all()).results;
+  const campaigns = new Map();
+  for (const row of revisions) {
+    if (!campaigns.has(row.campaign_id)) campaigns.set(row.campaign_id, []);
+    campaigns.get(row.campaign_id).push(row.worldline_id);
+  }
+  const stream = new Sha256Stream();
+  pushText(stream, '{');
+  const campaignIds = [...campaigns.keys()].sort();
+  for (const [campaignIndex, campaignId] of campaignIds.entries()) {
+    if (campaignIndex) pushText(stream, ',');
+    const worldlines = [...new Set(campaigns.get(campaignId))].sort();
+    pushText(stream, `${JSON.stringify(campaignId)}:{"lines":{`);
+    for (const [worldlineIndex, worldlineId] of worldlines.entries()) {
+      if (worldlineIndex) pushText(stream, ',');
+      const scope = { campaignId, worldlineId };
+      const [manifest, working, state] = await Promise.all([
+        readDoc(db, dataOwner, wfamily('manifest', campaignId, worldlineId)),
+        readDoc(db, dataOwner, wfamily('working', campaignId, worldlineId)),
+        stateFromComponents(db, dataOwner, scope)
+      ]);
+      if (!manifest || !working || !state) throw new Error('campaign_line_incomplete');
+      const rowsOf = async kind => (await q(db,
+        `SELECT d.body FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq`,
+        campaignId, worldlineId, kind, dataOwner, wfamily(kind, campaignId, worldlineId)).all()).results.map(row => JSON.parse(row.body));
+      pushText(stream, `${JSON.stringify(worldlineId)}:{"entities":`);
+      pushValue(stream, await rowsOf('entity'));
+      pushText(stream, ',"episodes":');
+      pushValue(stream, await rowsOf('episode'));
+      pushText(stream, ',"manifest":');
+      pushValue(stream, manifest);
+      pushText(stream, ',"relations":');
+      pushValue(stream, await rowsOf('relation'));
+      pushText(stream, ',"state":');
+      pushValue(stream, state);
+      pushText(stream, ',"working":');
+      pushValue(stream, working);
+      pushText(stream, '}');
+    }
+    pushText(stream, '},"manifest":');
+    pushValue(stream, await readDoc(db, dataOwner, wfamily('manifest', campaignId, worldlines[0] ?? 'wl-main')));
+    pushText(stream, '}');
+  }
+  pushText(stream, '}');
+  const actual = stream.digest();
+  return checkRow('domain:campaigns', actual === evidence.businessSha256, { actual, expected: evidence.businessSha256 });
+}
+
+async function tableHasRowid(db, table) {
+  try { await q(db, `SELECT rowid FROM "${table}" LIMIT 1`).first(); return true; }
+  catch { return false; }
+}
+
+async function tablePkOrder(db, table) {
+  const row = await q(db, 'SELECT sql FROM sqlite_master WHERE type=? AND name=?', 'table', table).first();
+  const match = row?.sql?.match(/PRIMARY\s+KEY\s*\(([^)]+)\)/i);
+  const columns = match ? match[1].split(',').map(column => column.trim().replace(/^"|"$/g, '')) : [];
+  return {
+    columns,
+    clause: columns.length ? ` ORDER BY ${columns.map(column => `"${column}"`).join(',')}` : ''
+  };
+}
+
+async function verifyTableHashPage(db, dataOwner, table, expected, segmentState, cursor, pageSize) {
+  const state = { ...segmentState };
+  const newChecks = [];
+  state.total ??= Number((await q(db, `SELECT count(*) n FROM "${table}" WHERE owner_id=?`, dataOwner).first())?.n ?? 0);
+  state.mode ??= await tableHasRowid(db, table) ? 'rowid' : 'hashsort';
+  if (!state.stream) {
+    const stream = new Sha256Stream();
+    pushText(stream, '[');
+    state.stream = stream.state();
+    state.count = 0;
+  }
+  if (state.mode === 'rowid') {
+    const rows = (await q(db, `SELECT rowid AS __noa_rowid,* FROM "${table}" WHERE owner_id=? ORDER BY rowid LIMIT ? OFFSET ?`, dataOwner, pageSize, cursor).all()).results;
+    const stream = new Sha256Stream(state.stream);
+    for (const row of rows) {
+      const { __noa_rowid: _ignored, ...value } = row;
+      if (state.count++) pushText(stream, ',');
+      pushValue(stream, value);
+    }
+    state.stream = stream.state();
+    const next = cursor + rows.length;
+    if (rows.length === 0 || next >= state.total) {
+      const actual = finishStream(stream, ']');
+      newChecks.push(checkRow(`table:${table}`, state.total === expected.rows && actual === expected.sha256, {
+        actualRows: state.total, expectedRows: expected.rows, actualSha256: actual, expectedSha256: expected.sha256
+      }));
+      return { state, cursor: next, done: true, checks: newChecks };
+    }
+    return { state, cursor: next, done: false, checks: newChecks };
+  }
+  if (!state.phase) state.phase = 'index';
+  const pk = state.pk ??= await tablePkOrder(db, table);
+  if (!state.byKey) {
+    state.byKey = pk.columns.length
+      ? `SELECT * FROM "${table}" WHERE owner_id=? AND ${pk.columns.map(column => `"${column}"=?`).join(' AND ')}`
+      : null;
+  }
+  if (state.phase === 'index') {
+    state.order ??= [];
+    const select = pk.columns.length ? `SELECT ${pk.columns.map(column => `"${column}"`).join(',')},* FROM "${table}"` : `SELECT * FROM "${table}"`;
+    const rows = (await q(db, `${select} WHERE owner_id=?${pk.clause} LIMIT ? OFFSET ?`, dataOwner, pageSize, cursor).all()).results;
+    for (const [index, row] of rows.entries()) {
+      state.order.push({
+        h: sha256(row),
+        ordinal: cursor + index,
+        key: state.byKey ? pk.columns.map(column => row[column]) : null
+      });
+    }
+    const next = cursor + rows.length;
+    if (rows.length === 0 || next >= state.total) {
+      state.order.sort((a, b) => a.h.localeCompare(b.h) || a.ordinal - b.ordinal);
+      state.phase = 'hash';
+      return { state, cursor: 0, done: false, checks: newChecks };
+    }
+    return { state, cursor: next, done: false, checks: newChecks };
+  }
+  const entries = state.order.slice(cursor, cursor + pageSize);
+  const stream = new Sha256Stream(state.stream);
+  for (const entry of entries) {
+    const row = state.byKey
+      ? await q(db, state.byKey, dataOwner, ...(entry.key ?? [])).first()
+      : await q(db, `SELECT * FROM "${table}" WHERE owner_id=?${pk.clause} LIMIT 1 OFFSET ?`, dataOwner, entry.ordinal).first();
+    if (!row) throw new Error(`verify_table_missing:${table}:${entry.ordinal}`);
+    if (state.count++) pushText(stream, ',');
+    pushValue(stream, row);
+  }
+  state.stream = stream.state();
+  const next = cursor + entries.length;
+  if (next >= state.order.length) {
+    const actual = finishStream(stream, ']');
+    newChecks.push(checkRow(`table:${table}`, state.total === expected.rows && actual === expected.sha256, {
+      actualRows: state.total, expectedRows: expected.rows, actualSha256: actual, expectedSha256: expected.sha256
+    }));
+    return { state, cursor: next, done: true, checks: newChecks };
+  }
+  return { state, cursor: next, done: false, checks: newChecks };
+}
+
+export async function recoveryVerify(db, dataOwner, args = {}) {
+  await ensureRecoverySchema(db);
+  const session = await loadSession(db, dataOwner, args.sessionId);
+  if (!session.ok) return session;
+  if (session.data.row.state === 'finalized') return ok({
+    sessionId: args.sessionId, state: 'finalized', duplicate: true,
+    complete: true, checks: [], failed: 0, verification: { done: 0, total: 0 }
+  });
+  if (session.data.row.state !== 'applying') return fail('recovery_session_invalid', `会话状态 ${session.data.row.state} 不可校验`);
+  if (session.data.row.applied_batches !== session.data.row.expected_batches || session.data.row.applied_rows !== session.data.row.expected_rows) {
+    return fail('recovery_incomplete', `尚有 ${session.data.row.expected_batches - session.data.row.applied_batches} 批未导入`);
+  }
+  const manifest = session.data.manifest;
+  const evidence = manifest.evidence ?? {};
+  const plan = verificationPlan(manifest);
+  const next = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
+  const segmentId = args.segment ?? next.segment;
+  if (!segmentId) return ok({
+    sessionId: args.sessionId, complete: true, checks: [], failed: 0,
+    verification: { done: next.done, total: next.total }, nextSegment: null
+  });
+  if (!plan.some(segment => segment.id === segmentId)) return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
+  const prior = await loadVerify(db, dataOwner, args.sessionId, segmentId);
+  if (prior.status === 'done') {
+    const current = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
+    return ok({
+      sessionId: args.sessionId, segment: segmentId, cursor: prior.cursor, done: true,
+      duplicate: true, complete: current.complete, checks: [], failed: 0,
+      verification: { done: current.done, total: current.total }, nextSegment: current.segment
+    });
+  }
+  const pageSize = Math.max(1, Math.min(256, Number(args.pageSize ?? 64) || 64));
+  const cursor = prior.cursor ?? 0;
+  let result;
+  if (segmentId === 'batch') result = await verifyBatchPage(db, dataOwner, session.data.row, manifest, cursor, pageSize, []);
+  else if (segmentId === 'counts') result = { state: {}, cursor: 0, done: true, checks: await evidenceCountChecks(db, dataOwner, evidence) };
+  else if (segmentId === 'domain:persona') {
+    let actual = null;
+    try { actual = sha256(await readDoc(db, dataOwner, 'persona')); } catch {}
+    result = { state: {}, cursor: 0, done: true, checks: [checkRow('domain:persona', actual === evidence.personaSha256, { actual, expected: evidence.personaSha256 })] };
+  }
+  else if (segmentId === 'domain:campaigns') result = { state: {}, cursor: 0, done: true, checks: [await streamCampaignsHash(db, dataOwner, evidence)] };
+  else if (segmentId === 'history:events') result = await verifyOrderedEvents(db, dataOwner, prior.data, cursor, pageSize, evidence);
+  else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(db, dataOwner, prior.data, cursor, pageSize, evidence);
+  else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(db, dataOwner, prior.data, cursor, pageSize, evidence);
+  else if (segmentId === 'business:working') {
+    let actual = null;
+    try { actual = sha256(await readDoc(db, dataOwner, wfamily('working', 'SAVE-481', 'wl-main'))); } catch {}
+    result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:working', actual === evidence.workingSha256, { actual, expected: evidence.workingSha256 })] };
+  }
+  else if (segmentId === 'business:state') {
+    try {
+      const built = await stateFromComponents(db, dataOwner, { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
+      result = { state: {}, cursor: 0, done: true, checks: [
+        checkRow('business:state', sha256(built) === evidence.stateSha256, { actual: sha256(built), expected: evidence.stateSha256, revision: built?.revision }),
+        checkRow('business:rng-cursor', built?.rng?.cursor === evidence.rngCursor, { actual: built?.rng?.cursor, expected: evidence.rngCursor }),
+        checkRow('business:rng-seed', built?.rng?.seed === evidence.rngSeed, { actual: built?.rng?.seed, expected: evidence.rngSeed })
+      ] };
+    } catch (error) {
+      result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:state', false, { reason: error?.message ?? String(error) })] };
+    }
+  }
+  else if (segmentId === 'graph:head') {
+    const graph = await q(db, 'SELECT count(*) n FROM noa_v3_adjacency WHERE owner_id=?', dataOwner).first();
+    const head = await q(db, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
+    let migration = {}; try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
+    result = { state: {}, cursor: 0, done: true, checks: [
+      checkRow('graph:adjacency', sha256([graph?.n ?? 0]) === evidence.graphSha256, { actual: [graph?.n ?? 0], expected: evidence.graphSha256, edges: graph?.n }),
+      checkRow('head:complete', migration.status === 'complete', { status: migration.status })
+    ] };
+  }
+  else if (segmentId.startsWith('table:')) {
+    const table = segmentId.slice(6);
+    const expected = (evidence.tableHashes ?? {})[table];
+    if (!expected) return fail('recovery_verify_segment', `清单缺少表哈希 ${table}`);
+    result = await verifyTableHashPage(db, dataOwner, table, expected, prior.data, cursor, pageSize);
+  }
+  else return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
+
+  const checks = [...prior.checks, ...result.checks];
+  await saveVerify(db, dataOwner, args.sessionId, segmentId, {
+    status: result.done ? 'done' : 'pending', cursor: result.cursor, data: result.state ?? {}, checks
+  });
+  const current = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
+  return ok({
+    sessionId: args.sessionId, segment: segmentId, cursor: result.cursor, done: result.done,
+    complete: current.complete, checks: result.checks, failed: result.checks.filter(row => !row.ok).length,
+    verification: { done: current.done, total: current.total }, nextSegment: current.segment
+  });
+}
+
 export async function recoveryFinalize(db, dataOwner, args = {}) {
+  await ensureRecoverySchema(db);
   const session = await loadSession(db, dataOwner, args.sessionId);
   if (!session.ok) return session;
   if (session.data.row.state === 'finalized') return ok({
@@ -392,7 +758,9 @@ export async function recoveryFinalize(db, dataOwner, args = {}) {
   if (session.data.row.applied_batches !== session.data.row.expected_batches || session.data.row.applied_rows !== session.data.row.expected_rows) {
     return fail('recovery_incomplete', `尚有 ${session.data.row.expected_batches - session.data.row.applied_batches} 批未导入`);
   }
-  const checks = await verifyEvidence(db, dataOwner, session.data.manifest.evidence);
+  const verification = await verificationSummary(db, dataOwner, args.sessionId, session.data.manifest);
+  if (!verification.complete) return fail('recovery_verify_incomplete', `完整性校验仅完成 ${verification.done}/${verification.total} 段`, { verification });
+  const checks = await verificationChecks(db, dataOwner, args.sessionId);
   const failed = checks.filter(row => !row.ok);
   if (failed.length) return fail('recovery_evidence_failed', '业务证据校验失败', { failed });
   const head = await q(db, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
@@ -403,7 +771,7 @@ export async function recoveryFinalize(db, dataOwner, args = {}) {
     q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', dataOwner, 'v3', migration.generation, 1, at),
     q(db, 'UPDATE noa_recovery_session SET state=?,finalized_at=? WHERE owner_id=? AND session_id=?', 'finalized', at, dataOwner, args.sessionId)
   ]);
-  return ok({ sessionId: args.sessionId, state: 'finalized', authority: await authorityState(db, dataOwner), checks: checks.length, failed: 0 });
+  return ok({ sessionId: args.sessionId, state: 'finalized', authority: await authorityState(db, dataOwner), checks: checks.length, failed: 0, verification });
 }
 
 export async function recoveryAbort(db, dataOwner, args = {}) {
@@ -438,11 +806,27 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
   return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });
 }
 
+const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize']);
+
+/** Machine API uses a fixed data owner and a separate audit actor; no user identity is forged. */
+export async function recoveryMachineTool(db, dataOwner, actor, name, args = {}, context = {}) {
+  await ensureRecoverySchema(db);
+  if (!MACHINE_OPS.has(name)) return fail('machine_op_not_allowed', `机器接口不允许 ${name}`);
+  const at = new Date().toISOString();
+  const result = await recoveryTool(db, dataOwner, name, args, context);
+  const detail = { op: name, args, ok: result.ok, code: result.ok ? null : result.code };
+  const nonce = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}:${Math.random()}`);
+  await q(db, 'INSERT OR REPLACE INTO noa_recovery_audit VALUES (?,?,?,?,?,?,?)',
+    sha256({ at, actor, detail, nonce }), dataOwner, actor, name, result.ok ? 1 : 0, stableStringify(detail), at).run();
+  return result;
+}
+
 export async function recoveryTool(db, dataOwner, name, args, context = {}) {
   switch (name) {
     case 'recovery_begin': return recoveryBegin(db, dataOwner, args, context);
     case 'recovery_push': return recoveryPush(db, dataOwner, args);
     case 'recovery_status': return recoveryStatus(db, dataOwner, args);
+    case 'recovery_verify': return recoveryVerify(db, dataOwner, args);
     case 'recovery_finalize': return recoveryFinalize(db, dataOwner, args);
     case 'recovery_abort': return recoveryAbort(db, dataOwner, args);
     default: return fail('unknown_recovery_tool', `未知恢复工具 ${name}`);

@@ -23,8 +23,53 @@ const flag = (name, fallback = '') => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? (process.argv[i + 1] ?? fallback) : fallback;
 };
+const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize']);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function fail(message) { throw new Error(message); }
+
+/** Machine API credentials are read only from the environment and never logged. */
+async function callMaintenance(op, args) {
+  if (!MACHINE_OPS.has(op)) fail(`Machine API 不允许操作 ${op}`);
+  const base = process.env.SITES_URL;
+  const token = process.env.SITES_SERVICE_TOKEN;
+  const secret = process.env.NOA_MACHINE_SECRET;
+  if (!base || !token || !secret) fail('Machine API 需要 SITES_URL、SITES_SERVICE_TOKEN、NOA_MACHINE_SECRET 环境变量');
+  const endpoint = new URL('/api/maintenance', base).toString();
+  const maxAttempts = 4;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'oai-sites-authorization': `Bearer ${token}`,
+          'x-noa-machine-key': secret
+        },
+        body: JSON.stringify({ op, args }),
+        signal: AbortSignal.timeout(30_000)
+      });
+    } catch (error) {
+      if (attempt === maxAttempts) fail(`Machine API 网络失败: ${error?.name ?? 'unknown'}`);
+      await sleep(250 * (2 ** (attempt - 1)));
+      continue;
+    }
+    if (response.status === 401 || response.status === 403) fail(`Machine API 认证或权限被拒绝 (HTTP ${response.status})`);
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt === maxAttempts) fail(`Machine API 限流或服务不可用 (HTTP ${response.status})`);
+      const retryAfter = Number(response.headers.get('retry-after'));
+      await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 250 * (2 ** (attempt - 1)));
+      continue;
+    }
+    const text = await response.text();
+    let json;
+    try { json = JSON.parse(text); } catch { fail(`Machine API 返回非 JSON (HTTP ${response.status})`); }
+    if (!response.ok) fail(`${op} 失败: ${json?.code ?? ''} ${json?.error ?? json?.message ?? ''}`.trim());
+    return json;
+  }
+  fail(`Machine API 重试耗尽: ${op}`);
+}
 function out(command, value) { process.stdout.write(`${JSON.stringify({ command, ...value }, null, 2)}\n`); }
 
 function parseIdentifiers(text) {
@@ -240,7 +285,69 @@ async function simpleCommand(command) {
   out(command, data);
 }
 
-const handlers = { prepare, import: importBatches, status: () => simpleCommand('status'), finalize: () => simpleCommand('finalize'), abort: () => simpleCommand('abort') };
+function machineSession() {
+  const artifactDir = resolve(flag('artifact', DEFAULT_ARTIFACT));
+  const dir = join(artifactDir, 'recovery');
+  const manifest = JSON.parse(readFileSync(join(dir, 'recovery-manifest.json'), 'utf8'));
+  const sessionId = flag('session', `rec-${sha256(manifest).slice(0, 16)}`);
+  return { dir, manifest, sessionId };
+}
+
+async function machineStatus() {
+  const { dir, manifest, sessionId } = machineSession();
+  const response = await callMaintenance('recovery_status', { sessionId });
+  if (!response.ok) fail(`status 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
+  writeFileSync(join(dir, 'machine-status-report.json'), JSON.stringify(response.data, null, 2) + '\n');
+  out('machine-status', { ...response.data, manifestSha256: sha256(manifest) });
+}
+
+async function machineVerify() {
+  const { dir, manifest, sessionId } = machineSession();
+  const status = await callMaintenance('recovery_status', { sessionId });
+  if (!status.ok) fail(`status 失败: ${status.code ?? ''} ${status.message ?? ''}`.trim());
+  if (status.data.state === 'finalized') {
+    out('verify', { sessionId, state: 'finalized', authority: status.data.authority, verdict: 'PASS', duplicate: true });
+    return;
+  }
+  const pageSize = Math.max(1, Math.min(256, Number(flag('page-size', '256')) || 256));
+  let pages = 0;
+  const failures = [];
+  for (;;) {
+    const response = await callMaintenance('recovery_verify', { sessionId, pageSize });
+    if (!response.ok) fail(`verify 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
+    pages++;
+    if (response.data.failed) failures.push(...response.data.checks.filter(check => !check.ok));
+    if (failures.length) fail(`完整性校验失败 ${failures.length} 项: ${failures.slice(0, 3).map(check => check.name).join(', ')}`);
+    if (response.data.complete) break;
+    if (pages > 5000) fail('校验分页超过上限，已中止');
+  }
+  const finalize = await callMaintenance('recovery_finalize', { sessionId });
+  if (!finalize.ok) fail(`finalize 失败: ${finalize.code ?? ''} ${finalize.message ?? ''}`.trim());
+  const authority = finalize.data.authority;
+  if (authority?.target !== 'v3' || authority?.frozen !== 1) fail('finalize 后权威指针不符合预期');
+  const report = {
+    sessionId, manifestSha256: sha256(manifest), pages, pageSize,
+    verification: finalize.data.verification, checks: finalize.data.checks,
+    authority, verdict: 'PASS'
+  };
+  writeFileSync(join(dir, 'verify-report.json'), JSON.stringify(report, null, 2) + '\n');
+  out('verify', report);
+}
+
+async function machineFinalize() {
+  const { dir, manifest, sessionId } = machineSession();
+  const response = await callMaintenance('recovery_finalize', { sessionId });
+  if (!response.ok) fail(`finalize 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
+  const report = { sessionId, manifestSha256: sha256(manifest), ...response.data };
+  writeFileSync(join(dir, 'machine-finalize-report.json'), JSON.stringify(report, null, 2) + '\n');
+  out('machine-finalize', report);
+}
+
+const handlers = {
+  prepare, import: importBatches,
+  status: () => simpleCommand('status'), finalize: () => simpleCommand('finalize'), abort: () => simpleCommand('abort'),
+  'machine-status': machineStatus, verify: machineVerify, 'machine-verify': machineVerify, 'machine-finalize': machineFinalize
+};
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const command = process.argv[2] ?? 'prepare';

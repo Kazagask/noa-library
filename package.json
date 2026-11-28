@@ -39,6 +39,7 @@
     "recover:r1550:prepare": "node scripts/noa-infra-003.mjs prepare",
     "recover:r1550:import": "node scripts/noa-infra-003.mjs import",
     "recover:r1550:status": "node scripts/noa-infra-003.mjs status",
+    "recover:r1550:verify": "node scripts/noa-infra-003.mjs verify",
     "recover:r1550:finalize": "node scripts/noa-infra-003.mjs finalize",
     "recover:r1550:abort": "node scripts/noa-infra-003.mjs abort"
   },

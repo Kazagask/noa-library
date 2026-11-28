@@ -32,11 +32,13 @@ export const AUTHORITY_MATRIX = {
   recovery_begin: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
   recovery_push: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'sha256', idempotency: 'required' },
   recovery_status: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
+  recovery_verify: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'cursor', idempotency: 'required' },
   recovery_finalize: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'evidence', idempotency: 'required' },
   recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' }
 };
 
 export const ADMIN_API_MATRIX = {
   '/api/migrate-save-481': { access: 'write', status: 'reject', reason: 'campaign import 未适配 V3' },
-  '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' }
+  '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' },
+  '/api/maintenance': { access: 'write', status: 'adapted', reason: '隔离恢复机器接口，仅状态/校验/最终化' }
 };
