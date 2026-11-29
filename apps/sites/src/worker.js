@@ -14,6 +14,7 @@ import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
 import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
+import { AUTHORITY_MATRIX } from './authority-matrix.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -138,7 +139,17 @@ async function executeTool(env,owner,params) {
     // V2.2：常规 event_commit / event_receipt / session_recover / bootstrap 使用增量内核，
     // 不再 inflate/flatten 整个 Vault。
     if (await hasV3(env.DB,vaultOwner)) {
-      if (new Set(['event_commit','state_commit','runtime_execute','memory_record','memory_revise','memory_summarize','todo_status','runtime_init']).has(name) && await authorityFrozen(env.DB,vaultOwner)) return fail('authority_frozen','V3 冒烟期业务写入已冻结，禁止新增业务数据');
+      // Generic matrix-driven default deny: unlisted/rejected tools, admin scope
+      // and every authority write are gated here, not by a tool-name blacklist.
+      const matrix = AUTHORITY_MATRIX[name];
+      if (!matrix || matrix.status === 'reject') return fail('unsupported_operation', `工具 ${name} 未在 V3 权威矩阵中登记或已拒绝`);
+      if (matrix.scope === 'admin' && !allowGM) return fail('permission_denied', '该操作需要所有者权限');
+      if (args.viewer === 'gm' && !allowGM) return fail('permission_denied', 'viewer=gm 必须携带已验证的所有者身份');
+      const frozen = await authorityFrozen(env.DB,vaultOwner);
+      if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
+      // archive_export is read-only only in download mode; materialization is a
+      // write and must be explicitly authorized while frozen.
+      if (frozen && name === 'archive_export' && args.materialize !== false) return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
       if (name==='archive_export') { const result=await archiveExportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='archive_import') { const result=await archiveImportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='persona_load') { const result=await personaLoadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
@@ -151,12 +162,12 @@ async function executeTool(env,owner,params) {
       if (name==='memory_layers') { const result=await memoryLayersV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='state_read') { const result=await stateReadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='event_commit') { const result=await commitEventV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId,args.campaignId); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args); return result.ok?ok(withRelease(result.data)):result; }
@@ -242,6 +253,14 @@ export default {
           if (active) return json({error:`恢复会话 ${active} 正在执行，业务接口暂不可用`,code:'recovery_in_progress'},409);
         }
         const input = await payload(request);
+        // V3 persona is a first-class authority domain. The legacy V2 admin
+        // persona write must never silently modify or initialize it.
+        if (input?.action === 'persona' && await hasV3(env.DB,owner)) {
+          return json({error:'V3 人格写入必须使用独立人格事务契约，禁止 V2 后台覆盖',code:'unsupported_operation'},409);
+        }
+        if (input?.action === 'persona' && await authorityFrozen(env.DB,owner)) {
+          return json({error:'权威已冻结，禁止人格写入',code:'authority_frozen'},409);
+        }
         return json(await transactVault(env.DB,owner,(document,version)=>manage(document,version,input ?? {},owner)));
       }
       return json({error:'找不到路径'},404);

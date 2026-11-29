@@ -35,8 +35,9 @@ export async function writeArchiveDocument(writer, deps) {
   const campaigns = new Map();
   for (const row of revisions.results) { if (!campaigns.has(row.campaign_id)) campaigns.set(row.campaign_id, []); campaigns.get(row.campaign_id).push(row.worldline_id); writer.mark('campaigns', row.campaign_id); writer.mark('worldlines', `${row.campaign_id}/${row.worldline_id}`); }
   const persona = await readDoc(db, owner, 'persona');
+  if (persona) writer.mark('persona', 'persona');
   const pRows = await q(db, "SELECT family,body FROM noa_v3_doc WHERE owner_id=? AND family LIKE 'persona:%'", owner).all();
-  const campaignPersonas = {}; for (const row of pRows.results) campaignPersonas[row.family.slice(8)] = decode(row.body);
+  const campaignPersonas = {}; for (const row of pRows.results) { campaignPersonas[row.family.slice(8)] = decode(row.body); writer.mark('persona', row.family); }
   const cpRows = await q(db, `SELECT c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?`, owner).all();
   const checkpoints = {};
   for (const row of cpRows.results) { const delta = await readCheckpointDelta(db, owner, row); const cid = row.campaign_id ?? active?.campaignId; checkpoints[`${cid}:${row.id}`] = { id: row.id, campaignId: cid, worldlineId: row.worldline_id ?? null, label: row.label ?? null, createdAt: row.created_at ?? null, source: row.source ?? null, version: row.source_version ?? null, format: row.format ?? null, revision: row.revision ?? null, parentId: row.parent_id ?? null, snapshot: delta }; writer.mark('checkpoints', `${cid}:${row.id}`); }

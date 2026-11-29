@@ -103,6 +103,22 @@ export async function readCheckpointDelta(db, owner, row) {
 }
 
 const q = (db, sql, ...params) => { const statement = db.prepare(sql).bind(...params); statementMeta.set(statement, { bytes: sql.length + JSON.stringify(params).length }); return statement; };
+// Full business scope on every idempotency key. Legacy keys remain readable for
+// replay only; new writes always use the scoped key. Legacy rows whose stored
+// receipt does not match the requested scope are never treated as a duplicate.
+const scopedTxKey = (campaignId, worldlineId, key) => [campaignId, worldlineId, key].join(':');
+const legacyTxKey = (worldlineId, key) => [worldlineId, key].join(':');
+const requestFingerprint = input => { const request = { ...input }; delete request.actor; return hashText(encode(sortDeep(request))); };
+async function priorTx(db, owner, key, legacyKey) {
+  return (await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, key).first())
+    ?? (legacyKey && legacyKey !== key ? await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, legacyKey).first() : null);
+}
+function assertSameFingerprint(prior, request) {
+  const expected = requestFingerprint(request);
+  const stored = prior.fingerprint ?? decode(prior.body)?.fingerprint;
+  if (stored && stored !== expected) return fail('idempotency_conflict', '幂等键已绑定其他请求');
+  return null;
+}
 const BATCH_STATEMENTS = 40;
 const BATCH_BYTES = 512 * 1024;
 const statementMeta = new WeakMap();
@@ -427,17 +443,17 @@ export async function promoteV3AndActivate(db, owner, document, opts = {}) {
 export async function commitEventV3(db, owner, input) {
   const { campaignId, worldlineId, eventId, idempotencyKey, expectedRevision, actor } = input;
   const eventKey = [campaignId, worldlineId, idempotencyKey].join(':');
-  const txKey = [worldlineId, idempotencyKey].join(':');
+  const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   try {
     const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
     if (!head) return { ok: false, code: 'v3_not_initialized', message: 'V3 增量内核未初始化' };
 
-    const prior = await q(db, 'SELECT fingerprint,body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+    const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey));
     if (prior) {
       const stored = decode(prior.body);
-      const request = { ...input };
-      delete request.actor;
-      if (prior.fingerprint !== hashText(encode(sortDeep(request)))) return { ok: false, code: 'idempotency_conflict', message: '幂等键已绑定其他请求' };
+      if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return { ok: false, code: 'scope_mismatch', message: '幂等键属于其他 Campaign' };
+      const conflict = assertSameFingerprint(prior, input);
+      if (conflict) return conflict;
       return { ok: true, data: { ...stored.result, receipt: { ...stored.receipt, duplicate: true } } };
     }
     const existingEvent = await q(db, 'SELECT 1 AS ok FROM noa_v3_tx WHERE owner_id=? AND event_id=? AND worldline_id=?', owner, eventId, worldlineId).first();
@@ -494,9 +510,7 @@ export async function commitEventV3(db, owner, input) {
       orderSeq[kind] = (row?.maxSeq ?? -1) + 1;
     }
     const receipt = result.value.data.receipt;
-    const request = { ...input };
-    delete request.actor;
-    const fingerprint = hashText(encode(sortDeep(request)));
+    const fingerprint = requestFingerprint(input);
     const txBody = { receipt, result: result.value.data, fingerprint };
     const statements = [
       q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
@@ -573,13 +587,19 @@ function sortDeep(value) {
 }
 
 /** 按 eventId / idempotencyKey / receiptId 走索引查询，不扫描全量回执。 */
-export async function eventReceiptV3(db, owner, lookup, worldlineId) {
-  const row = await q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND event_id=?
+export async function eventReceiptV3(db, owner, lookup, worldlineId, campaignId) {
+  const keys = campaignId && worldlineId
+    ? [scopedTxKey(campaignId, worldlineId, lookup), legacyTxKey(worldlineId, lookup)]
+    : [lookup];
+  const row = await q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND event_id=? AND (? IS NULL OR worldline_id=?)
+    UNION SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?
     UNION SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?
     UNION SELECT body FROM noa_v3_tx WHERE owner_id=? AND receipt_id=? LIMIT 1`,
-    owner, lookup, owner, worldlineId ? [worldlineId, lookup].join(':') : lookup, owner, lookup).first();
+    owner, lookup, worldlineId ?? null, worldlineId ?? null,
+    owner, keys[0], owner, keys[1] ?? keys[0], owner, lookup).first();
   if (!row) return fail('receipt_not_found', '未找到对应事务回执');
   const stored = decode(row.body);
+  if (campaignId && stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '回执属于其他 Campaign');
   return stored.receipt ? ok(stored) : fail('receipt_not_found', '该事件没有事务回执');
 }
 
@@ -590,7 +610,12 @@ export async function recoveryV3(db, owner, limit = 8, input = {}) {
   const { campaignId, worldlineId } = scope;
   const revision = await q(db, 'SELECT * FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revision) return fail('recovery_unavailable', '没有可恢复的世界线');
-  const recent = await q(db, 'SELECT event_id,idempotency_key,receipt_id,seq,body FROM noa_v3_tx WHERE owner_id=? AND worldline_id=? ORDER BY rowid DESC LIMIT ?', owner, worldlineId, Math.min(20, limit)).all();
+  // Bounded lookup: prefer scoped keys; legacy receipts are accepted only when
+  // their stored receipt explicitly belongs to this campaign.
+  const recent = await q(db, `SELECT event_id,idempotency_key,receipt_id,seq,body FROM noa_v3_tx
+    WHERE owner_id=? AND worldline_id=?
+      AND (idempotency_key LIKE ? OR json_extract(body,'$.receipt.campaignId')=?)
+    ORDER BY rowid DESC LIMIT ?`, owner, worldlineId, `${campaignId}:${worldlineId}:%`, campaignId, Math.min(20, limit)).all();
   const working = await readDoc(db, owner, wfamily('working', campaignId, worldlineId));
   return ok({
     campaignId, worldlineId,
@@ -634,9 +659,10 @@ const enforceMaxBytes = (data, maxBytes) => {
 };
 
 /** bootstrap 局部视图：兼容 sites-mcp 协议，只取状态摘要、人格与近期非 L3 引用。 */
-export async function bootstrapV3(db, owner, args = {}) {
+export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   const { campaignId, worldlineId } = scope;
   const [state, working, persona, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
@@ -648,13 +674,13 @@ export async function bootstrapV3(db, owner, args = {}) {
   const limit = Math.min(8, Number(args.limit ?? 3));
   const episodes = await q(db, `SELECT slot,body FROM noa_v3_doc
     WHERE owner_id=? AND family=? ORDER BY slot DESC LIMIT ?`, owner, wfamily('episode', campaignId, worldlineId), limit).all();
-  const privileged = args.viewer === 'gm' || args.viewer === 'person.player' || args.viewer === undefined;
+  const privileged = policy.allowGM === true && (args.viewer === 'gm' || args.viewer === undefined);
   const summary = {
     revision: state.revision, clock: state.clock ?? null,
     ...(privileged ? { rng: state.rng ?? null, scene: working.scene ?? null, resources: state.resources ?? null } : {})
   };
   const payload = {
-    mode: 'sites-mcp', campaignId, worldlineId, viewer: args.viewer ?? 'gm', state: summary,
+    mode: 'sites-mcp', campaignId, worldlineId, viewer: args.viewer ?? (privileged ? 'gm' : 'person.player'), state: summary,
     persona: privileged && persona ? { id: persona.id, version: persona.version ?? 1, tool: 'persona_load' } : undefined,
     persistenceProtocol: privileged ? { version: 2, tool: 'session_recover' } : undefined,
     memory: episodes.results.map(r => {
@@ -674,9 +700,15 @@ export async function checkpointV3(db, owner, opts = {}) {
   const scope = await resolveV3Scope(db, owner, opts);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const id = opts.id ?? `cp-${Date.now()}`;
-  const txKey = [scope.worldlineId, id].join(':');
-  const prior = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
-  if (prior) return ok({ ...decode(prior.body).result, duplicate: true });
+  const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, id);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, id));
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', 'checkpoint 幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, opts);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   const [state, workingBase, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
     readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId)),
@@ -689,6 +721,8 @@ export async function checkpointV3(db, owner, opts = {}) {
   if (parentId) {
     const parentRow = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, parentId).first();
     if (!parentRow) return fail('checkpoint_parent_missing', '父 checkpoint 不存在');
+    const parentMeta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, parentId).first();
+    if (parentMeta && (parentMeta.campaign_id !== scope.campaignId || parentMeta.worldline_id !== scope.worldlineId)) return fail('scope_mismatch', '父 checkpoint 属于其他作用域');
     let parent;
     try { parent = await readCheckpointDelta(db, owner, parentRow); } catch (error) { return fail(error.message === 'checkpoint_checksum' ? 'checkpoint_checksum' : 'checkpoint_chunks_missing', '父 checkpoint 分片校验失败'); }
     delta = {};
@@ -698,18 +732,25 @@ export async function checkpointV3(db, owner, opts = {}) {
   const body = encode(delta);
   const chunked = new TextEncoder().encode(body).length > CHECKPOINT_INLINE_BYTES;
   const createdAt = opts.createdAt ?? new Date().toISOString();
-  const receipt = { id: `cpreq-${hashText(txKey).slice(0, 12)}`, op: 'save_checkpoint', status: 'applied', at: createdAt, campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: opts.id, checkpointId: id, label: opts.label ?? null, appliedRevision: state.revision, stateHash: hashText(encode(state)), memoryHash: hashText(encode(working)), rngCursor: state.rng?.cursor ?? null };
+  const fingerprint = requestFingerprint(opts);
+  const receipt = { id: `cpreq-${hashText(txKey).slice(0, 12)}`, op: 'save_checkpoint', status: 'applied', at: createdAt, campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: id, checkpointId: id, label: opts.label ?? null, appliedRevision: state.revision, stateHash: hashText(encode(state)), memoryHash: hashText(encode(working)), rngCursor: state.rng?.cursor ?? null };
+  // Bounded chunk construction, single atomic publish. No checkpoint row, meta
+  // or receipt becomes visible until every chunk is present and verified.
+  const statements = [
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=?)', owner),
+    q(db, 'DELETE FROM noa_v3_cas_guard')
+  ];
   if (chunked) {
-    await q(db, 'DELETE FROM noa_v3_checkpoint_chunk WHERE owner_id=? AND checkpoint_id=?', owner, id).run();
+    statements.push(q(db, 'DELETE FROM noa_v3_checkpoint_chunk WHERE owner_id=? AND checkpoint_id=?', owner, id));
     const chunks = splitCheckpointChunks(body);
-    for (let ordinal = 0; ordinal < chunks.length; ordinal++) await q(db, 'INSERT INTO noa_v3_checkpoint_chunk VALUES (?,?,?,?,?)', owner, id, ordinal, chunks[ordinal], hashText(chunks[ordinal])).run();
+    for (let ordinal = 0; ordinal < chunks.length; ordinal++) statements.push(q(db, 'INSERT INTO noa_v3_checkpoint_chunk VALUES (?,?,?,?,?)', owner, id, ordinal, chunks[ordinal], hashText(chunks[ordinal])));
   }
-  await q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint VALUES (?,?,?,?,?,?,?,?,?)',
-    owner, id, parentId, hashText(encode(state)), hashText(encode(working)),
-    state.rng?.cursor ?? null, chunked ? '' : body, hashText(body), createdAt).run();
-  await q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint_meta VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    owner, id, scope.campaignId, scope.worldlineId, opts.label ?? null, createdAt, opts.source ?? 'v3', opts.sourceVersion ?? null, 'noa-v3', state.revision, parentId).run();
-  await q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `cp-${id}`, txKey, receipt.id, scope.worldlineId, 0, hashText(encode(opts)), encode({ receipt, statePatch: {}, result: { checkpointId: id, ...receipt } })).run();
+  statements.push(
+    q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint VALUES (?,?,?,?,?,?,?,?,?)', owner, id, parentId, hashText(encode(state)), hashText(encode(working)), state.rng?.cursor ?? null, chunked ? '' : body, hashText(body), createdAt),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint_meta VALUES (?,?,?,?,?,?,?,?,?,?,?)', owner, id, scope.campaignId, scope.worldlineId, opts.label ?? null, createdAt, opts.source ?? 'v3', opts.sourceVersion ?? null, 'noa-v3', state.revision, parentId),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `cp-${id}`, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode({ receipt, statePatch: {}, result: { checkpointId: id, ...receipt }, fingerprint }))
+  );
+  await db.batch(statements);
   return ok({ id, checkpointId: id, parentId, stateHash: hashText(encode(state)), memoryHash: hashText(encode(working)), bytes: Buffer.byteLength(body, 'utf8'), receipt });
 }
 
@@ -717,10 +758,22 @@ export async function checkpointV3(db, owner, opts = {}) {
 export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const row = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, id).first();
   if (!row) return fail('checkpoint_not_found', 'checkpoint 不存在');
+  const meta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
+  if (!meta) return fail('scope_mismatch', 'checkpoint 缺少作用域元数据，拒绝恢复');
+  if ((input.campaignId && input.campaignId !== meta.campaign_id) || (input.worldlineId && input.worldlineId !== meta.worldline_id)) {
+    return fail('scope_mismatch', '恢复作用域与 checkpoint 不一致');
+  }
+  const scope = { campaignId: meta.campaign_id, worldlineId: meta.worldline_id };
   const idem = input.idempotencyKey ?? `restore:${id}`;
-  const txKey = [input.worldlineId ?? 'wl-main', idem].join(':');
-  const prior = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
-  if (prior) return ok({ ...decode(prior.body).result, duplicate: true });
+  const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, idem);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, idem));
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '恢复幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   let delta;
   try { delta = await readCheckpointDelta(db, owner, row); } catch (error) { return fail(error.message === 'checkpoint_checksum' ? 'checkpoint_checksum' : 'checkpoint_chunks_missing', 'checkpoint 分片校验失败'); }
   let state = delta.state ?? null;
@@ -733,6 +786,8 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
     seen.add(cursor);
     const parent = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, cursor).first();
     if (!parent) return fail('checkpoint_parent_missing', 'checkpoint 父节点不存在');
+    const parentMeta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, cursor).first();
+    if (parentMeta && (parentMeta.campaign_id !== scope.campaignId || parentMeta.worldline_id !== scope.worldlineId)) return fail('scope_mismatch', 'checkpoint 父节点属于其他作用域');
     let part;
     try { part = await readCheckpointDelta(db, owner, parent); } catch { return fail('checkpoint_checksum', 'checkpoint 父分片校验失败'); }
     state = state ?? part.state;
@@ -747,8 +802,7 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const version = head.version + 1;
-  const revisionRow = await q(db, 'SELECT campaign_id,worldline_id,revision,memory_revision FROM noa_v3_revision WHERE owner_id=? ORDER BY worldline_id LIMIT 1', owner).first();
-  const scope = { campaignId: input.campaignId ?? revisionRow?.campaign_id ?? 'demo', worldlineId: input.worldlineId ?? revisionRow?.worldline_id ?? 'wl-main' };
+  const revisionRow = await q(db, 'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
   const current = await stateFromComponents(db, owner, scope);
   const currentWorking = await readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId));
   const nextRevision = Math.max(revisionRow?.revision ?? 0, current?.revision ?? 0) + 1;
@@ -764,17 +818,21 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
     idempotencyKey: idem, appliedRevision: nextRevision, memoryRevision: nextMemoryRevision,
     checkpointId: id, hash: hashText(encode({ id, nextRevision, stateHash: hashText(encode(restored)) }))
   };
-  const txBody = { receipt, result: { checkpointId: id, stateRevision: nextRevision, memoryRevision: nextMemoryRevision, rngCursor: restored.rng?.cursor ?? null } };
+  const fingerprint = requestFingerprint(input);
+  const txBody = { receipt, result: { checkpointId: id, stateRevision: nextRevision, memoryRevision: nextMemoryRevision, rngCursor: restored.rng?.cursor ?? null }, fingerprint };
   const statements = [
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=?', version, owner),
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
+    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    q(db, 'DELETE FROM noa_v3_cas_guard'),
     ...putWorkingStatements(db, owner, wfamily('working', scope.campaignId, scope.worldlineId), restoredWorking, version),
-    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receipt.id, txKey, receipt.id, scope.worldlineId, 0, hashText(idem), encode(txBody)),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receipt.id, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode(txBody)),
     q(db, `UPDATE noa_v3_revision SET revision=?,memory_revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
       nextRevision, nextMemoryRevision, restored.rng?.cursor ?? null, hashText(encode(restored)), owner, scope.campaignId, scope.worldlineId)
   ];
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, scope, current, restored, version);
-  await db.batch(statements);
+  try { await db.batch(statements); }
+  catch (error) { if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '恢复时发生并发写入冲突'); throw error; }
   return ok({ ...txBody.result, id, appliedChain: chain.reverse() });
 }
 
@@ -816,9 +874,16 @@ export async function createWorldlineV3(db, owner, opts) {
 /** V3 确定性检定：幂等、推进 RNG cursor，并生成可被 event_commit 消费的回执。 */
 export async function runtimeExecuteV3(db, owner, input) {
   const { campaignId, worldlineId, skill, difficulty, idempotencyKey, actor } = input;
-  const receiptId = `roll-${hashText([worldlineId, idempotencyKey].join(':')).slice(0, 12)}`;
-  const prior = await q(db, 'SELECT body FROM noa_v3_rng WHERE owner_id=? AND receipt_id=?', owner, receiptId).first();
-  if (prior) return ok({ ...decode(prior.body).result, duplicate: true });
+  const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
+  const receiptId = `roll-${hashText(txKey).slice(0, 12)}`;
+  const prior = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '检定幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
@@ -843,6 +908,7 @@ export async function runtimeExecuteV3(db, owner, input) {
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT INTO noa_v3_rng VALUES (?,?,?,?,?)', owner, receiptId, null, 0, encode({ receipt, result: { roll, receipt } })),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receiptId, txKey, receipt.id, worldlineId, 0, requestFingerprint(input), encode({ receipt, result: { roll, receipt } })),
     q(db, `UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
       nextState.revision, nextState.rng.cursor, hashText(encode(nextState)), owner, campaignId, worldlineId)
   ];
@@ -891,11 +957,13 @@ function localTier(row, kind) {
 }
 
 /** V3 memory_recall：按层级索引与实体索引读取，L3 默认排除。 */
-export async function memoryRecallV3(db, owner, args = {}) {
+export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   const { campaignId, worldlineId } = scope;
-  const audit = args.includeL3 === true || args.viewer === 'gm';
+  const viewer = args.viewer ?? 'person.player';
+  const audit = policy.allowGM === true && (args.includeL3 === true || args.viewer === 'gm');
   const tiers = audit ? ['L1', 'L2', 'L3'] : ['L1', 'L2'];
   const limit = Math.min(50, Number(args.limit ?? 8));
   const offset = Math.max(0, Number(args.cursor ?? 0));
@@ -903,30 +971,33 @@ export async function memoryRecallV3(db, owner, args = {}) {
   const fetchLimit = Math.min(75, offset + limit + 1);
   for (const tier of tiers) {
     const queryText = String(args.query ?? '');
-    const rows = await q(db, `SELECT c.family,c.slot,c.body,c.digest FROM noa_v3_component_index i
+    const rows = await q(db, `SELECT c.family,c.slot,c.body,c.digest,i.component_type FROM noa_v3_component_index i
       JOIN noa_v3_doc c ON c.owner_id=i.owner_id AND c.slot=i.component_key
+        AND c.family=CASE i.component_type WHEN 'entity' THEN ? WHEN 'relation' THEN ? WHEN 'episode' THEN ? END
       WHERE i.owner_id=? AND i.campaign_id=? AND i.worldline_id=? AND i.index_name='memory.tier' AND i.index_key LIKE ?
         AND (?='' OR c.body LIKE ?)
-      LIMIT ?`, owner, campaignId, worldlineId, `${tier}:%`, queryText, `%${queryText}%`, fetchLimit).all();
+      ORDER BY c.family,c.slot
+      LIMIT ?`, wfamily('entity', campaignId, worldlineId), wfamily('relation', campaignId, worldlineId), wfamily('episode', campaignId, worldlineId),
+      owner, campaignId, worldlineId, `${tier}:%`, queryText, `%${queryText}%`, fetchLimit).all();
     for (const row of rows.results) {
       let value;
       try { value = decode(row.body); } catch { continue; }
       if (!audit && localTier(value, 'episode') === 'L3') continue;
-      if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(args.viewer))) continue;
+      if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(viewer))) continue;
       const text = [value.title, value.summary, value.name, value.description, value.excerpt, value.path, value.predicate, value.subject, value.object, ...(Array.isArray(value.aliases) ? value.aliases : []), ...(Array.isArray(value.tags) ? value.tags : []), value.attributes ? JSON.stringify(value.attributes) : ''].filter(Boolean).join(' ');
       const score = args.query ? (text.toLowerCase().includes(String(args.query).toLowerCase()) ? 12 : (JSON.stringify(value).includes(String(args.query)) ? 6 : 0)) : 1;
-      if (score > 0) hits.push({ kind: String(row.family).split(':')[0], id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? '').slice(0, 320), score, source: `v3/${row.slot}`, meta: { tier: localTier(value, 'episode'), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
+      if (score > 0) hits.push({ kind: String(row.family).split(':')[0], id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? '').slice(0, 320), score, source: `v3/${row.slot}`, sourceRef: `v3/${row.family}/${row.slot}`, meta: { tier: localTier(value, 'episode'), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
     }
     if (hits.length >= fetchLimit) break;
   }
   if (!hits.length && args.query) {
     for (const [kind, family] of [['entity', wfamily('entity', campaignId, worldlineId)], ['relation', wfamily('relation', campaignId, worldlineId)], ['episode', wfamily('episode', campaignId, worldlineId)]]) {
-      const rows = await q(db, 'SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? AND body LIKE ? LIMIT 50', owner, family, `%${args.query}%`).all();
+      const rows = await q(db, 'SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? AND body LIKE ? ORDER BY slot LIMIT 50', owner, family, `%${args.query}%`).all();
       for (const row of rows.results) {
         const value = decode(row.body);
-        if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(args.viewer))) continue;
+        if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(viewer))) continue;
         if (!audit && localTier(value, kind) === 'L3') continue;
-        hits.push({ kind, id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? value.excerpt ?? '').slice(0, 320), score: 8, source: `v3/${row.slot}`, meta: { tier: localTier(value, kind), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
+        hits.push({ kind, id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? value.excerpt ?? '').slice(0, 320), score: 8, source: `v3/${row.slot}`, sourceRef: `v3/${family}/${row.slot}`, meta: { tier: localTier(value, kind), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
       }
     }
   }
@@ -936,10 +1007,13 @@ export async function memoryRecallV3(db, owner, args = {}) {
 }
 
 /** V3 memory_traverse：沿关系索引做有界子图遍历。 */
-export async function memoryTraverseV3(db, owner, args = {}) {
+export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   const { campaignId, worldlineId } = scope;
+  const viewer = args.viewer ?? 'person.player';
+  const asOf = args.asOf ? Date.parse(args.asOf) : Date.now();
   const start = String(args.start ?? '');
   const hops = Math.min(4, Math.max(1, Number(args.hops ?? 1)));
   const nodes = [{ id: start }];
@@ -947,14 +1021,27 @@ export async function memoryTraverseV3(db, owner, args = {}) {
   const seen = new Set([start]);
   const relationFamily = wfamily('relation', campaignId, worldlineId);
   const addEdge = (from, to, hop, relationId) => {
-    if (!to || to === from) return null;
+    if (!to || to === from || edges.length >= 500 || nodes.length >= 200) return null;
     const edgeKey = `${from}->${to}:${relationId ?? ''}`;
     if (!edges.some(e => e.key === edgeKey)) edges.push({ key: edgeKey, from, to, hop, relationId });
     if (!seen.has(to)) { seen.add(to); nodes.push({ id: to }); return to; }
     return null;
   };
-  const relationDocs = await q(db, 'SELECT body FROM noa_v3_doc WHERE owner_id=? AND family=? LIMIT 5000', owner, relationFamily).all();
-  const relations = relationDocs.results.map(row => decode(row.body));
+  // Visibility is enforced before traversal: superseded/revoked, expired,
+  // non-visible and belief-only relations never become edges.
+  const relationDocs = await q(db, 'SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? ORDER BY slot LIMIT 5000', owner, relationFamily).all();
+  const visible = new Map();
+  for (const row of relationDocs.results) {
+    const rel = decode(row.body);
+    if (rel.status && rel.status !== 'active') continue;
+    if (rel.validFrom && Date.parse(rel.validFrom) > asOf) continue;
+    if (rel.validUntil && Date.parse(rel.validUntil) < asOf) continue;
+    if (!Array.isArray(rel.knownBy) || !(rel.knownBy.includes('*') || rel.knownBy.includes(viewer) || (policy.allowGM === true && rel.knownBy.includes('gm')))) continue;
+    if (rel.epistemic === 'belief' && policy.allowGM !== true) continue;
+    if (rel.campaignId && rel.campaignId !== campaignId) continue;
+    if (rel.worldlineId && rel.worldlineId !== worldlineId) continue;
+    visible.set(rel.id ?? row.slot, rel);
+  }
   let frontier = [start];
   for (let hop = 1; hop <= hops; hop++) {
     const next = [];
@@ -963,11 +1050,11 @@ export async function memoryTraverseV3(db, owner, args = {}) {
         WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND from_id=? LIMIT 100`,
         owner, campaignId, worldlineId, from).all();
       for (const row of adjacency.results) {
+        if (!visible.has(row.relation_id)) continue;
         const added = addEdge(from, row.to_id, hop, row.relation_id);
         if (added) next.push(added);
       }
-      // 始终合并关系文档：邻接表可能来自旧库且只回填了一部分，不能因有 1 条就停止。
-      for (const rel of relations) {
+      for (const rel of visible.values()) {
         if (rel.subject === from) { const added = addEdge(from, rel.object, hop, rel.id); if (added) next.push(added); }
         if (rel.object === from) { const added = addEdge(from, rel.subject, hop, rel.id); if (added) next.push(added); }
       }
@@ -975,7 +1062,7 @@ export async function memoryTraverseV3(db, owner, args = {}) {
     frontier = next;
     if (!frontier.length) break;
   }
-  return ok({ nodes, edges, hops, truncated: nodes.length >= 200, source: 'v3-index' });
+  return ok({ nodes, edges, hops, viewer, scope: { campaignId, worldlineId }, truncated: nodes.length >= 200 || edges.length >= 500, source: 'v3-index' });
 }
 
 /** V3 统计：区分各表真实记录数、逻辑字节数；物理指标仅在宿主提供时返回。 */
@@ -1084,7 +1171,7 @@ export async function memoryLayersV3(db, owner, args = {}) {
 
 /** V3 完整归档导出：绑定 revision、稳定序列化、逐页哈希、明确结束标记。 */
 async function buildArchiveManifest(db, owner) {
-  const ids = { campaigns: [], worldlines: [], entities: [], relations: [], episodes: [], events: [], receipts: [], checkpoints: [] };
+  const ids = { campaigns: [], worldlines: [], entities: [], relations: [], episodes: [], events: [], receipts: [], checkpoints: [], persona: [] };
   const revs = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', owner).all();
   for (const row of revs.results) { ids.campaigns.push(row.campaign_id); ids.worldlines.push(`${row.campaign_id}/${row.worldline_id}`); }
   for (const [category, family] of [['entities', 'entity'], ['relations', 'relation'], ['episodes', 'episode']]) {
@@ -1098,6 +1185,10 @@ async function buildArchiveManifest(db, owner) {
   for (const row of txRows.results) { const stored = decode(row.body); if (stored.receipt) { const r = stored.receipt; ids.receipts.push(`${r.campaignId}:${r.worldlineId}:${r.idempotencyKey}`); } }
   const cpRows = await q(db, 'SELECT c.id,m.campaign_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?', owner).all();
   ids.checkpoints = cpRows.results.map(row => `${row.campaign_id}:${row.id}`);
+  // Persona is a first-class domain: global persona + campaign bindings must be
+  // covered by disaster-recovery integrity, not inferred from world documents.
+  const personaRows = await q(db, "SELECT family FROM noa_v3_doc WHERE owner_id=? AND (family='persona' OR family LIKE 'persona:%') ORDER BY family", owner).all();
+  ids.persona = personaRows.results.map(row => row.family);
   for (const key of Object.keys(ids)) { ids[key] = [...new Set(ids[key])].sort(); }
   const counts = Object.fromEntries(Object.entries(ids).map(([key, value]) => [key, value.length]));
   return { counts, ids, idsHash: sha256(ids) };
@@ -1111,6 +1202,7 @@ export async function archiveExportV3(db, owner, args = {}) {
   const headRow = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   const archiveId = args.archiveId ?? `ar-${revision}-${headRow?.version ?? 0}-${pageBytes}`;
   let meta = await q(db, 'SELECT * FROM noa_v3_archive WHERE owner_id=? AND id=?', owner, archiveId).first();
+  if (!meta && args.materialize === false) return fail('archive_not_materialized', '归档尚未授权物化；请使用显式物化操作后再下载');
   if (!meta) {
     await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
     await q(db, 'DELETE FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
@@ -1139,7 +1231,7 @@ export async function archiveExportV3(db, owner, args = {}) {
   const integrityRow = await q(db, 'SELECT manifest FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).first();
   const integrity = integrityRow ? decode(integrityRow.manifest) : null;
   const pages = Math.max(1, Math.ceil(meta.bytes / pageBytes));
-  const header = { format: 'noa-archive-v3', archiveId, integrity, revision: meta.revision, campaignId: active?.campaignId ?? null, worldlineId: active?.worldlineId ?? null, sha256: meta.sha256, bytes: meta.bytes, pageBytes, pages, createdAt: args.at ?? meta.created_at, source: 'v3-authority' };
+  const header = { format: 'noa-archive-v3', archiveId, integrity, revision: meta.revision, campaignId: active?.campaignId ?? null, worldlineId: active?.worldlineId ?? null, sha256: meta.sha256, bytes: meta.bytes, pageBytes, pages, materialized: true, downloadReadOnly: true, createdAt: args.at ?? meta.created_at, source: 'v3-authority' };
   if (args.page === undefined && args.cursor === undefined) return ok({ ...header, nextCursor: 0, done: false });
   const page = Number(args.page ?? args.cursor);
   if (!Number.isInteger(page) || page < 0 || page >= pages) return fail('invalid_cursor', '导出页码越界');
@@ -1161,9 +1253,12 @@ export async function archiveExportV3(db, owner, args = {}) {
 /** 归档重新导入：只接受完整归档 JSON，校验总哈希后走 V3 全量迁移。 */
 export async function archiveImportV3(db, owner, archive) {
   if (!archive || archive.format !== 'noa-archive-v3' || !archive.document) return fail('invalid_archive', '归档格式无效');
+  if (await hasV3(db, owner)) return fail('authority_v3_active', 'V3 权威已激活，归档导入不得覆盖现有权威');
   const text = stableStringify({ format: archive.format, revision: archive.revision ?? null, document: archive.document });
   if (await sha256Bytes(new TextEncoder().encode(text)) !== archive.sha256) return fail('archive_hash_mismatch', '归档总哈希不一致');
-  return promoteV3AndActivate(db, owner, archive.document, { source: 'archive-import', frozen: false });
+  // Disaster-recovery import always publishes a frozen authority. No ordinary
+  // archive tool can unfreeze; unfreezeAuthority remains a separate control.
+  return promoteV3AndActivate(db, owner, archive.document, { source: 'archive-import', frozen: 1 });
 }
 
 /** V3 记忆写入适配器：只写组件/文档/索引与回执，不加载历史，也不改 V2。 */
@@ -1171,9 +1266,15 @@ async function memoryWriteV3(db, owner, input) {
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const { campaignId, worldlineId } = scope;
-  const txKey = [worldlineId, input.idempotencyKey].join(':');
-  const prior = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
-  if (prior) return ok({ ...decode(prior.body).result, duplicate: true });
+  const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, input.idempotencyKey));
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '记忆幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   const revision = await q(db, 'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!head || !revision) return fail('v3_not_initialized', 'V3 内核未初始化');
@@ -1208,7 +1309,7 @@ async function memoryWriteV3(db, owner, input) {
     q(db, 'INSERT OR REPLACE INTO noa_v3_memory_order VALUES (?,?,?,?,?,?)', owner, campaignId, worldlineId, kind, row.id, Number(seqRow?.maxSeq ?? -1) + 1),
     q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, campaignId, worldlineId, 'memory.tier', `${tier}:${kind}:${row.id}`, row.id, kind, row.id),
 
-    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receipt.id, worldlineId, 0, hashText(encode(input)), encode({ receipt, statePatch: {}, result })),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receipt.id, worldlineId, 0, requestFingerprint(input), encode({ receipt, statePatch: {}, result, fingerprint: requestFingerprint(input) })),
     q(db, 'UPDATE noa_v3_revision SET memory_revision=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', nextMemoryRevision, owner, campaignId, worldlineId)
   ];
   for (const viewer of row.knownBy) statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, campaignId, worldlineId, 'memory.known', `${viewer}:${kind}:${row.id}`, row.id, kind, row.id));
@@ -1247,11 +1348,23 @@ export async function memorySummarizeV3(db, owner, input) {
 export async function memoryReviseV3(db, owner, input) {
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey));
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '修订幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   const family = wfamily(input.kind, scope.campaignId, scope.worldlineId);
   const row = await readDoc(db, owner, family, input.id);
   if (!row) return fail('not_found', `${input.kind} ${input.id} 不存在`);
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   const revision = await q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
+  if (input.kind !== 'relation' && Number(input.expectedRevision) > 0 && Number(input.expectedRevision) !== Number(revision?.memory_revision ?? 0)) {
+    return fail('revision_conflict', 'memoryRevision 不匹配', { actual: revision?.memory_revision ?? 0 });
+  }
   const at = input.at ?? new Date().toISOString();
   let next = { ...row, ...input.patch, id: row.id, worldlineId: scope.worldlineId };
   let old = null;
@@ -1267,8 +1380,9 @@ export async function memoryReviseV3(db, owner, input) {
   const nextMemoryRevision = Number(revision?.memory_revision ?? 0) + 1;
 
   const version = head.version + 1;
-  const eventId = `memrev-${hashText(`${scope.worldlineId}:${input.idempotencyKey}`).slice(0, 12)}`;
+  const eventId = `memrev-${hashText(txKey).slice(0, 12)}`;
   const tier = localTier(next, input.kind);
+  const fingerprint = requestFingerprint(input);
   const statements = [
     q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
@@ -1277,10 +1391,17 @@ export async function memoryReviseV3(db, owner, input) {
     q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, 'memory.tier', `${tier}:${input.kind}:${next.id}`, next.id, input.kind, next.id),
 
     q(db, 'UPDATE noa_v3_revision SET memory_revision=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', nextMemoryRevision, owner, scope.campaignId, scope.worldlineId),
-    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, [scope.worldlineId, input.idempotencyKey].join(':'), `memrevreq-${hashText(eventId).slice(0, 12)}`, scope.worldlineId, 0, hashText(encode(input)), encode({ receipt: { id: `memrevreq-${hashText(eventId).slice(0, 12)}`, op: 'memory_revise', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: row.revision, memoryRevision: nextMemoryRevision, hash: hashText(encode(next)) }, statePatch: {}, result: { kind: input.kind, id: next.id, [input.kind]: next } })),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, `memrevreq-${hashText(eventId).slice(0, 12)}`, scope.worldlineId, 0, fingerprint, encode({ receipt: { id: `memrevreq-${hashText(eventId).slice(0, 12)}`, op: 'memory_revise', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: row.revision, memoryRevision: nextMemoryRevision, hash: hashText(encode(next)) }, statePatch: {}, result: { kind: input.kind, id: next.id, [input.kind]: next, duplicate: false }, fingerprint })),
     q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, eventId, 0, encode({ id: eventId, campaignId: scope.campaignId, worldlineId: scope.worldlineId, at, op: 'memory.revise', refId: next.id }), hashText(encode(next)))
   ];
-  if (old) statements.push(putDocStatement(db, owner, family, old.id, old, version));
+  if (old) {
+    statements.push(putDocStatement(db, owner, family, old.id, old, version));
+    // Superseded knowledge must not remain reachable through tier/known/edge/
+    // adjacency indexes; only the new active row stays discoverable.
+    statements.push(q(db, `DELETE FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND component_key=?
+      AND index_name IN ('memory.tier','memory.known','memory.edge','memory.edge.reverse')`, owner, scope.campaignId, scope.worldlineId, old.id));
+    statements.push(q(db, 'DELETE FROM noa_v3_adjacency WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND relation_id=?', owner, scope.campaignId, scope.worldlineId, old.id));
+  }
   if (input.kind === 'relation') {
     statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, 'memory.edge', next.subject, next.object, input.kind, next.id));
     statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, 'memory.edge.reverse', next.object, next.subject, input.kind, next.id));
@@ -1294,6 +1415,15 @@ export async function memoryReviseV3(db, owner, input) {
 export async function runtimeInitV3(db, owner, input) {
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (input.idempotencyKey) {
+    const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
+    const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey));
+    if (prior) {
+      const conflict = assertSameFingerprint(prior, input);
+      if (conflict) return conflict;
+      return ok({ ...decode(prior.body).result, duplicate: true });
+    }
+  }
   const state = await stateFromComponents(db, owner, scope);
   if (state.rng !== null) return fail('rng_already_initialized', '随机流已经初始化');
   if (state.revision !== input.expectedRevision) return fail('revision_conflict', '状态 revision 不匹配', { actual: state.revision });
@@ -1303,10 +1433,12 @@ export async function runtimeInitV3(db, owner, input) {
   next.revision += 1;
   next.updatedAt = input.at ?? new Date().toISOString();
   const version = head.version + 1;
+  const txKeyForInit = input.idempotencyKey ? scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey) : null;
   const statements = [
     q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
+    ...(txKeyForInit ? [q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `rnginit-${hashText(txKeyForInit).slice(0, 12)}`, txKeyForInit, `rnginitreq-${hashText(txKeyForInit).slice(0, 12)}`, scope.worldlineId, 0, requestFingerprint(input), encode({ receipt: { id: `rnginitreq-${hashText(txKeyForInit).slice(0, 12)}`, op: 'runtime_init', status: 'applied', campaignId: scope.campaignId, worldlineId: scope.worldlineId }, result: { rng: next.rng, revision: next.revision }, fingerprint: requestFingerprint(input) }))] : []),
     q(db, 'UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', next.revision, next.rng.cursor, hashText(encode(next)), owner, scope.campaignId, scope.worldlineId)
   ];
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
@@ -1318,19 +1450,29 @@ export async function runtimeInitV3(db, owner, input) {
 export async function todoStatusV3(db, owner, input) {
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey));
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '待办幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, duplicate: true });
+  }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   const revision = await q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
   const nextMemoryRevision = Number(revision?.memory_revision ?? 0) + 1;
   const at = input.at ?? new Date().toISOString();
   const version = head.version + 1;
-  const eventId = `todo-${hashText(`${scope.worldlineId}:${input.idempotencyKey}`).slice(0, 12)}`;
-  const receipt = { id: `todoreq-${hashText(eventId).slice(0, 12)}`, op: 'todo_status', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision?.revision ?? null, memoryRevision: nextMemoryRevision, hash: hashText(encode(input)) };
+  const eventId = `todo-${hashText(txKey).slice(0, 12)}`;
+  const fingerprint = requestFingerprint(input);
+  const receipt = { id: `todoreq-${hashText(eventId).slice(0, 12)}`, op: 'todo_status', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision?.revision ?? null, memoryRevision: nextMemoryRevision, hash: fingerprint };
   await db.batch([
     q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT OR REPLACE INTO noa_v3_todo VALUES (?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, input.id, input.status, at),
-    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, [scope.worldlineId, input.idempotencyKey].join(':'), receipt.id, scope.worldlineId, 0, hashText(encode(input)), encode({ receipt, statePatch: {}, result: { id: input.id, status: input.status } })),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode({ receipt, statePatch: {}, result: { id: input.id, status: input.status }, fingerprint })),
     q(db, 'UPDATE noa_v3_revision SET memory_revision=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', nextMemoryRevision, owner, scope.campaignId, scope.worldlineId),
     q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, eventId, 0, encode({ id: eventId, campaignId: scope.campaignId, worldlineId: scope.worldlineId, at, op: 'todo_status', refId: input.id }), hashText(encode(input)))
   ]);

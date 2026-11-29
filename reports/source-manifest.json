@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "e07bbf90ef27456fc365b340faa390f0e0cef9c9953415a78c511495cc051657",
+  "rootSha256": "1541d65d01e05aff3d378ad9752983102545295e76671dd8a15b6ecd33f31870",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -27,8 +27,8 @@
     },
     {
       "path": "apps/sites/src/archive-stream.js",
-      "sha256": "d9b3c7749a32a2f71709671a414155689e389cd9653a6016c808e8ffe0735f82",
-      "bytes": 10448
+      "sha256": "9654ef9bd6b0ae36c7037d21a1d7bfc99a6caad5f015a6520498f28d6f8d7a5b",
+      "bytes": 10538
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
@@ -142,13 +142,13 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "07c7a6696d3145bee75fd05a3e8fb7e9159e04905a181a672846be92a9f0feaa",
-      "bytes": 106190
+      "sha256": "4b2d7b401d26ddecd33b0ebe19e9a6c74d5d9c8f5f2d4e2116b5b9b3942ebc53",
+      "bytes": 117113
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "150d3e2d534210f878b5ed74bc836f42ba3d4271c45633b97fcdf3c209a9a4bf",
-      "bytes": 19501
+      "sha256": "792470c3bc06eabbda64db562c3a4dfb44711b714337218c13bbbf5b05faa59b",
+      "bytes": 19545
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -182,8 +182,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "457a857d80f1a3cb67cae4a9d9e24cfa92c3baf94730882ab66daf3a35f19527",
-      "bytes": 19363
+      "sha256": "a326f5c1a0ad9134b3334a888a5b0e2206fe16900dd869d90eab5dee6f8b8e89",
+      "bytes": 20821
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -616,6 +616,11 @@
       "bytes": 5793
     },
     {
+      "path": "tests/noa-adapt-002-phase-b.test.ts",
+      "sha256": "0fc0f243fb2803a2064309b2fe45406d94bc6830f01326ebb900f64d4564a11c",
+      "bytes": 10007
+    },
+    {
       "path": "tests/noa-infra-003.test.ts",
       "sha256": "6d2ccb01464047e5235c6643e6cc071346e3b9d615f24092a8ce339fb940d7b5",
       "bytes": 31192
@@ -692,8 +697,8 @@
     },
     {
       "path": "tests/v223.test.ts",
-      "sha256": "06d2439af0ade7e8e3c281643bc1330f6b10c57d432bc7dd696c6b9dae8f8761",
-      "bytes": 32408
+      "sha256": "91a2a31f191aa7a575ee8908a8878c5d3d10b344da138d840c025f084ad55b1d",
+      "bytes": 32583
     }
   ]
 }
