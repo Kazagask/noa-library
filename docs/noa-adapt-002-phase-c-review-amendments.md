@@ -53,8 +53,8 @@ Scope: NOA 裁决 `PASS WITH AMENDMENTS` 后的最小返修。仅修复 A1–A3�
 矩阵文件：`docs/noa-adapt-002-phase-c-gm-matrix.md`。核对结果：16 行齐全，裁决分布 `PASS=1`、`PARTIAL=12`、`BLOCKED=3`。
 
 - GM02 直接读取 `backups/R1550/noa-library-backup.json` 的 `document.campaignPersonas.SAVE-481.parts.importedProfile.inventory[0]`，实际 `quantity=8`、`initial_quantity=10`、`consumed_in_roleplay=2`，与预期 8 差异为 0。
-- GM06/GM10 本地 100/1000/10000 增长测量：core `budget.bytes=1888/1889/1890`、`rowsRead=2`；ledger page `budget.bytes=1466/1467/1468`、`rowsRead=21`、每页 20 项、`nextCursor=20`。CPU、P50/P95 与 Hosted D1 rows_read 均标记 `NOT VERIFIED`。
-- synthetic 数据仅作为增长压力输入，不作为 Ground Truth；无独立 Hosted 证据的 GM07/GM15/GM16 标记 `BLOCKED`。
+- GM06/GM10 本地 100/1000/10000 增长测量（后续第 9 节有界读取返修已复核并替换这些早期数字）：core `budget.bytes=1888/1889/1890`、`rowsRead=2`；ledger page `budget.bytes=1466/1467/1468`、`rowsRead=21`、每页 20 项、`nextCursor=20`。CPU、P50/P95 与 Hosted D1 rows_read 均标记 `NOT VERIFIED`。
+- synthetic 数据仅作为增长压力输入，不作为 Ground Truth；GM07 后续拆分为 GM07-CAP（本地合成能力 PASS）与 GM07-GT（内容真值 BLOCKED）；GM15/GM16 仍为 `BLOCKED`。
 
 ## 5. C — 文档一致性
 
@@ -90,3 +90,54 @@ Scope: NOA 裁决 `PASS WITH AMENDMENTS` 后的最小返修。仅修复 A1–A3�
 ## 8. Commit
 
 本次返修作为独立提交推送；最终 commit SHA 与 PR #9 HEAD 在交付回复中给出。
+
+## 9. F — Task 9 Final Bounded-Memory Amendments（本轮）
+
+裁决仍为 PASS WITH AMENDMENTS。A1–A3 未回退、未重写；本轮只处理 P1 的四个剩余问题，不新增 Task，不做无关重构。
+
+### F1 — 消除 COUNT(*) 全集合扫描
+
+- 删除 `personaCollectionRows()` 及其 `SELECT count(*) ...`。Persona 历史统一走 `personaCollectionPage()`：主键范围 `item_key>? ORDER BY item_key LIMIT ?`，请求 `limit+1` 判断 `hasMore`。
+- 默认 core 对 `ledger`、`episodes`、`artifacts` 各做一次 `LIMIT 1` 探针；返回 `nonEmpty`，不返回精确 `total`（`total=null`）。精确 total 需另有事务维护的 O(1) counter，本轮未实现，也未伪造。
+- `EXPLAIN QUERY PLAN` 本地证明页面 SQL 使用 `SEARCH ... USING PRIMARY KEY (... AND item_key>?)`，无 `TEMP B-TREE FOR ORDER BY`，无 `SCAN noa_v3_collection_item`。
+
+### F2 — 消除 inline history 全量读取后分页
+
+- 非空 `persona.ledger` / `persona.parts.inventory` / `persona.inventory` / `persona.memory.episodes` / `persona.parts.artifacts` / `persona.artifacts` 被标记为 `history.mode='legacy-inline'`、`history.bounded=false`。
+- 这类旧格式的历史分页返回 `legacy_inline_history`，不再使用 `personaArray().slice()` 伪装有界分页；2000 项旧格式 fixture 验证响应中没有 inline 片段，也没有 collection 查询。
+- 迁移契约完整写入 `docs/noa-adapt-002-persona-history-migration-contract.md`；本轮未执行任何正式/Hosted 迁移。
+
+### F3 — Artifact 有界读取
+
+- 新增 `part='artifacts'` 页与 `part='artifact', artifactId=...` 主键精确读取；游标 `h1.*` 绑定 personaId 与 kind，跨分片返回 `stale_cursor`。
+- 只返回资产引用（artifactId、sha256、mediaType、kind、filename、bytes、storage.adapter/key、sourceRef、resolveTool）；不返回 `content`/`base64`，不展开大资产。未知 `op`、`includeContent=true` 返回 `unsupported_operation`。
+- 100/1000/10000 项 artifact 页的 `read.sqlRows=10`、`returned=9`、`budget.bytes=3649` 三组完全相同；`EXPLAIN QUERY PLAN` 无全集合排序。
+
+### F4 — GM07 能力 / 内容真值分离
+
+- GM07-CAP：synthetic fixture 证明分页、sourceRef 与 `memory_recall` 命中一致、精确续读、`viewer=gm` 未授权拒绝、跨分片游标拒绝；本地 PASS。fixture 文本统一为 `SYNTHETIC-FIXTURE-NOT-FACT`，不作为剧情事实。
+- GM07-GT：没有独立批准的 QA 历史语料，内容真值保持 BLOCKED。矩阵总数由 16 行变为 17 行（GM01–GM16 全部保留，GM07 拆为两行）。
+
+### F5 — 成本口径与复核结果
+
+| 每类历史项数 | core bytes / sqlRows | ledger page bytes / returned / sqlRows | artifact page bytes / returned / sqlRows |
+| --- | --- | --- | --- |
+| 100 | 3407 / 3 | 1741 / 20 / 21 | 3649 / 9 / 10 |
+| 1000 | 3407 / 3 | 1741 / 20 / 21 | 3649 / 9 / 10 |
+| 10000 | 3407 / 3 | 1741 / 20 / 21 | 3649 / 9 / 10 |
+
+`budget.rowsRead` 保留兼容字段，但新增 `rowsReadBasis='adapter-materialized-rows (not database scan cost)'`；`read.sqlRows` 才是 SQL 物化行数，`read.returned` 是返回行数。数据库实际扫描成本、Hosted D1 `rows_read`、CPU、P50/P95 均为 `NOT VERIFIED`。详细 SQL 与裁决见 `docs/noa-adapt-002-phase-c-gm-matrix.md`。
+
+### F6 — 本轮返修后验证
+
+| 命令 | 实际结果 |
+| --- | --- |
+| `node --test tests/noa-adapt-002-phase-c-task9-persona.test.ts` | 5/5 passed |
+| `node --test tests/noa-adapt-002-persona-bounded-amendments.test.ts` | 4/4 passed |
+| `node --test tests/noa-adapt-002-phase-c-review-amendments.test.ts` | 5/5 passed（全量中含） |
+| `npm test` | 169/169 passed，0 fail |
+| `npm run typecheck` | ok；0 local errors，6 pre-existing baseline errors |
+| `node scripts/boundary-check.mjs` | ok；4/4 |
+| `node scripts/build-check.mjs` | ok；153 files，root SHA-256 `524e0a373c5279dbfc3de08344c9f346593763020c1ad3ae0cbc38bb6e48b2a8` |
+| `node scripts/phase-c-acceptance.mjs --out=reports/phase-c-local-acceptance.json` | total 27，pass 18，fail 0，blocked 9（G01–G09） |
+| GM 矩阵核对 | 17 行；GM01–GM16 全部保留，GM07 拆为 GM07-CAP / GM07-GT |

@@ -120,3 +120,15 @@ Phase C 本地实现与自动化证据已完成；这不授权 Phase D、Hosted 
 | 本次返修后的 PR #9 HEAD | 以返修提交推送后的实际远端核对结果为准，并在交付回复中给出 |
 
 A1–A3、GM01–GM16 与全量回归结果见 `docs/noa-adapt-002-phase-c-review-amendments.md` 和 `docs/noa-adapt-002-phase-c-gm-matrix.md`。
+
+## 12. Task 9 Final Bounded-Memory Amendments（本轮）
+
+本轮在 `89a77570da8ec7cc52417a1d7d03dab90a66e79e` 基础上只处理四项 P1：去除 `COUNT(*)`、去除 inline history 全量读取后分页、补齐 artifact 有界读取、GM07 能力/内容真值分离。A1–A3 未回退。
+
+- 新增 `docs/noa-adapt-002-persona-history-migration-contract.md`，明确独立 collection 的 scope/key/游标/精确 total counter 语义；未执行正式或 Hosted 迁移。
+- 默认 `persona_load` 只做三次 `LIMIT 1` 探针；100/1000/10000 项下 core `budget.bytes=3407`、`read.sqlRows=3` 完全不变。
+- artifact 支持 `part='artifacts'` 分页与 `part='artifact', artifactId=...` 精确读取；只返回资产引用，不展开大资产内容；未知操作显式失败。
+- GM07 拆为 GM07-CAP（synthetic 能力验证，本地 PASS）与 GM07-GT（内容真值 BLOCKED）；GM01–GM16 全部保留。
+- 本轮提交 SHA 与 PR #9 HEAD 以最终推送后核对结果为准。
+
+本轮验证：Task 9 聚焦 5/5、新增边界与增长 4/4、全量 169/169、typecheck 0 local errors / 6 baseline、boundary 4/4、build 153 files（SHA-256 `524e0a373c5279dbfc3de08344c9f346593763020c1ad3ae0cbc38bb6e48b2a8`）、本地 acceptance 18 PASS / 0 FAIL / 9 BLOCKED、GM 矩阵 17 行且 GM01–GM16 齐全。Hosted QA、G01–G09、CPU/P50/P95 与 Hosted D1 rows_read 仍为 BLOCKED / NOT VERIFIED。

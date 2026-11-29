@@ -1,6 +1,6 @@
 {
   "schemaVersion": "phase-c-acceptance-v1",
-  "generatedAt": "2026-11-29T13:38:36.701Z",
+  "generatedAt": "2026-11-29T14:16:32.827Z",
   "environment": {
     "kind": "local-synthetic",
     "hosted": false,
@@ -18,7 +18,7 @@
       "evidence": {
         "code": "invalid_arguments"
       },
-      "durationMs": 18
+      "durationMs": 16
     },
     {
       "id": "P02",
@@ -36,7 +36,7 @@
       "description": "bootstrap honors UTF-8 maxBytes",
       "verdict": "PASS",
       "evidence": {
-        "bytes": 697,
+        "bytes": 766,
         "budget": {
           "tool": "bootstrap",
           "maxBytes": 1000,
@@ -45,10 +45,11 @@
           "omitted": [
             "memory"
           ],
-          "rowsRead": 6
+          "rowsRead": 6,
+          "rowsReadBasis": "adapter-materialized-rows (not database scan cost)"
         }
       },
-      "durationMs": 2
+      "durationMs": 1
     },
     {
       "id": "P04",
@@ -94,18 +95,19 @@
       "description": "persona_load is bounded and independent",
       "verdict": "PASS",
       "evidence": {
-        "bytes": 2025,
+        "bytes": 2972,
         "id": "noa",
         "budget": {
           "tool": "persona",
           "maxBytes": 4000,
-          "bytes": 1886,
+          "bytes": 2764,
           "truncated": false,
           "omitted": [],
-          "rowsRead": 2
+          "rowsRead": 0,
+          "rowsReadBasis": "adapter-materialized-rows (not database scan cost)"
         }
       },
-      "durationMs": 2
+      "durationMs": 1
     },
     {
       "id": "P07",
@@ -126,7 +128,7 @@
         "hits": 0,
         "code": null
       },
-      "durationMs": 10
+      "durationMs": 11
     },
     {
       "id": "P09",
@@ -171,7 +173,7 @@
         "second": 2,
         "cursor": "recall-v1"
       },
-      "durationMs": 19
+      "durationMs": 17
     },
     {
       "id": "P13",
@@ -203,9 +205,9 @@
       "evidence": {
         "pages": 3,
         "bytes": 29490,
-        "sha256": "5b1607efbfb511acf6d941337c6657c53b332cb5fa587f70784f369e75dfbb44"
+        "sha256": "0089241a0e51f69ad456d13d75ae2a116465af9aebc96aa68c126b58cf3b060e"
       },
-      "durationMs": 46
+      "durationMs": 44
     },
     {
       "id": "W01",

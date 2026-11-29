@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   'legacy_idempotency_unverifiable',
   'invalid_cursor',
   'stale_cursor',
+  'legacy_inline_history',
   'budget_too_small',
   'authority_frozen',
   'recovery_in_progress'

@@ -48,7 +48,7 @@ async function seedLedger(db: D1Sqlite, owner: string, count: number) {
     for (let i = start; i < Math.min(count, start + 500); i++) {
       const body = JSON.stringify({ id: `ledger-${i}`, quantity: i % 7, source: 'test' });
       statements.push(db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)')
-        .bind(owner, 'persona', 'noa', 'ledger', String(i), body, hashText(body), 0, at));
+        .bind(owner, 'persona', 'noa', 'ledger', String(i).padStart(16, '0'), body, hashText(body), 0, at));
     }
     await db.batch(statements);
   }
@@ -66,7 +66,10 @@ test('Task 9: persona load returns a bounded core, not the full history', async 
     assert.ok(result.data.core.protocol);
     assert.equal(result.data.memory, undefined);
     assert.ok(bytes(result.data) <= 4000, `${bytes(result.data)}`);
-    assert.equal(result.data.refs.ledger.count, 10_000);
+    assert.equal(result.data.refs.ledger.nonEmpty, true);
+    assert.equal(result.data.refs.ledger.total, null);
+    assert.equal(result.data.history.mode, 'collection');
+    assert.equal(result.data.history.bounded, true);
     assert.equal(result.data.binding.campaignId, 'demo');
     assert.ok(result.data.budget.bytes <= 4000);
   } finally { s.close(); }
@@ -85,13 +88,15 @@ test('Task 9: exact persona subcomponents and ledger pages are bounded', async (
     assert.equal(ledger.ok, true, JSON.stringify(ledger));
     assert.equal(ledger.data.part, 'inventory');
     assert.equal(ledger.data.items.length, 20);
-    assert.equal(ledger.data.total, 10_000);
-    assert.equal(ledger.data.nextCursor, 20);
+    assert.equal(ledger.data.hasMore, true);
+    assert.equal(ledger.data.total, null);
+    assert.ok(ledger.data.nextCursor.startsWith('h1.'));
+    assert.equal(ledger.data.read.sqlRows, 21);
     assert.ok(bytes(ledger.data) <= 4000);
 
     const second = await personaLoadV3(s.db, s.owner, { part: 'inventory', limit: 20, cursor: ledger.data.nextCursor, maxBytes: 4000 });
     assert.equal(second.ok, true, JSON.stringify(second));
-    assert.equal(second.data.items[0].key, '20');
+    assert.equal(second.data.items[0].key, '0000000000000020');
     assert.notEqual(second.data.items[0].key, ledger.data.items[0].key);
 
     const unknown = await personaLoadV3(s.db, s.owner, { part: 'not-a-part' });

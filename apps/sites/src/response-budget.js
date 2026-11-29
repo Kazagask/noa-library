@@ -96,7 +96,10 @@ export function finalizeBudget(data, {
   if (includeBudget || truncated) {
     value = {
       ...value,
-      budget: { tool, maxBytes: cap, bytes, truncated, omitted: [...new Set(dropped)], ...(rowsRead === null ? {} : { rowsRead }) }
+      budget: {
+        tool, maxBytes: cap, bytes, truncated, omitted: [...new Set(dropped)],
+        ...(rowsRead === null ? {} : { rowsRead, rowsReadBasis: 'adapter-materialized-rows (not database scan cost)' })
+      }
     };
   }
   return ok(value);

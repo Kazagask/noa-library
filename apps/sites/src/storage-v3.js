@@ -1533,12 +1533,52 @@ function validatePersonaCore(parts) {
   return null;
 }
 
-const personaCollectionScope = personaId => ({ campaignId: 'persona', worldlineId: personaId });
-async function personaCollectionRows(db, owner, personaId, kind, limit, cursor = 0) {
-  const rows = await readCollection(db, owner, personaCollectionScope(personaId), kind, limit, cursor, true);
-  const total = await q(db, 'SELECT count(*) AS n FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=?', owner, 'persona', personaId, kind).first();
-  return { rows, total: Number(total?.n ?? 0) };
+// Persona history lives only in noa_v3_collection_item under this scope.
+// Page SQL uses the composite primary key with item_key > cursor and LIMIT;
+// it never issues COUNT(*) and never sorts the whole collection.
+const PERSONA_HISTORY_COLLECTION = Object.freeze({ ledger: 'ledger', episodes: 'episodes', artifacts: 'artifacts' });
+const PERSONA_HISTORY_KINDS = Object.freeze(Object.values(PERSONA_HISTORY_COLLECTION));
+const PERSONA_KEY_WIDTH = 16;
+const personaHistoryKey = value => {
+  const key = String(value ?? '');
+  return /^\d+$/.test(key) ? key.padStart(PERSONA_KEY_WIDTH, '0') : key;
+};
+function encodePersonaCursor(personaId, kind, key) {
+  if (!key) return null;
+  const payload = encodeURIComponent(JSON.stringify({ v: 1, p: String(personaId), k: kind, key: String(key) }));
+  return `h1.${btoa(payload)}`;
 }
+function decodePersonaCursor(cursor, personaId, kind) {
+  if (cursor === undefined || cursor === null || cursor === '') return { key: '' };
+  const raw = String(cursor);
+  if (!raw.startsWith('h1.')) return { error: fail('invalid_cursor', 'persona_load 游标无效') };
+  try {
+    const payload = JSON.parse(decodeURIComponent(atob(raw.slice(3))));
+    if (payload.v !== 1 || payload.p !== String(personaId) || payload.k !== kind || typeof payload.key !== 'string') {
+      return { error: fail('stale_cursor', 'persona_load 游标与当前 Persona 或分片不匹配') };
+    }
+    return { key: payload.key };
+  } catch { return { error: fail('invalid_cursor', 'persona_load 游标无效') }; }
+}
+async function personaCollectionPage(db, owner, personaId, kind, limit, cursor = '') {
+  const decoded = decodePersonaCursor(cursor, personaId, kind);
+  if (decoded.error) return { error: decoded.error };
+  const rows = await q(db, `SELECT item_key,body,digest,revision FROM noa_v3_collection_item
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?
+    ORDER BY item_key LIMIT ?`, owner, 'persona', personaId, kind, personaHistoryKey(decoded.key), limit).all();
+  return { rows: rows.results.map(row => ({ key: row.item_key, value: decode(row.body), digest: row.digest, revision: row.revision })) };
+}
+async function personaCollectionExact(db, owner, personaId, kind, itemKey) {
+  if (itemKey === undefined || itemKey === null || String(itemKey) === '') return null;
+  const row = await q(db, `SELECT item_key,body,digest,revision FROM noa_v3_collection_item
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=? LIMIT 1`,
+  owner, 'persona', personaId, kind, personaHistoryKey(itemKey)).first();
+  return row ? { key: row.item_key, value: decode(row.body), digest: row.digest, revision: row.revision } : null;
+}
+const personaReadMeta = (mode, returned, sqlRows) => ({
+  mode, bounded: true, returned, sqlRows,
+  scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
+});
 function personaArray(persona, kind) {
   if (kind === 'inventory') {
     for (const value of [persona.ledger, persona.parts?.inventory, persona.inventory]) {
@@ -1548,8 +1588,32 @@ function personaArray(persona, kind) {
     return [];
   }
   if (kind === 'episodes') return Array.isArray(persona.memory?.episodes) ? persona.memory.episodes : [];
-  if (kind === 'artifacts') return Array.isArray(persona.parts?.artifacts) ? persona.parts.artifacts : [];
+  if (kind === 'artifacts') return Array.isArray(persona.parts?.artifacts) ? persona.parts.artifacts : Array.isArray(persona.artifacts) ? persona.artifacts : [];
   return [];
+}
+function personaLegacyInlineKinds(persona) {
+  return PERSONA_HISTORY_KINDS.filter(kind => {
+    const source = kind === 'ledger' ? 'inventory' : kind;
+    return personaArray(persona, source).length > 0;
+  });
+}
+function personaArtifactReference(row) {
+  const value = row.value && typeof row.value === 'object' && !Array.isArray(row.value) ? row.value : {};
+  return {
+    key: row.key,
+    artifactId: value.artifactId ?? value.id ?? row.key,
+    sha256: value.sha256 ?? null,
+    mediaType: value.mediaType ?? null,
+    kind: value.kind ?? 'other',
+    filename: value.filename ?? null,
+    bytes: value.bytes ?? null,
+    storage: value.storage && typeof value.storage === 'object'
+      ? { adapter: value.storage.adapter ?? null, key: value.storage.key ?? null }
+      : null,
+    status: value.status ?? 'active',
+    sourceRef: value.sourceRef ?? { tool: 'persona_load', part: 'artifacts', key: row.key },
+    resolveTool: 'asset.resolve'
+  };
 }
 function personaPartValue(persona, part) {
   for (const key of PERSONA_PART_ALIASES[part] ?? []) {
@@ -1561,8 +1625,9 @@ function personaPartValue(persona, part) {
 
 /**
  * Persona Domain read:
- * - core is bounded and mandatory; history lives in collections.
- * - `part` is an exact subcomponent/ledger page, never the whole profile.
+ * - core is bounded and mandatory; history lives only in collections.
+ * - `part` is an exact subcomponent or one index-range history page, never the
+ *   whole profile and never a slice of an inline legacy document.
  * - campaign persona docs are bindings, never merged into persona authority.
  */
 export async function personaLoadV3(db, owner, args = {}) {
@@ -1571,65 +1636,103 @@ export async function personaLoadV3(db, owner, args = {}) {
   if (args.personaId !== undefined && String(args.personaId) !== String(persona.id)) {
     return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
   }
+  if (args.includeContent === true) return fail('unsupported_operation', 'persona_load 不返回展开的资产内容');
+  if (args.op !== undefined && !['get', 'list', 'page'].includes(String(args.op))) {
+    return fail('unsupported_operation', `不支持的 persona_load 操作 ${args.op}`);
+  }
   const personaId = String(persona.id ?? 'noa');
   const revision = Number(persona.revision ?? persona.version ?? 1);
   const maxBytes = resolveMaxBytes('persona', args.maxBytes);
-  const active = await readDoc(db, owner, 'active');
-  const campaignId = args.campaignId ?? active?.campaignId ?? null;
-  const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
+  const legacyInline = personaLegacyInlineKinds(persona);
+  const historyMode = legacyInline.length ? 'legacy-inline' : 'collection';
+  const historyContract = {
+    mode: historyMode,
+    bounded: historyMode === 'collection',
+    legacyInline,
+    note: historyMode === 'collection'
+      ? 'History pages are index-range reads over noa_v3_collection_item; no COUNT(*) and no inline fallback.'
+      : 'Legacy inline history is not a bounded read; migrate it to collections before paging.'
+  };
+
   if (args.part) {
     const part = String(args.part);
-    if (part === 'inventory' || part === 'ledger') {
-      const limit = earlyLimit(maxBytes, args.limit, 20, 160);
-      const cursor = Math.max(0, Number(args.cursor ?? 0));
-      const collection = await personaCollectionRows(db, owner, personaId, 'ledger', limit + 1, cursor);
-      let items = collection.rows.slice(0, limit).map(row => ({ key: row.key, ...row.value }));
-      let nextCursor = collection.rows.length > limit ? cursor + limit : null;
-      let source = 'collection:persona/ledger';
-      if (!collection.total) {
-        const fallback = personaArray(persona, 'inventory');
-        items = fallback.slice(cursor, cursor + limit);
-        nextCursor = cursor + limit < fallback.length ? cursor + limit : null;
-        source = 'persona.ledger';
+    const ledgerPart = part === 'inventory' || part === 'ledger';
+    const episodePart = part === 'episode' || part === 'episodes';
+    const artifactPart = part === 'artifact' || part === 'artifacts';
+    const kind = ledgerPart ? 'ledger' : episodePart ? 'episodes' : artifactPart ? 'artifacts' : null;
+    if (kind) {
+      if (legacyInline.includes(kind)) {
+        return fail('legacy_inline_history', `${part} 仍是 Persona 文档中的 inline 历史，未迁移前不提供有界分页`, {
+          part, kind, legacyInline, migrationContract: 'docs/noa-adapt-002-persona-history-migration-contract.md'
+        });
       }
-      const payload = { personaId, revision, part: 'inventory', items, nextCursor, total: collection.total || items.length, source };
-      return finalizeBudget(payload, {
-        tool: 'persona', maxBytes, listKey: 'items', cursorBase: cursor,
-        includeBudget: args.maxBytes !== undefined,
-        mandatory: { personaId, revision, part: 'inventory', items: [] },
-        rowsRead: collection.rows.length
-      });
-    }
-    if (part === 'episode' || part === 'episodes') {
-      const limit = earlyLimit(maxBytes, args.limit, 20, 220);
-      const cursor = Math.max(0, Number(args.cursor ?? 0));
-      const collection = await personaCollectionRows(db, owner, personaId, 'episodes', limit + 1, cursor);
-      let items = collection.rows.slice(0, limit).map(row => ({ key: row.key, ...row.value }));
-      let nextCursor = collection.rows.length > limit ? cursor + limit : null;
-      let source = 'collection:persona/episodes';
-      if (!collection.total) {
-        const fallback = personaArray(persona, 'episodes');
-        items = fallback.slice(cursor, cursor + limit);
-        nextCursor = cursor + limit < fallback.length ? cursor + limit : null;
-        source = 'persona.memory.episodes';
+      const exactKey = args.artifactId ?? args.itemKey;
+      if (artifactPart && exactKey !== undefined) {
+        if (args.op === 'list' || args.op === 'page') return fail('unsupported_operation', '精确 artifact 读取不能使用 list/page 操作');
+        const exact = await personaCollectionExact(db, owner, personaId, 'artifacts', exactKey);
+        if (!exact) return fail('unsupported_section', 'artifact 不存在', { artifactId: String(exactKey) });
+        const payload = {
+          personaId, revision, part: 'artifact', artifact: personaArtifactReference(exact),
+          source: 'collection:persona/artifacts', history: historyContract,
+          read: personaReadMeta('primary-key-lookup', 1, 1)
+        };
+        return finalizeBudget(payload, {
+          tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+          mandatory: { personaId, revision, part: 'artifact', artifact: {} }, rowsRead: 1
+        });
       }
-      const payload = { personaId, revision, part: 'episodes', items, nextCursor, total: collection.total || items.length, source };
-      return finalizeBudget(payload, {
-        tool: 'persona', maxBytes, listKey: 'items', cursorBase: cursor,
+      if (part === 'artifact' && exactKey === undefined) return fail('invalid_arguments', 'part=artifact 必须提供 artifactId');
+      const limit = earlyLimit(maxBytes, args.limit, artifactPart ? 9 : 20, artifactPart ? 400 : 180);
+      const page = await personaCollectionPage(db, owner, personaId, kind, limit + 1, args.cursor ?? '');
+      if (page.error) return page.error;
+      const hasMore = page.rows.length > limit;
+      const rows = page.rows.slice(0, limit);
+      const nextCursor = hasMore ? encodePersonaCursor(personaId, kind, rows[rows.length - 1].key) : null;
+      const items = artifactPart ? rows.map(personaArtifactReference) : rows.map(row => ({ key: row.key, ...row.value }));
+      const payload = {
+        personaId, revision, part: artifactPart ? 'artifacts' : ledgerPart ? 'inventory' : 'episodes',
+        items, nextCursor, hasMore, total: null,
+        totalPolicy: 'exact total not queried; requires a transactional O(1) counter',
+        source: `collection:persona/${kind}`, history: historyContract,
+        read: personaReadMeta('index-range-limit+1', items.length, page.rows.length)
+      };
+      const finalized = finalizeBudget(payload, {
+        tool: 'persona', maxBytes, listKey: 'items', cursorBase: 0,
         includeBudget: args.maxBytes !== undefined,
-        mandatory: { personaId, revision, part: 'episodes', items: [] },
-        rowsRead: collection.rows.length
+        mandatory: { personaId, revision, part: payload.part, items: [] },
+        rowsRead: page.rows.length
       });
+      if (finalized.ok && finalized.data.budget?.truncated && finalized.data.items.length) {
+        const kept = finalized.data.items.length;
+        finalized.data.nextCursor = kept < items.length
+          ? encodePersonaCursor(personaId, kind, finalized.data.items[kept - 1].key)
+          : null;
+        finalized.data.hasMore = Boolean(finalized.data.nextCursor) || hasMore;
+        finalized.data.read.returned = kept;
+      }
+      return finalized;
     }
     const found = personaPartValue(persona, part);
     if (!found) return fail('unsupported_section', `不支持的人格分片 ${part}`, { supported: Object.keys(PERSONA_PART_ALIASES) });
-    return finalizeBudget({ personaId, revision, part, key: found.key, value: found.value }, {
+    return finalizeBudget({ personaId, revision, part, key: found.key, value: found.value, history: historyContract }, {
       tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
       mandatory: { personaId, revision, part }, rowsRead: 1
     });
   }
-  const ledgerCount = (await personaCollectionRows(db, owner, personaId, 'ledger', 0, 0)).total || personaArray(persona, 'inventory').length;
-  const episodeCount = (await personaCollectionRows(db, owner, personaId, 'episodes', 0, 0)).total || personaArray(persona, 'episodes').length;
+
+  const probes = {};
+  for (const kind of PERSONA_HISTORY_KINDS) {
+    const page = await personaCollectionPage(db, owner, personaId, kind, 1, '');
+    if (page.error) return page.error;
+    probes[kind] = page;
+  }
+  const refFor = (kind, part) => ({
+    tool: 'persona_load', part, mode: 'collection', bounded: historyMode === 'collection',
+    nonEmpty: historyMode === 'collection' ? probes[kind].rows.length > 0 : null,
+    total: null,
+    totalPolicy: 'exact total not queried; requires a transactional O(1) counter',
+    ...(probes[kind].rows[0] ? { firstCursor: encodePersonaCursor(personaId, kind, probes[kind].rows[0].key) } : {})
+  });
   const core = {
     identity: persona.parts?.identity ?? null,
     protocol: persona.parts?.voice ?? persona.parts?.protocol ?? null,
@@ -1640,21 +1743,34 @@ export async function personaLoadV3(db, owner, args = {}) {
     preferences: persona.parts?.preferences ?? null,
     summary: persona.parts?.summary ?? null
   };
+  const active = await readDoc(db, owner, 'active');
+  const campaignId = args.campaignId ?? active?.campaignId ?? null;
+  const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
+  const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
   return finalizeBudget({
     id: persona.id ?? personaId, personaId, domain: 'persona', revision,
     version: persona.version ?? revision, status: persona.status ?? null,
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
     core, optional,
     refs: {
-      ledger: { count: ledgerCount, tool: 'persona_load', part: 'inventory' },
-      episodes: { count: episodeCount, tool: 'persona_load', part: 'episodes' },
+      ledger: refFor('ledger', 'inventory'),
+      episodes: refFor('episodes', 'episodes'),
+      artifacts: refFor('artifacts', 'artifacts'),
       binding: binding ? { campaignId, tool: 'persona_load' } : null
     },
-    binding: binding ? { campaignId, ...binding } : null
+    binding: binding ? { campaignId, ...binding } : null,
+    history: historyContract,
+    read: {
+      mode: 'bounded-probe',
+      sqlStrategy: 'index-range LIMIT 1 per history collection; no COUNT(*)',
+      returnedRows: probeRows, sqlRows: probeRows,
+      documentReads: 2 + (binding ? 1 : 0),
+      scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
+    }
   }, {
     tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
     mandatory: { personaId, domain: 'persona', revision, core },
-    rowsRead: 2 + (binding ? 1 : 0)
+    rowsRead: probeRows
   });
 }
 
