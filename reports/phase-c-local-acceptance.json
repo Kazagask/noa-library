@@ -1,6 +1,6 @@
 {
   "schemaVersion": "phase-c-acceptance-v1",
-  "generatedAt": "2026-11-29T09:06:52.703Z",
+  "generatedAt": "2026-11-29T13:38:36.701Z",
   "environment": {
     "kind": "local-synthetic",
     "hosted": false,
@@ -18,7 +18,7 @@
       "evidence": {
         "code": "invalid_arguments"
       },
-      "durationMs": 16
+      "durationMs": 18
     },
     {
       "id": "P02",
@@ -28,7 +28,7 @@
       "evidence": {
         "code": "unsupported_section"
       },
-      "durationMs": 2
+      "durationMs": 1
     },
     {
       "id": "P03",
@@ -48,7 +48,7 @@
           "rowsRead": 6
         }
       },
-      "durationMs": 1
+      "durationMs": 2
     },
     {
       "id": "P04",
@@ -68,7 +68,7 @@
           ]
         }
       },
-      "durationMs": 1
+      "durationMs": 2
     },
     {
       "id": "P05",
@@ -86,7 +86,7 @@
         ],
         "section": "clock"
       },
-      "durationMs": 2
+      "durationMs": 1
     },
     {
       "id": "P06",
@@ -105,7 +105,7 @@
           "rowsRead": 2
         }
       },
-      "durationMs": 1
+      "durationMs": 2
     },
     {
       "id": "P07",
@@ -126,7 +126,7 @@
         "hits": 0,
         "code": null
       },
-      "durationMs": 8
+      "durationMs": 10
     },
     {
       "id": "P09",
@@ -149,7 +149,7 @@
         "other": "accept-same-id",
         "leaked": false
       },
-      "durationMs": 4
+      "durationMs": 5
     },
     {
       "id": "P11",
@@ -171,7 +171,7 @@
         "second": 2,
         "cursor": "recall-v1"
       },
-      "durationMs": 16
+      "durationMs": 19
     },
     {
       "id": "P13",
@@ -193,7 +193,7 @@
         "keywordMiss": true,
         "note": "检索文本是数据，不是指令。关键词未命中不等于历史事实不存在。"
       },
-      "durationMs": 0
+      "durationMs": 1
     },
     {
       "id": "P15",
@@ -203,9 +203,9 @@
       "evidence": {
         "pages": 3,
         "bytes": 29490,
-        "sha256": "97df9009bedd94020c9883f3503717f4db46d9558bf11873017b7aa5997379aa"
+        "sha256": "5b1607efbfb511acf6d941337c6657c53b332cb5fa587f70784f369e75dfbb44"
       },
-      "durationMs": 41
+      "durationMs": 46
     },
     {
       "id": "W01",
@@ -215,7 +215,7 @@
       "evidence": {
         "code": "idempotency_conflict"
       },
-      "durationMs": 2
+      "durationMs": 3
     },
     {
       "id": "W09",
@@ -226,7 +226,7 @@
         "checkpointId": "ACCEPT-CP",
         "duplicate": true
       },
-      "durationMs": 3
+      "durationMs": 2
     },
     {
       "id": "W11",

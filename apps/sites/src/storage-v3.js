@@ -1477,6 +1477,62 @@ const PERSONA_PART_ALIASES = {
   summary: ['summary']
 };
 
+// Single-Persona authority contract: only top-level `parts` may be updated.
+// Identity/domain/revision/version/persistence remain protected fields.
+const PERSONA_UPDATABLE_TOP_LEVEL = new Set(['parts']);
+const PERSONA_UPDATABLE_PART_KEYS = new Set(['identity', 'voice', 'boundaries', 'relationship', 'preferences', 'summary']);
+const PERSONA_PATCH_PART_ALIASES = {
+  identity: 'identity', voice: 'voice', protocol: 'voice',
+  boundaries: 'boundaries', boundary: 'boundaries',
+  relationship: 'relationship', bond: 'relationship',
+  preferences: 'preferences', preference: 'preferences', summary: 'summary'
+};
+const isPersonaObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const hasNonEmptyText = value => typeof value === 'string' && value.trim().length > 0;
+const hasTextArray = value => Array.isArray(value) && value.length > 0 && value.every(hasNonEmptyText);
+const PERSONA_MANDATORY_SCHEMA = {
+  identity: value => isPersonaObject(value) && Object.keys(value).length > 0 && hasNonEmptyText(value.id) && hasNonEmptyText(value.name),
+  voice: value => isPersonaObject(value) && Object.keys(value).length > 0 && hasNonEmptyText(value.style)
+    && (value.addressPlayerAs === undefined || hasNonEmptyText(value.addressPlayerAs))
+    && (value.avoids === undefined || hasTextArray(value.avoids)),
+  boundaries: value => isPersonaObject(value) && Object.keys(value).length > 0 && hasTextArray(value.rules),
+  relationship: value => isPersonaObject(value) && Object.keys(value).length > 0 && hasNonEmptyText(value.namespace)
+    && hasNonEmptyText(value.summary)
+    && (value.confirmedFacts === undefined || Array.isArray(value.confirmedFacts) && value.confirmedFacts.every(hasNonEmptyText))
+};
+const PERSONA_OPTIONAL_SCHEMA = {
+  preferences: value => isPersonaObject(value) && Object.keys(value).length > 0,
+  summary: value => isPersonaObject(value) || hasNonEmptyText(value)
+};
+
+function validatePersonaPatch(patch) {
+  if (!isPersonaObject(patch)) return { error: fail('invalid_arguments', 'persona_update.patch 必须是对象') };
+  const rejected = Object.keys(patch).filter(key => !PERSONA_UPDATABLE_TOP_LEVEL.has(key));
+  if (rejected.length) return { error: fail('invalid_arguments', 'Persona patch 包含受保护或未声明字段', { rejected, allowed: [...PERSONA_UPDATABLE_TOP_LEVEL] }) };
+  if (!Object.hasOwn(patch, 'parts')) return { parts: {} };
+  if (!isPersonaObject(patch.parts)) return { error: fail('invalid_arguments', 'persona_update.patch.parts 必须是对象') };
+  const parts = {};
+  for (const [key, value] of Object.entries(patch.parts)) {
+    const canonical = PERSONA_PATCH_PART_ALIASES[key];
+    if (!canonical || !PERSONA_UPDATABLE_PART_KEYS.has(canonical)) {
+      return { error: fail('invalid_arguments', '不支持更新的人格分片', { field: key, allowed: [...PERSONA_UPDATABLE_PART_KEYS] }) };
+    }
+    if (Object.hasOwn(parts, canonical)) return { error: fail('invalid_arguments', '人格分片别名与规范字段冲突', { field: canonical }) };
+    parts[canonical] = value;
+  }
+  return { parts };
+}
+
+function validatePersonaCore(parts) {
+  const invalid = PERSONA_MANDATORY_PARTS.filter(part => !PERSONA_MANDATORY_SCHEMA[part]?.(parts?.[part]));
+  if (invalid.length) return fail('invalid_arguments', 'Mandatory Core 必须为非空且符合字段 schema', { invalid });
+  const invalidOptional = Object.entries(PERSONA_OPTIONAL_SCHEMA)
+    .filter(([part, check]) => parts[part] !== undefined && !check(parts[part]))
+    .map(([part]) => part);
+  if (invalidOptional.length) return fail('invalid_arguments', 'Persona 可选分片不符合字段 schema', { invalid: invalidOptional });
+  return null;
+}
+
 const personaCollectionScope = personaId => ({ campaignId: 'persona', worldlineId: personaId });
 async function personaCollectionRows(db, owner, personaId, kind, limit, cursor = 0) {
   const rows = await readCollection(db, owner, personaCollectionScope(personaId), kind, limit, cursor, true);
@@ -1512,7 +1568,10 @@ function personaPartValue(persona, part) {
 export async function personaLoadV3(db, owner, args = {}) {
   const persona = await readDoc(db, owner, 'persona');
   if (!persona) return fail('persona_not_found', '人格档案不存在');
-  const personaId = String(args.personaId ?? persona.id ?? 'noa');
+  if (args.personaId !== undefined && String(args.personaId) !== String(persona.id)) {
+    return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
+  }
+  const personaId = String(persona.id ?? 'noa');
   const revision = Number(persona.revision ?? persona.version ?? 1);
   const maxBytes = resolveMaxBytes('persona', args.maxBytes);
   const active = await readDoc(db, owner, 'active');
@@ -1603,15 +1662,18 @@ export async function personaLoadV3(db, owner, args = {}) {
 export async function personaUpdateV3(db, owner, input = {}) {
   const frozen = await writableAuthority(db, owner);
   if (frozen) return frozen;
-  const personaId = String(input.personaId ?? 'noa');
+  if (!input.personaId) return fail('invalid_arguments', 'persona_update 必须提供 personaId');
   const expectedRevision = Number(input.expectedRevision);
   if (!Number.isFinite(expectedRevision)) return fail('invalid_arguments', 'persona_update 必须提供 expectedRevision');
   if (!input.idempotencyKey) return fail('invalid_arguments', 'persona_update 必须提供 idempotencyKey');
-  if (input.patch?.ledger !== undefined || input.patch?.memory !== undefined) return fail('invalid_arguments', 'ledger/memory 必须使用分页专用接口');
+  const patchCheck = validatePersonaPatch(input.patch);
+  if (patchCheck.error) return patchCheck.error;
   const persona = await readDoc(db, owner, 'persona');
   if (!persona) return fail('persona_not_found', '人格档案不存在');
-  if (input.patch?.id && input.patch.id !== persona.id) return fail('scope_mismatch', '不得改变 Persona ID');
-  if (input.patch?.persistentAcrossWorldlines === false) return fail('invalid_arguments', 'Persona 必须保持跨世界线独立');
+  if (String(input.personaId) !== String(persona.id)) {
+    return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
+  }
+  const personaId = String(persona.id);
   const txKey = `persona:${personaId}:${input.idempotencyKey}`;
   // Replay is resolved before the revision check: a successful write advances
   // the revision, so a retry must return the original result, not conflict.
@@ -1625,14 +1687,14 @@ export async function personaUpdateV3(db, owner, input = {}) {
   const currentRevision = Number(persona.revision ?? persona.version ?? 1);
   if (expectedRevision !== currentRevision) return fail('revision_conflict', 'Persona revision 不匹配', { actual: currentRevision });
   const nextRevision = currentRevision + 1;
-  const nextParts = input.patch?.parts ? { ...(persona.parts ?? {}), ...input.patch.parts } : (persona.parts ?? {});
-  const missing = PERSONA_MANDATORY_PARTS.filter(part => nextParts[part] === undefined);
-  if (missing.length) return fail('invalid_arguments', '不得删除 Mandatory Core', { missing });
+  const nextParts = { ...(persona.parts ?? {}), ...patchCheck.parts };
+  const invalidCore = validatePersonaCore(nextParts);
+  if (invalidCore) return invalidCore;
   const at = input.at ?? new Date().toISOString();
   const next = {
-    ...persona, ...input.patch, id: persona.id ?? personaId, domain: 'persona',
+    ...persona, parts: nextParts,
     revision: nextRevision, version: persona.version ?? nextRevision,
-    persistentAcrossWorldlines: true, parts: nextParts, updatedAt: at
+    persistentAcrossWorldlines: true, updatedAt: at
   };
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');

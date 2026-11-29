@@ -107,3 +107,16 @@ Golden G01–G09 全部为 `BLOCKED`，原因一致：独立 QA 环境与 Ground
 Phase C 本地实现与自动化证据已完成；这不授权 Phase D、Hosted QA 写入、正式部署、V3 解冻、迁移、重建、重新导入或生产切流。上述操作必须由 NOA 独立审查后另行裁决。
 
 当前状态：**LOCAL COMPLETE — Awaiting NOA Independent Acceptance**；Hosted QA：**BLOCKED / NOT VERIFIED**。
+
+## 11. Review amendment note（2026-11-29，PASS WITH AMENDMENTS 后续）
+
+本节为追加修订说明，不覆盖上方原始 Phase C 报告与历史验收证据。
+
+| 项目 | 明确值 |
+| --- | --- |
+| Task 9 implementation commit | `041acafca902e38eecfb3ccc24e2ff4a5320ddd5` |
+| Phase C final documentation commit（NOA 本次复核时远端 HEAD） | `c2ac760ccfa467ebcafbb1678e92f309581fb87b` |
+| PR #9 在 NOA 本次复核时的远端 HEAD | `c2ac760ccfa467ebcafbb1678e92f309581fb87b`（已通过 GitHub API 实际核对） |
+| 本次返修后的 PR #9 HEAD | 以返修提交推送后的实际远端核对结果为准，并在交付回复中给出 |
+
+A1–A3、GM01–GM16 与全量回归结果见 `docs/noa-adapt-002-phase-c-review-amendments.md` 和 `docs/noa-adapt-002-phase-c-gm-matrix.md`。
