@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "3f992c4079523309aecea13927db009e738ee94c8c4c684ae9e2fc35fdd73e43",
+  "rootSha256": "7647207c19715b10ad761b4d2bd55172a171bc40b5fd654809a53e09f6473535",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -152,8 +152,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "19740746bc5e76557427911302e383a40d3484a5bb08b701ffcc71506e51a347",
-      "bytes": 133882
+      "sha256": "ca104e8defa4e2218c7aa97713a9a730a4ff86027779c239b1ae79b3bbd05121",
+      "bytes": 136789
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -664,6 +664,11 @@
       "path": "tests/noa-adapt-002-phase-c-task5-memory.test.ts",
       "sha256": "00439f830a9649ecfb4bbb36db8d07228d5cdafad5885320a39b7eaeb47d253c",
       "bytes": 6972
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task6-transaction.test.ts",
+      "sha256": "26f1064b060d80f18c16b77e6a36dd056dbba7fbab2cc57d5a747d0db1500d7d",
+      "bytes": 6553
     },
     {
       "path": "tests/noa-infra-003.test.ts",

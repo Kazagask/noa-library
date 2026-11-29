@@ -230,6 +230,11 @@ export async function authorityFrozen(db, owner) {
   return pointer?.target === 'v3' && Number(pointer.frozen) === 1;
 }
 
+/** Storage-level freeze guard: direct adapter calls cannot bypass the Worker. */
+async function writableAuthority(db, owner) {
+  return (await authorityFrozen(db, owner)) ? fail('authority_frozen', 'V3 权威已冻结，禁止权威写入') : null;
+}
+
 export async function unfreezeAuthority(db, owner) {
   const pointer = await q(db, 'SELECT * FROM noa_authority_pointer WHERE owner_id=?', owner).first();
   if (pointer?.target !== 'v3') return fail('authority_not_v3', '当前不在 V3 权威');
@@ -454,12 +459,26 @@ export async function activateV3(db, owner, input = {}) {
   if (String(meta.sourceVersion ?? '') !== String(row.source_version ?? '')) return fail('source_version_changed', '源版本已变化，拒绝激活');
   if (String(meta.generation ?? '') !== String(row.generation ?? '')) return fail('generation_changed', '目标 generation 已变化，拒绝激活');
   const at = new Date().toISOString();
-  await db.batch([
-    q(db, 'UPDATE noa_v3_activation SET consumed_at=? WHERE owner_id=? AND id=?', at, owner, input.verificationId),
-    q(db, 'UPDATE noa_v3_head SET migration=? WHERE owner_id=?', encode({ ...meta, status: 'complete', activationId: input.verificationId, activatedAt: at }), owner),
-    q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', owner, 'v3', row.generation, Number(input.frozen ?? 1), at)
-  ]);
-  return ok({ status: 'active', version: head.version, generation: row.generation, sourceVersion: row.source_version, frozen: Number(input.frozen ?? 1), activationId: input.verificationId });
+  const activationResult = { status: 'active', version: head.version, generation: row.generation, sourceVersion: row.source_version, frozen: Number(input.frozen ?? 1), activationId: input.verificationId };
+  const receiptStatements = input.receipt
+    ? [q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, input.receipt.kind, input.receipt.key, encode({ ...input.receipt.value, result: activationResult }))]
+    : [];
+  try {
+    await db.batch([
+      q(db, `INSERT INTO noa_v3_cas_guard SELECT CASE WHEN
+        (SELECT count(*) FROM noa_v3_activation WHERE owner_id=? AND id=? AND consumed_at IS NULL)=1
+        THEN 1 ELSE 0 END`, owner, input.verificationId),
+      q(db, 'UPDATE noa_v3_activation SET consumed_at=? WHERE owner_id=? AND id=? AND consumed_at IS NULL', at, owner, input.verificationId),
+      q(db, 'UPDATE noa_v3_head SET migration=? WHERE owner_id=?', encode({ ...meta, status: 'complete', activationId: input.verificationId, activatedAt: at }), owner),
+      q(db, 'DELETE FROM noa_v3_cas_guard'),
+      q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', owner, 'v3', row.generation, Number(input.frozen ?? 1), at),
+      ...receiptStatements
+    ]);
+  } catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '验收凭证已被并发使用');
+    throw error;
+  }
+  return ok(activationResult);
 }
 
 export async function rollbackToV2(db, owner, input = {}) {
@@ -478,7 +497,7 @@ export async function promoteV3AndActivate(db, owner, document, opts = {}) {
   if (!built?.ok) return built;
   const verified = await verifyV3(db, owner, document);
   if (!verified?.ok) return verified;
-  const activated = await activateV3(db, owner, { verificationId: verified.data.verificationId, frozen: opts.frozen ?? false });
+  const activated = await activateV3(db, owner, { verificationId: verified.data.verificationId, frozen: opts.frozen ?? false, receipt: opts.receipt });
   return activated.ok ? ok({ ...built.data, ...activated.data }) : activated;
 }
 
@@ -488,6 +507,8 @@ export async function promoteV3AndActivate(db, owner, document, opts = {}) {
 export async function commitEventV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const { campaignId, worldlineId, eventId, idempotencyKey, expectedRevision, actor } = input;
   const eventKey = [campaignId, worldlineId, idempotencyKey].join(':');
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
@@ -753,6 +774,8 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
 export async function checkpointV3(db, owner, opts = {}) {
   const invalid = requireExplicitScope(opts);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const scope = await resolveV3Scope(db, owner, opts);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const id = opts.id ?? `cp-${Date.now()}`;
@@ -828,6 +851,8 @@ export async function checkpointV3(db, owner, opts = {}) {
 export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const row = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, id).first();
   if (!row) return fail('checkpoint_not_found', 'checkpoint 不存在');
   const meta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
@@ -949,6 +974,8 @@ export async function createWorldlineV3(db, owner, opts) {
 export async function runtimeExecuteV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const { campaignId, worldlineId, skill, difficulty, idempotencyKey, actor } = input;
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   const receiptId = `roll-${hashText(txKey).slice(0, 12)}`;
@@ -1493,6 +1520,9 @@ async function buildArchiveManifest(db, owner) {
 }
 
 export async function archiveExportV3(db, owner, args = {}) {
+  if (args.materialize !== false && await authorityFrozen(db, owner)) {
+    return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
+  }
   const active = await readDoc(db, owner, 'active');
   const revisionRow = active?.campaignId ? await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, active.campaignId, active.worldlineId).first() : null;
   const revision = revisionRow?.revision ?? 0;
@@ -1523,8 +1553,13 @@ export async function archiveExportV3(db, owner, args = {}) {
       return fail('archive_incomplete', '归档记录清单不一致，拒绝发布', { expected: expected.counts, actual: actual.counts });
     }
     meta = { id: archiveId, revision, sha256: closed.sha256, bytes: closed.bytes, chunk_bytes: CHECKPOINT_CHUNK_BYTES, created_at: new Date().toISOString() };
-    await q(db, 'INSERT OR REPLACE INTO noa_v3_archive VALUES (?,?,?,?,?,?,?)', owner, archiveId, revision, closed.sha256, closed.bytes, CHECKPOINT_CHUNK_BYTES, meta.created_at).run();
-    const manifestBody = encode(integrity); await q(db, 'INSERT OR REPLACE INTO noa_v3_archive_integrity VALUES (?,?,?,?)', owner, archiveId, manifestBody, hashText(manifestBody)).run();
+    const manifestBody = encode(integrity);
+    // Publish the archive header and integrity record together; a failed batch
+    // leaves only unreferenced chunks, never a half-published archive.
+    await db.batch([
+      q(db, 'INSERT OR REPLACE INTO noa_v3_archive VALUES (?,?,?,?,?,?,?)', owner, archiveId, revision, closed.sha256, closed.bytes, CHECKPOINT_CHUNK_BYTES, meta.created_at),
+      q(db, 'INSERT OR REPLACE INTO noa_v3_archive_integrity VALUES (?,?,?,?)', owner, archiveId, manifestBody, hashText(manifestBody))
+    ]);
   }
   const integrityRow = await q(db, 'SELECT manifest FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).first();
   const integrity = integrityRow ? decode(integrityRow.manifest) : null;
@@ -1551,18 +1586,34 @@ export async function archiveExportV3(db, owner, args = {}) {
 /** 归档重新导入：只接受完整归档 JSON，校验总哈希后走 V3 全量迁移。 */
 export async function archiveImportV3(db, owner, archive) {
   if (!archive || archive.format !== 'noa-archive-v3' || !archive.document) return fail('invalid_archive', '归档格式无效');
-  if (await hasV3(db, owner)) return fail('authority_v3_active', 'V3 权威已激活，归档导入不得覆盖现有权威');
+  const idem = archive.idempotencyKey ?? archive.sha256 ?? 'archive-import';
+  const campaignId = archive.campaignId ?? archive.document.active?.campaignId ?? 'global';
+  const worldlineId = archive.worldlineId ?? archive.document.active?.worldlineId ?? 'global';
+  const key = `archive:${campaignId}:${worldlineId}:${idem}`;
   const text = stableStringify({ format: archive.format, revision: archive.revision ?? null, document: archive.document });
-  if (await sha256Bytes(new TextEncoder().encode(text)) !== archive.sha256) return fail('archive_hash_mismatch', '归档总哈希不一致');
+  const archiveHash = await sha256Bytes(new TextEncoder().encode(text));
+  const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, 'archive.import', key).first();
+  if (prior) {
+    const stored = decode(prior.value);
+    if (stored.archiveHash !== archiveHash) return fail('idempotency_conflict', '归档导入幂等键已绑定其他归档');
+    return ok({ ...stored.result, duplicate: true, archiveHash });
+  }
+  if (await hasV3(db, owner)) return fail('authority_v3_active', 'V3 权威已激活，归档导入不得覆盖现有权威');
+  if (archiveHash !== archive.sha256) return fail('archive_hash_mismatch', '归档总哈希不一致');
   // Disaster-recovery import always publishes a frozen authority. No ordinary
   // archive tool can unfreeze; unfreezeAuthority remains a separate control.
-  return promoteV3AndActivate(db, owner, archive.document, { source: 'archive-import', frozen: 1 });
+  return promoteV3AndActivate(db, owner, archive.document, {
+    source: 'archive-import', frozen: 1,
+    receipt: { kind: 'archive.import', key, value: { archiveHash, idempotencyKey: idem } }
+  });
 }
 
 /** V3 记忆写入适配器：只写组件/文档/索引与回执，不加载历史，也不改 V2。 */
 async function memoryWriteV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const { campaignId, worldlineId } = scope;
@@ -1650,6 +1701,8 @@ export async function memorySummarizeV3(db, owner, input) {
 export async function memoryReviseV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
@@ -1725,6 +1778,8 @@ export async function memoryReviseV3(db, owner, input) {
 export async function runtimeInitV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (input.idempotencyKey) {
@@ -1763,6 +1818,8 @@ export async function runtimeInitV3(db, owner, input) {
 export async function todoStatusV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
