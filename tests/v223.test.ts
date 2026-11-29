@@ -226,7 +226,10 @@ test('全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变', 
     assert.ok(memAfter > memBefore, `memoryRevision 必须单调: ${memBefore} -> ${memAfter}`);
     const recallEntity = await s.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '探针', limit: 10 });
     assert.equal(recallEntity.data.hits.some((h: any) => h.id === 'entity.probe'), true);
-    const revise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '探针修订' }, expectedRevision: 0, idempotencyKey: 'PROBE-MREV' });
+    const staleRevise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '不应写入' }, expectedRevision: 0, idempotencyKey: 'PROBE-MREV-STALE' });
+    assert.equal(staleRevise.ok, false);
+    assert.equal(staleRevise.code, 'revision_conflict');
+    const revise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '探针修订' }, expectedRevision: memAfter, idempotencyKey: 'PROBE-MREV' });
     assert.equal(revise.ok, true, JSON.stringify(revise));
     const summarize = await s.call('memory_summarize', { campaignId: 'demo', worldlineId: 'wl-main', instanceId: 'chapter-1', keyCausality: ['因果'], characterChanges: ['角色'], resourceChanges: [], unresolved: [], decisions: ['决定'], sourceEventIds: ['ep-001'], idempotencyKey: 'PROBE-SUM' });
     assert.equal(summarize.ok, true, JSON.stringify(summarize));

@@ -39,7 +39,27 @@ export const AUTHORITY_MATRIX = {
 };
 
 export const ADMIN_API_MATRIX = {
+  '/api/admin': {
+    access: 'write', status: 'adapted',
+    actions: {
+      overview: { access: 'read', status: 'adapted' },
+      backup: { access: 'read', status: 'adapted' },
+      export: { access: 'read', status: 'adapted' },
+      persona: { access: 'write', status: 'reject' },
+      restore_backup: { access: 'write', status: 'reject' },
+      activate: { access: 'write', status: 'reject' },
+      fork: { access: 'write', status: 'reject' },
+      restore_checkpoint: { access: 'write', status: 'reject' },
+      import: { access: 'write', status: 'reject' }
+    }
+  },
   '/api/migrate-save-481': { access: 'write', status: 'reject', reason: 'campaign import 未适配 V3' },
   '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' },
   '/api/maintenance': { access: 'write', status: 'adapted', reason: '隔离恢复机器接口，仅状态/校验/最终化' }
 };
+
+/** Unknown admin actions are rejected; no implicit V2 write path is allowed. */
+export function adminActionRule(action) {
+  return ADMIN_API_MATRIX['/api/admin'].actions[action]
+    ?? { access: 'write', status: 'reject' };
+}

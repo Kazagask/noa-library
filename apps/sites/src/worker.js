@@ -14,7 +14,7 @@ import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
 import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
-import { AUTHORITY_MATRIX } from './authority-matrix.js';
+import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -145,6 +145,7 @@ async function executeTool(env,owner,params) {
       if (!matrix || matrix.status === 'reject') return fail('unsupported_operation', `工具 ${name} 未在 V3 权威矩阵中登记或已拒绝`);
       if (matrix.scope === 'admin' && !allowGM) return fail('permission_denied', '该操作需要所有者权限');
       if (args.viewer === 'gm' && !allowGM) return fail('permission_denied', 'viewer=gm 必须携带已验证的所有者身份');
+      if (matrix.access === 'write' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
       const frozen = await authorityFrozen(env.DB,vaultOwner);
       if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
@@ -253,13 +254,21 @@ export default {
           if (active) return json({error:`恢复会话 ${active} 正在执行，业务接口暂不可用`,code:'recovery_in_progress'},409);
         }
         const input = await payload(request);
-        // V3 persona is a first-class authority domain. The legacy V2 admin
-        // persona write must never silently modify or initialize it.
-        if (input?.action === 'persona' && await hasV3(env.DB,owner)) {
-          return json({error:'V3 人格写入必须使用独立人格事务契约，禁止 V2 后台覆盖',code:'unsupported_operation'},409);
+        // The admin route is matrix-driven. Unknown actions default-deny, and
+        // V3/frozen authorities only admit explicitly whitelisted pure reads.
+        const adminMatrix = ADMIN_API_MATRIX['/api/admin'];
+        const rule = adminActionRule(input?.action);
+        if (!adminMatrix) {
+          return json({error:'管理 API 未登记',code:'unsupported_operation'},409);
         }
-        if (input?.action === 'persona' && await authorityFrozen(env.DB,owner)) {
-          return json({error:'权威已冻结，禁止人格写入',code:'authority_frozen'},409);
+        if (rule.access === 'write' && await authorityFrozen(env.DB,owner)) {
+          return json({error:'权威已冻结，禁止后台写入',code:'authority_frozen'},409);
+        }
+        if (rule.status !== 'adapted') {
+          return json({error:`管理操作 ${input?.action ?? '(未指定)'} 未登记或已拒绝`,code:'unsupported_operation'},409);
+        }
+        if (rule.access === 'write' && await hasV3(env.DB,owner)) {
+          return json({error:`管理操作 ${input.action} 尚未适配 V3，已默认拒绝`,code:'unsupported_operation'},409);
         }
         return json(await transactVault(env.DB,owner,(document,version)=>manage(document,version,input ?? {},owner)));
       }

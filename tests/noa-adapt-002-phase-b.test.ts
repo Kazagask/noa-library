@@ -72,6 +72,12 @@ test('ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief 
     assert.equal(escalate.ok, false);
     assert.ok(['permission_denied', 'gm_forbidden'].includes(escalate.code), JSON.stringify(escalate));
     const base = { campaignId: 'demo', worldlineId: 'wl-main', kind: 'relation', idempotencyKey: '' };
+    // Graph endpoints must be recorded entities: hidden entities must not be
+    // discoverable through otherwise-public relations.
+    for (const id of ['A', 'B', 'C', 'D', 'E']) {
+      const entity = await s.call('memory_record', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', data: { id, knownBy: id === 'E' ? ['person.other'] : ['*'] }, idempotencyKey: `ENTITY-${id}` });
+      assert.equal(entity.ok, true, JSON.stringify(entity));
+    }
     const records: Array<[string, Record<string, any>]> = [
       ['visible-rel', { subject: 'A', object: 'B', predicate: 'knows', knownBy: ['*'], status: 'active' }],
       ['expired-rel', { subject: 'A', object: 'C', predicate: 'knows', knownBy: ['*'], status: 'active', validUntil: '2020-01-01T00:00:00.000Z' }],
@@ -143,7 +149,7 @@ test('ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive 
     assert.equal(exportWrite.code, 'authority_frozen');
     const adminPersona = await s.admin({ action: 'persona', expectedVersion: 0, persona: { id: 'x', version: 1 } });
     assert.equal(adminPersona.status, 409);
-    assert.equal(adminPersona.body.code, 'unsupported_operation');
+    assert.ok(['authority_frozen', 'unsupported_operation'].includes(adminPersona.body.code), JSON.stringify(adminPersona));
     const imported = await archiveImportV3(s.db, s.owner, { format: 'noa-archive-v3', revision: 0, document: {}, sha256: 'x' });
     assert.equal(imported.ok, false);
     assert.equal(imported.code, 'authority_v3_active');

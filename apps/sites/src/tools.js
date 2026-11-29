@@ -59,7 +59,7 @@ const definitions = {
   memory_traverse: ['检索当前视角可见的 1–4 跳关系子图。',{...view,start:str,hops:{type:'integer',minimum:1,maximum:4}},['start']],
   memory_record: ['记录实体、关系或情景。请提供来源事件 ID。',{...idem,kind,data:obj},['kind','data','idempotencyKey'],ops.recordMemory],
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
-  runtime_execute: ['执行一项 Mulberry32 检定，原子推进 RNG cursor。',{...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','idempotencyKey'],ops.executeRoll],
+  runtime_execute: ['执行一项 Mulberry32 检定，必须提供 expectedRevision，原子推进 RNG cursor。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint]
 };
 
