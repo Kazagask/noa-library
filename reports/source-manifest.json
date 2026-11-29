@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "7647207c19715b10ad761b4d2bd55172a171bc40b5fd654809a53e09f6473535",
+  "rootSha256": "8d5d292898697b20025a256f5358c4255be9599327c970d79fe56323e5726971",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -546,6 +546,11 @@
       "bytes": 1616
     },
     {
+      "path": "scripts/qa-isolation-plan.mjs",
+      "sha256": "c1c06d26e91222b005907cc2583830dded61826ac0ffb5959661c156109df599",
+      "bytes": 4224
+    },
+    {
       "path": "scripts/reconcile.ts",
       "sha256": "1e15eae08af60b6d0ddce4d9fc729ba610413a6baa5f4995811b1776dab96ac7",
       "bytes": 978
@@ -557,8 +562,8 @@
     },
     {
       "path": "scripts/sites-qa-replay.mjs",
-      "sha256": "8e8be55c7c9bcbbf5adea26b97da7709e8f1fbe5a5aa7a476d23a392df6fb177",
-      "bytes": 10725
+      "sha256": "11c370afeb67523f0cbcdec63a4af168efeaa29874bf585134e5a2bcd48307d1",
+      "bytes": 11389
     },
     {
       "path": "scripts/source-manifest.mjs",
@@ -669,6 +674,11 @@
       "path": "tests/noa-adapt-002-phase-c-task6-transaction.test.ts",
       "sha256": "26f1064b060d80f18c16b77e6a36dd056dbba7fbab2cc57d5a747d0db1500d7d",
       "bytes": 6553
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task7-qa-isolation.test.ts",
+      "sha256": "790e06efab4bc4eca6193c013f23b311d28f58ac3e8b1f4a6749a2ee51f514f6",
+      "bytes": 3715
     },
     {
       "path": "tests/noa-infra-003.test.ts",

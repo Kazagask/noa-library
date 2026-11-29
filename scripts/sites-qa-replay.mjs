@@ -11,6 +11,20 @@
  *   NOA_QA_ISOLATION_TOKEN   由 Sites 提供的隔离 QA 确认令牌（例如 QA-ISOLATED-...）
  */
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+// Task 7: refuse to reach any endpoint until the offline QA attestation passes.
+// This keeps a misconfigured production URL/owner from becoming a live replay.
+const attestation = spawnSync(process.execPath, [join(import.meta.dirname, 'qa-isolation-plan.mjs'), '--check'], {
+  env: process.env, encoding: 'utf8'
+});
+if (attestation.status !== 0) {
+  console.error('拒绝执行：QA 隔离环境未通过离线证明。');
+  if (attestation.stdout) console.error(attestation.stdout.trim());
+  if (attestation.stderr) console.error(attestation.stderr.trim());
+  process.exit(2);
+}
 
 const url = process.env.NOA_QA_MCP_URL;
 const owner = process.env.NOA_QA_OWNER;
