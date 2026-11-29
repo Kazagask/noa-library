@@ -1,0 +1,71 @@
+{
+  "generatedAt": "2026-11-29T19:38:54.829Z",
+  "baseline": "47f227e5b4d484d75c7c654e5d3d6f88a714c495",
+  "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated",
+  "envForbidden": {},
+  "token": "QA-ISOLATED-PHASE-D-LOCAL",
+  "actor": "QA-GM-LOCAL",
+  "databases": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\eng\\qa.sqlite",
+      "dir": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\eng",
+      "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515",
+      "owner": "QA-ADAPT-002-ENG",
+      "campaignId": "QA-ENG",
+      "worldlineId": "wl-qa"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\other\\qa.sqlite",
+      "dir": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\other",
+      "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515",
+      "owner": "QA-ADAPT-002-OTHER",
+      "campaignId": "QA-OTHER",
+      "worldlineId": "wl-qa"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\restore\\qa.sqlite",
+      "dir": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\restore",
+      "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515",
+      "owner": "QA-ADAPT-002-RESTORE",
+      "campaignId": "QA-ENG",
+      "worldlineId": "wl-qa"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\generic\\qa.sqlite",
+      "dir": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\generic",
+      "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515",
+      "owner": "QA-ADAPT-002-GENERIC",
+      "campaignId": "QA-GENERIC",
+      "worldlineId": "wl-qa"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\r1550\\qa.sqlite",
+      "dir": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-isolated\\r1550",
+      "sha256": "7342ab43d8087c7ffec63733fc120641a0f3af6eef73bbe2c892c60ea1ae39a4",
+      "owner": "QA-ADAPT-002-R1550",
+      "campaignId": "QA-R1550",
+      "worldlineId": "wl-qa"
+    }
+  ],
+  "historicalSource": {
+    "file": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "mapping": {
+      "owner": "QA-ADAPT-002-R1550",
+      "campaign": "SAVE-481 -> QA-R1550",
+      "worldline": "wl-main -> wl-qa",
+      "altWorldline": "wl-qa-alt",
+      "preserved": [
+        "episode/relation/event/receipt IDs",
+        "sourceEventId",
+        "sourceRef strings",
+        "all document bodies except scope fields"
+      ],
+      "addedField": "historicalSourceScope on events/receipts/memory docs",
+      "note": "Namespace remap only; no fact or sourceRef content was rewritten. This is a derived QA copy, not the formal archive."
+    }
+  },
+  "authority": "Each QA DB has its own noa_authority_pointer; historical copy is frozen=1; zzz_activate.sql and unfreezeAuthority were never called.",
+  "formalAccess": "No formal INFRA-001 / V2 / DEMO / SAVE-481 database, D1 binding, authority pointer or archive was opened, queried or written.",
+  "cleanup": "All QA DB files are under the disposable temp root and are removed at the end of this script."
+}
