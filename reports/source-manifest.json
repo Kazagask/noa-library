@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "cbd1f1858681fe14f6bddc13520141348a2b3a8742303934d3ac04544a6e5914",
+  "rootSha256": "b7ac2072bc4ff24a48b71db2d96f4107dc4eaab5874e2ba77e193f171db394a5",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -131,6 +131,11 @@
       "bytes": 596
     },
     {
+      "path": "apps/sites/src/state-access.js",
+      "sha256": "366ae013aa43e82137ae4a5345fade23f0876fe1fe3617d692d426d004290047",
+      "bytes": 8001
+    },
+    {
       "path": "apps/sites/src/state-core.js",
       "sha256": "4c80929e7ea88661c0361540450ac1c74deb22de843e0b3787467bc63fc9bdb5",
       "bytes": 14700
@@ -142,8 +147,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "715dd62cfea1e2911bcf5cfb7d2d266e3fe9879f656b6c4aaaf6efba6433e81a",
-      "bytes": 124609
+      "sha256": "b5422ff3886d3bdffcc77bba63991ebc37e778fab17bedbbddedd30a54d5c144",
+      "bytes": 122743
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -634,6 +639,11 @@
       "path": "tests/noa-adapt-002-phase-c-task1-protocol.test.ts",
       "sha256": "01270b0ba743f285fc4b3d5612c50c4eaea9fac53bb389f53a0a370bcf064fac",
       "bytes": 7218
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task2-state-access.test.ts",
+      "sha256": "b8c9521293b277723eb5073b2b91d8bfdbd3bf179b6b050ab891dece7e10326c",
+      "bytes": 6097
     },
     {
       "path": "tests/noa-infra-003.test.ts",
