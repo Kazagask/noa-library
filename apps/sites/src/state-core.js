@@ -125,10 +125,11 @@ export async function applyEffects(db, owner, input) {
 
 export async function readCollection(db, owner, scope, collectionId, limit = 1000, cursor = 0, numeric = false) {
   const order = numeric ? 'CAST(item_key AS INTEGER)' : 'item_key';
+  const where = numeric ? 'CAST(item_key AS INTEGER)>=?' : 'item_key>=?';
   const start = numeric ? Number(cursor) : String(cursor);
   const rows = await q(db, `SELECT item_key,body,digest,revision FROM noa_v3_collection_item
-    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>=?
-    ORDER BY ${order} LIMIT ?`, owner, scope.campaignId, scope.worldlineId, collectionId, String(start), limit).all();
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND ${where}
+    ORDER BY ${order} LIMIT ?`, owner, scope.campaignId, scope.worldlineId, collectionId, start, limit).all();
   return rows.results.map(row => ({ key: row.item_key, value: decode(row.body), digest: row.digest, revision: row.revision }));
 }
 

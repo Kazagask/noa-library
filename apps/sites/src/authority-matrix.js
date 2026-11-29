@@ -16,6 +16,7 @@ export const AUTHORITY_MATRIX = {
   event_receipt: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   session_bootstrap: { access: 'read', backend: 'v3', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   persona_load: { access: 'read', backend: 'v3-persona', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
+  persona_update: { access: 'write', backend: 'v3-persona', status: 'adapted', scope: 'write', revision: 'personaRevision', idempotency: 'required' },
   state_read: { access: 'read', backend: 'v3-components', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   state_commit: { access: 'write', backend: 'v3-event', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
   memory_recall: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },

@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "bef7b475f93bfc17b93f09fa86ca17f1ec5d85c429bc771e0e7d2e405ce7bac0",
+  "rootSha256": "25e0878f2fb82a2dcf50b90fb2bf8cd9c27ae375b1db48d62352d4d7930e7ed9",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -32,8 +32,8 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "d658313380d9df067c992995f58d5c448051cf67e0f58ab055b48e091669ead7",
-      "bytes": 6011
+      "sha256": "a4409e488d607948d65ba6a424a5729387d636de47e8068c2a755d34eb05a99a",
+      "bytes": 6162
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -142,8 +142,8 @@
     },
     {
       "path": "apps/sites/src/state-core.js",
-      "sha256": "4c80929e7ea88661c0361540450ac1c74deb22de843e0b3787467bc63fc9bdb5",
-      "bytes": 14700
+      "sha256": "fe948efae06807ea54371ff778ac23d29fa963edde927a58051edfec2289d235",
+      "bytes": 14763
     },
     {
       "path": "apps/sites/src/storage-v2.js",
@@ -152,8 +152,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "11102cd237dc038a084c03e3742cf82c581344b005543c2515651f516a0afe54",
-      "bytes": 137169
+      "sha256": "c7cb0f83ba0e31e5d1748d537e5f7d95cd6ca252b31b2ae096ff9e2951c5e2f4",
+      "bytes": 147989
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -192,8 +192,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "280c1c3aaf751cc0c606acdb92967d6cd48ded10ca3e59fe0a2dc9ff7557d280",
-      "bytes": 21454
+      "sha256": "fdd73e7a74eeef42f95e868655551d7c86303596e956aa291309714478df37f7",
+      "bytes": 21970
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -232,8 +232,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "63f311449b9366e54468afa8b0e7aba98d54362f232857e5a4233989a96f6f28",
-      "bytes": 9470
+      "sha256": "703de39c6cdd4ea106ea3316e39423f2d018e32f47c07e7af1538ac0b657c8c9",
+      "bytes": 9794
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -689,6 +689,11 @@
       "path": "tests/noa-adapt-002-phase-c-task8-acceptance.test.ts",
       "sha256": "81ff14da976089837e2ea5fb205c919f926bfdd0d17d3b1cae515325c5cb80e1",
       "bytes": 2141
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task9-persona.test.ts",
+      "sha256": "867a371f1a8101e995cefdba0dd88028ea18bc343fbc9d49f4b3eff3a76b3156",
+      "bytes": 9338
     },
     {
       "path": "tests/noa-infra-003.test.ts",

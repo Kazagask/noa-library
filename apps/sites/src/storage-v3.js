@@ -1,7 +1,7 @@
 import { commitEvent } from './events.js';
 import { sha256, hashText, deterministicRoll, stableStringify, ok, fail } from '../../../packages/core/shared.ts';
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
-import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats } from './state-core.js';
+import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats, readCollection } from './state-core.js';
 import { readStateSection } from './state-access.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
@@ -1458,12 +1458,206 @@ export async function documentV3(db, owner) {
   return { format: 'noa-sites-v1', active, persona, campaigns, campaignPersonas, receipts, events, checkpoints, operations: {} };
 }
 
+const PERSONA_MANDATORY_PARTS = ['identity', 'voice', 'boundaries', 'relationship'];
+const PERSONA_PART_ALIASES = {
+  identity: ['identity'],
+  protocol: ['voice', 'protocol'],
+  voice: ['voice', 'protocol'],
+  preference: ['preferences', 'preference'],
+  preferences: ['preferences', 'preference'],
+  boundary: ['boundaries', 'boundary'],
+  boundaries: ['boundaries', 'boundary'],
+  bond: ['relationship', 'bond'],
+  relationship: ['relationship', 'bond'],
+  inventory: ['inventory'],
+  ledger: ['inventory'],
+  episode: ['episodes'],
+  episodes: ['episodes'],
+  artifact: ['artifacts'],
+  summary: ['summary']
+};
+
+const personaCollectionScope = personaId => ({ campaignId: 'persona', worldlineId: personaId });
+async function personaCollectionRows(db, owner, personaId, kind, limit, cursor = 0) {
+  const rows = await readCollection(db, owner, personaCollectionScope(personaId), kind, limit, cursor, true);
+  const total = await q(db, 'SELECT count(*) AS n FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=?', owner, 'persona', personaId, kind).first();
+  return { rows, total: Number(total?.n ?? 0) };
+}
+function personaArray(persona, kind) {
+  if (kind === 'inventory') {
+    for (const value of [persona.ledger, persona.parts?.inventory, persona.inventory]) {
+      if (Array.isArray(value)) return value;
+      if (value && typeof value === 'object') return Object.entries(value).map(([key, item]) => ({ key, ...(typeof item === 'object' ? item : { value: item }) }));
+    }
+    return [];
+  }
+  if (kind === 'episodes') return Array.isArray(persona.memory?.episodes) ? persona.memory.episodes : [];
+  if (kind === 'artifacts') return Array.isArray(persona.parts?.artifacts) ? persona.parts.artifacts : [];
+  return [];
+}
+function personaPartValue(persona, part) {
+  for (const key of PERSONA_PART_ALIASES[part] ?? []) {
+    if (persona.parts?.[key] !== undefined) return { key, value: persona.parts[key] };
+    if (persona[key] !== undefined) return { key, value: persona[key] };
+  }
+  return null;
+}
+
+/**
+ * Persona Domain read:
+ * - core is bounded and mandatory; history lives in collections.
+ * - `part` is an exact subcomponent/ledger page, never the whole profile.
+ * - campaign persona docs are bindings, never merged into persona authority.
+ */
 export async function personaLoadV3(db, owner, args = {}) {
-  const active = await readDoc(db, owner, 'active');
-  const campaignId = args.campaignId ?? active?.campaignId ?? 'demo';
-  const persona = await readDoc(db, owner, `persona:${campaignId}`) ?? await readDoc(db, owner, 'persona');
+  const persona = await readDoc(db, owner, 'persona');
   if (!persona) return fail('persona_not_found', '人格档案不存在');
-  return ok(persona);
+  const personaId = String(args.personaId ?? persona.id ?? 'noa');
+  const revision = Number(persona.revision ?? persona.version ?? 1);
+  const maxBytes = resolveMaxBytes('persona', args.maxBytes);
+  const active = await readDoc(db, owner, 'active');
+  const campaignId = args.campaignId ?? active?.campaignId ?? null;
+  const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
+  if (args.part) {
+    const part = String(args.part);
+    if (part === 'inventory' || part === 'ledger') {
+      const limit = earlyLimit(maxBytes, args.limit, 20, 160);
+      const cursor = Math.max(0, Number(args.cursor ?? 0));
+      const collection = await personaCollectionRows(db, owner, personaId, 'ledger', limit + 1, cursor);
+      let items = collection.rows.slice(0, limit).map(row => ({ key: row.key, ...row.value }));
+      let nextCursor = collection.rows.length > limit ? cursor + limit : null;
+      let source = 'collection:persona/ledger';
+      if (!collection.total) {
+        const fallback = personaArray(persona, 'inventory');
+        items = fallback.slice(cursor, cursor + limit);
+        nextCursor = cursor + limit < fallback.length ? cursor + limit : null;
+        source = 'persona.ledger';
+      }
+      const payload = { personaId, revision, part: 'inventory', items, nextCursor, total: collection.total || items.length, source };
+      return finalizeBudget(payload, {
+        tool: 'persona', maxBytes, listKey: 'items', cursorBase: cursor,
+        includeBudget: args.maxBytes !== undefined,
+        mandatory: { personaId, revision, part: 'inventory', items: [] },
+        rowsRead: collection.rows.length
+      });
+    }
+    if (part === 'episode' || part === 'episodes') {
+      const limit = earlyLimit(maxBytes, args.limit, 20, 220);
+      const cursor = Math.max(0, Number(args.cursor ?? 0));
+      const collection = await personaCollectionRows(db, owner, personaId, 'episodes', limit + 1, cursor);
+      let items = collection.rows.slice(0, limit).map(row => ({ key: row.key, ...row.value }));
+      let nextCursor = collection.rows.length > limit ? cursor + limit : null;
+      let source = 'collection:persona/episodes';
+      if (!collection.total) {
+        const fallback = personaArray(persona, 'episodes');
+        items = fallback.slice(cursor, cursor + limit);
+        nextCursor = cursor + limit < fallback.length ? cursor + limit : null;
+        source = 'persona.memory.episodes';
+      }
+      const payload = { personaId, revision, part: 'episodes', items, nextCursor, total: collection.total || items.length, source };
+      return finalizeBudget(payload, {
+        tool: 'persona', maxBytes, listKey: 'items', cursorBase: cursor,
+        includeBudget: args.maxBytes !== undefined,
+        mandatory: { personaId, revision, part: 'episodes', items: [] },
+        rowsRead: collection.rows.length
+      });
+    }
+    const found = personaPartValue(persona, part);
+    if (!found) return fail('unsupported_section', `不支持的人格分片 ${part}`, { supported: Object.keys(PERSONA_PART_ALIASES) });
+    return finalizeBudget({ personaId, revision, part, key: found.key, value: found.value }, {
+      tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+      mandatory: { personaId, revision, part }, rowsRead: 1
+    });
+  }
+  const ledgerCount = (await personaCollectionRows(db, owner, personaId, 'ledger', 0, 0)).total || personaArray(persona, 'inventory').length;
+  const episodeCount = (await personaCollectionRows(db, owner, personaId, 'episodes', 0, 0)).total || personaArray(persona, 'episodes').length;
+  const core = {
+    identity: persona.parts?.identity ?? null,
+    protocol: persona.parts?.voice ?? persona.parts?.protocol ?? null,
+    boundaries: persona.parts?.boundaries ?? null,
+    bond: persona.parts?.relationship ?? null
+  };
+  const optional = {
+    preferences: persona.parts?.preferences ?? null,
+    summary: persona.parts?.summary ?? null
+  };
+  return finalizeBudget({
+    id: persona.id ?? personaId, personaId, domain: 'persona', revision,
+    version: persona.version ?? revision, status: persona.status ?? null,
+    persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
+    core, optional,
+    refs: {
+      ledger: { count: ledgerCount, tool: 'persona_load', part: 'inventory' },
+      episodes: { count: episodeCount, tool: 'persona_load', part: 'episodes' },
+      binding: binding ? { campaignId, tool: 'persona_load' } : null
+    },
+    binding: binding ? { campaignId, ...binding } : null
+  }, {
+    tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+    mandatory: { personaId, domain: 'persona', revision, core },
+    rowsRead: 2 + (binding ? 1 : 0)
+  });
+}
+
+/** Persona write: independent revision, CAS, fingerprint and idempotency namespace. */
+export async function personaUpdateV3(db, owner, input = {}) {
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
+  const personaId = String(input.personaId ?? 'noa');
+  const expectedRevision = Number(input.expectedRevision);
+  if (!Number.isFinite(expectedRevision)) return fail('invalid_arguments', 'persona_update 必须提供 expectedRevision');
+  if (!input.idempotencyKey) return fail('invalid_arguments', 'persona_update 必须提供 idempotencyKey');
+  if (input.patch?.ledger !== undefined || input.patch?.memory !== undefined) return fail('invalid_arguments', 'ledger/memory 必须使用分页专用接口');
+  const persona = await readDoc(db, owner, 'persona');
+  if (!persona) return fail('persona_not_found', '人格档案不存在');
+  if (input.patch?.id && input.patch.id !== persona.id) return fail('scope_mismatch', '不得改变 Persona ID');
+  if (input.patch?.persistentAcrossWorldlines === false) return fail('invalid_arguments', 'Persona 必须保持跨世界线独立');
+  const txKey = `persona:${personaId}:${input.idempotencyKey}`;
+  // Replay is resolved before the revision check: a successful write advances
+  // the revision, so a retry must return the original result, not conflict.
+  const prior = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+  if (prior) {
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    const stored = decode(prior.body);
+    return ok({ ...stored.result, duplicate: true });
+  }
+  const currentRevision = Number(persona.revision ?? persona.version ?? 1);
+  if (expectedRevision !== currentRevision) return fail('revision_conflict', 'Persona revision 不匹配', { actual: currentRevision });
+  const nextRevision = currentRevision + 1;
+  const nextParts = input.patch?.parts ? { ...(persona.parts ?? {}), ...input.patch.parts } : (persona.parts ?? {});
+  const missing = PERSONA_MANDATORY_PARTS.filter(part => nextParts[part] === undefined);
+  if (missing.length) return fail('invalid_arguments', '不得删除 Mandatory Core', { missing });
+  const at = input.at ?? new Date().toISOString();
+  const next = {
+    ...persona, ...input.patch, id: persona.id ?? personaId, domain: 'persona',
+    revision: nextRevision, version: persona.version ?? nextRevision,
+    persistentAcrossWorldlines: true, parts: nextParts, updatedAt: at
+  };
+  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
+  const version = head.version + 1;
+  const fingerprint = requestFingerprint(input);
+  const result = { personaId, revision: nextRevision, domain: 'persona', persona: next };
+  const receipt = {
+    id: `personareq-${hashText(txKey).slice(0, 12)}`, op: 'persona_update', status: 'applied', at,
+    actor: input.actor ?? 'gm', campaignId: 'persona', worldlineId: personaId,
+    idempotencyKey: input.idempotencyKey, appliedRevision: nextRevision,
+    hash: hashText(encode(next))
+  };
+  try {
+    await db.batch([
+      q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
+      q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+      q(db, 'DELETE FROM noa_v3_cas_guard'),
+      putDocStatement(db, owner, 'persona', '', next, version),
+      q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receipt.id, txKey, receipt.id, personaId, 0, fingerprint, encode({ receipt, result, fingerprint }))
+    ]);
+  } catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', 'Persona 写入并发冲突');
+    throw error;
+  }
+  return ok(result);
 }
 
 export async function campaignListV3(db, owner) {

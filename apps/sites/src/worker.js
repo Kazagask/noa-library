@@ -12,7 +12,7 @@ import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats, promoteVault, compactVault } from './storage-v2.js';
 import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
+import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
 
@@ -101,6 +101,9 @@ async function executeTool(env,owner,params) {
     if (isQA && (args.worldlineId!==undefined && args.worldlineId!=='wl-qa')) {
       throw new VaultError('invalid_qa_scope','QA 仅支持 wl-qa');
     }
+    if (name==='persona_update' && !(await hasV3(env.DB,vaultOwner))) {
+      return fail('v3_governance_not_adapted','persona_update 仅支持 V3 权威');
+    }
     const section=name==='state_read'?args.section:null;
     const legacyMigration=section?.match(/^storage\.migrate\.(dry-run|apply)\.([0-9]+)\.([a-f0-9]{64})$/);
     const qaCompat=name==='event_commit' && isQA && args.eventId==='qa-initialize'
@@ -145,7 +148,9 @@ async function executeTool(env,owner,params) {
       if (!matrix || matrix.status === 'reject') return fail('unsupported_operation', `工具 ${name} 未在 V3 权威矩阵中登记或已拒绝`);
       if (matrix.scope === 'admin' && !allowGM) return fail('permission_denied', '该操作需要所有者权限');
       if (args.viewer === 'gm' && !allowGM) return fail('permission_denied', 'viewer=gm 必须携带已验证的所有者身份');
-      if (matrix.access === 'write' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
+      // Persona is a global domain, not a Campaign/Worldline resource; its own
+      // personaId/expectedRevision contract is validated by the adapter.
+      if (matrix.access === 'write' && name !== 'persona_update' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
       const frozen = await authorityFrozen(env.DB,vaultOwner);
       if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
@@ -154,6 +159,7 @@ async function executeTool(env,owner,params) {
       if (name==='archive_export') { const result=await archiveExportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='archive_import') { const result=await archiveImportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='persona_load') { const result=await personaLoadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='persona_update') { const result=await personaUpdateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='campaign_list') { const result=await campaignListV3(env.DB,vaultOwner); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_record') { const result=await memoryRecordV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_revise') { const result=await memoryReviseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
