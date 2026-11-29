@@ -9,6 +9,7 @@ export interface RegistryTool {
 const obj = { type: 'object' };
 const str = { type: 'string' };
 const int = { type: 'integer', minimum: 0 };
+const cursorValue = { type: ['integer', 'string'] };
 const scopeFields = { campaignId: str, worldlineId: str };
 const idem = { idempotencyKey: { type: 'string', pattern: '^[a-zA-Z0-9_.:-]{4,128}$' } };
 
@@ -17,9 +18,9 @@ export const MCP_REGISTRY: RegistryTool[] = [
   { canonical: 'session.bootstrap', aliases: ['session_bootstrap'], scope: 'read', backends: ['node', 'sites'], description: '恢复最小冷启动上下文', schema: { ...scopeFields, viewer: str, maxChars: int, maxBytes: int, asOf: str, limit: int } },
   { canonical: 'session.recover', aliases: ['session_recover'], scope: 'read', backends: ['node', 'sites'], description: '轻量事务恢复', schema: { ...scopeFields, limit: int, maxBytes: int } },
   { canonical: 'persona.load', aliases: ['persona_load'], scope: 'read', backends: ['node', 'sites'], description: '读取诺娅人格', schema: { campaignId: str, part: str, cursor: int, limit: int, maxBytes: int } },
-  { canonical: 'state.read', aliases: ['state_read'], scope: 'read', backends: ['node', 'sites'], description: '读取权威状态或业务分片', schema: { ...scopeFields, section: str, paths: { type: 'array' }, fields: { type: 'array' }, maxBytes: int, cursor: int, limit: int }, required: [] },
+  { canonical: 'state.read', aliases: ['state_read'], scope: 'read', backends: ['node', 'sites'], description: '读取权威状态或业务分片', schema: { ...scopeFields, section: str, paths: { type: 'array' }, fields: { type: 'array' }, maxBytes: int, cursor: cursorValue, limit: int }, required: [] },
   { canonical: 'state.commit', aliases: ['state_commit'], scope: 'write', backends: ['node'], description: '原子提交状态', schema: { ...scopeFields, expectedRevision: int, changes: obj, ...idem }, required: ['campaignId', 'worldlineId', 'expectedRevision', 'changes', 'idempotencyKey'] },
-  { canonical: 'memory.recall', aliases: ['memory_recall'], scope: 'read', backends: ['node', 'sites'], description: '按认知权限召回记忆', schema: { ...scopeFields, viewer: str, query: str, limit: int, maxBytes: int, cursor: int, asOf: str, includeL3: { type: 'boolean' } }, required: ['query'] },
+  { canonical: 'memory.recall', aliases: ['memory_recall'], scope: 'read', backends: ['node', 'sites'], description: '按认知权限召回记忆', schema: { ...scopeFields, viewer: str, query: str, limit: int, maxBytes: int, cursor: cursorValue, asOf: str, includeL3: { type: 'boolean' } }, required: ['query'] },
   { canonical: 'memory.traverse', aliases: ['memory_traverse'], scope: 'read', backends: ['node', 'sites'], description: '遍历认知图谱子图', schema: { ...scopeFields, viewer: str, start: str, hops: int, maxBytes: int, asOf: str }, required: ['start'] },
   { canonical: 'memory.record', aliases: ['memory_record'], scope: 'write', backends: ['node', 'sites'], description: '记录实体/关系/情景', schema: { ...scopeFields, kind: str, data: obj, ...idem }, required: ['campaignId', 'worldlineId', 'kind', 'data', 'idempotencyKey'] },
   { canonical: 'memory.revise', aliases: ['memory_revise'], scope: 'write', backends: ['node', 'sites'], description: '修订记忆', schema: { ...scopeFields, kind: str, id: str, patch: obj, expectedRevision: int, ...idem }, required: ['campaignId', 'worldlineId', 'kind', 'id', 'patch', 'expectedRevision', 'idempotencyKey'] },
