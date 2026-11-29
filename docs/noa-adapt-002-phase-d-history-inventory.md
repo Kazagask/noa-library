@@ -32,11 +32,11 @@
 
 ## 3. 真实跑团案例证据
 
-### 3.1 RPG-01 · 两次嘉豪清理
+### 3.1 RPG-01 · 两次嘉豪经历历史召回
 
 | 项目 | 证据 |
 | --- | --- |
-| 原始业务问题 | 本轮用户指令：「两次嘉豪清理是什么？」；仓库中未找到独立原始提问记录。 |
+| 原始业务问题 | 当前确认的用户业务问题：「两次嘉豪经历是什么？」（本轮用户指令，仓库中未找到独立原始提问记录）。「嘉豪清理」仅为待核对的历史检索词，不是已证实事件名称。 |
 | 原始事件 | `backups/R1550/noa-library-backup.json` → `document.campaigns.SAVE-481.lines.wl-main.episodes[27]` / `[28]` |
 | Episode ID | `ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-1`、`ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-2` |
 | Source event | `HISTORY-JIAHAO-TWO-ENCOUNTERS-01`；`document.events[31]`，`counts.episodes=2`，`appliedRevision=13` |
@@ -46,7 +46,7 @@
 | 事件二摘要证据 | 标题「嘉豪名场面002·黑湮军一对十二」；时间约 2026-11-25 14:01–14:16 UTC；SAVE-452 首轮古界黑湮军演武场，古青阳先手，萧炎未行动即败北，向死而生被误禁；旧对话摘要称后续修正触发，SAVE-459 击败 11 人、翎泉认输、十二人均败、嘉豪指数 100；仍缺原始完整日志与真实检定回执。 |
 | 补丁标识 | `ep-XIAOXUAN-REMOTE-CONTACT-HISTORY-PATCH-V1` 存在于 R1550 `episodes[498]`，source event `XIAOXUAN-REMOTE-CONTACT-HISTORY-PATCH-V1`，receipt `req-d56a6c71f6ca`。内容是玩家追认的萧玄远程对话历史补丁，明确“非原始档案恢复”“本次未能检索原始内容”；**不能证明包含嘉豪事件**。 |
 | 用户追加锚点 | 本轮用户指令给出「迦南学院群英战」「古族黑湮军」「黑湮军」「黑湮」。备份中字面量 `迦南学院群英战` = 0、`古族黑湮军` = 0；实际存在的是「选拔赛群英战」与「古界黑湮军」。 |
-| 关键词计数 | R1550：`嘉豪` 82、`嘉豪清理` 0、`HISTORY-JIAHAO-TWO-ENCOUNTERS-01` 71、`黑湮`/`黑湮军` 102、`清理` 18；`清理` 命中与该事件无关。 |
+| 关键词计数 | R1550：`嘉豪` 82、`嘉豪清理` 0（待核对检索词，非事件名）、`HISTORY-JIAHAO-TWO-ENCOUNTERS-01` 71、`黑湮`/`黑湮军` 102、`清理` 18；`清理` 命中与该事件无关。 |
 | 当前 API 可达性 | 两条 episode 已作为 `noa_v3_doc(family='episode:SAVE-481:wl-main')` 存在，精确 ID Recall 路径可达；但 `memory.alias`/`memory.event` 索引为 0，别名/事件锚点确定性路径不可用。 |
 | 分类 | **原始摘要存在但证据不完整**；不是 REAL-DATA PASS。独立原始对话/骰点记录缺失 → 具体剧情细节不得补全。 |
 
@@ -55,14 +55,14 @@
 | 项目 | 证据 |
 | --- | --- |
 | 原始业务问题与故障 | 本轮用户指令：VITA 能召回约 10 条有效记录；「生之律者」0 命中；「生命律者」0 命中；「第五律者」存在间接命中。仓库中无独立故障报告。 |
-| 权威 ID / 名称 | R1550 `working.pendingEvents[238]` 与 `[239]` 的 `plan.body`：`id='HERRSCHER-VITA'`、`name='生之律者'`、`alias='VITA'`；mark `生·生命本源`。这是 working-state 派生项目记录，不是一等 entity。 |
-| 另一稳定引用 | `state.actors.xiao_yan.skills[24].current_parameters.fifthConstructRef='HERRSCHER-VITA-V1'`；`realmSync.id='HERRSCHER-REALM-SYNC-PATCH-V1'`，`appliedThroughStars=4`。 |
+| 身份字段（working-state） | `HERRSCHER-VITA`：working-state record ID；`HERRSCHER-VITA-V1`：稳定引用；`生之律者`：working-state 中文名称；`VITA`：working-state alias；一等权威 Entity ID：**MISSING / UNVERIFIED**。working-state record ID 不得标为已确认权威 Entity ID。mark `生·生命本源`。 |
+| 稳定引用出处 | `state.actors.xiao_yan.skills[24].current_parameters.fifthConstructRef='HERRSCHER-VITA-V1'`；`realmSync.id='HERRSCHER-REALM-SYNC-PATCH-V1'`，`appliedThroughStars=4`。 |
 | Entity 记录 | R1550 `entity:SAVE-481:wl-main` 无 `HERRSCHER-VITA` / `VITA` / `LIFE-CORONA`；`noa_v3_entity` 表为 0。权威实体文档缺失。 |
 | 结算 episodes | `ep-HERRSCHER-VITA-P0-SETTLE-V1`「VITA·生命核心定型」、`P1`「十六炎构装制造」、`P2`「万物归生·治疗验收」、`P3`「五象编队接口验收」，均有 sourceEventId 与 receipt。 |
 | 中文别名 | `生之律者` 在 R1550 出现 12 次；`生命律者` 0 次；`第五律者` 80 次但多为延后/否定范围文本与 `pendingEvents[238].action='第五律者完成，本地待命…'`，不是规范 alias。 |
 | 关键词计数 | R1550：`VITA` 356、`生之律者` 12、`生命律者` 0、`第五律者` 80。VITA 计数含 `VITA1500MP` 等 token，不等于独立实体数。 |
 | 当前 API 可达性 | `memory_recall` 精确 ID 可达 4 条结算 episode；别名/event 索引 0，中文名称只能靠 tier/LIKE 文本路径或 `state_read(section='pendingEvents')`；`memory.alias` 确定路径不可用。 |
-| 分类 | **原始派生记录存在但权威实体与别名索引缺失**；真实中文召回当前不可判 PASS。禁止新建 VITA fixture 后宣称真实历史修复。 |
+| 分类 | **原始派生记录存在但权威实体与别名索引缺失**；一等权威 Entity ID 为 MISSING / UNVERIFIED，真实中文召回当前不可判 PASS。禁止新建 VITA fixture 后宣称真实历史修复。 |
 
 ### 3.3 RPG-03 · 真实跑团事实一致性
 
@@ -120,3 +120,13 @@
 ## 6. 只读审计结论
 
 当前仓库足以建立 **Ground Truth 草案**，但不足以宣布任何真实 RPG Golden PASS。所有真实业务案例缺少独立可核对的原始数据或完整索引；所有 Hosted/性能项目仍为 BLOCKED / NOT VERIFIED。本盘点没有把一次搜索 0 命中解释为事实不存在，也没有用合成 fixture 替代真实历史。
+
+## 7. 历史故障复现边界
+
+| 层级 | 来源 | 第一批状态 |
+| --- | --- | --- |
+| ① 用户提供的历史故障观察 | 本轮用户指令中的 0 命中描述与历史 FAIL 结论 | 仅作为 `USER-PROVIDED, UNVERIFIED BY TRANSCRIPT` 线索；不是本轮实测 |
+| ② R1550 当前快照静态证据 | `backups/R1550/*.json`、恢复库与 SQL 分片的只读解析 | 已记录为静态证据；只读，不产生 Recall 请求/响应 |
+| ③ 本轮实际执行的 Recall 请求与响应 | 隔离 QA 副本上的真实调用 | **0 次**；第一批未执行任何 Recall，未保存任何本轮响应 |
+
+原始历史 Transcript 与当年的请求/响应均缺失，因此**不能声称已独立复现历史故障**。第二批只能在隔离副本上记录本轮实际修复前后响应，作为本轮工程证据；不得把本轮结果冒充历史原始证据，也不得把静态快照命中写成历史召回复现。

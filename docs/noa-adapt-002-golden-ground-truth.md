@@ -7,6 +7,7 @@ Ground Truth 来源纪律：
 - 业务事实只来自 `backups/R1550/noa-library-backup.json`、`backups/R1365/noa-library-backup.json` 与 R1550 派生恢复产物；代码输出、测试通过、合成 fixture 均不得反向生成预期值。
 - 工程预期来自 `docs/noa-adapt-002-requirements.md`、Phase A–C 已批准契约与用户本轮验收定义；本地测量值仅作“非 Ground Truth 参考”，不是期望值。
 - 缺失字段写 `MISSING`，不得补全；不确定内容写 `UNVERIFIED`，不得写成事实。
+- 历史故障复现边界：用户提供的历史故障观察、R1550 当前快照静态证据、本轮实际执行的 Recall 请求/响应是三层不同证据。原始历史 Transcript 与当年的请求/响应缺失，本批执行 0 次 Recall，不得声称已独立复现历史故障；第二批只能在隔离副本上记录本轮实际修复前后响应，不得冒充历史原始证据。
 
 ---
 
@@ -138,18 +139,18 @@ Ground Truth 来源纪律：
 
 ---
 
-## RPG-01 · 两次嘉豪清理历史召回
+## RPG-01 · 两次嘉豪经历历史召回
 
 1. **Case ID**：RPG-01。
-2. **原始业务问题**：本轮用户指令原文：「两次嘉豪清理是什么？」仓库内无独立 transcript。
+2. **原始业务问题**：当前确认的用户业务问题「两次嘉豪经历是什么？」（本轮用户指令）；仓库内无独立 transcript。「嘉豪清理」仅为待核对的历史检索词，不是已证实事件名称。
 3. **原始数据来源**：`backups/R1550/noa-library-backup.json` → `document.campaigns.SAVE-481.lines.wl-main.episodes[27]` / `[28]`；source event `HISTORY-JIAHAO-TWO-ENCOUNTERS-01`；receipt `req-55c9cbccbf1b`。
 4. **权威实体 ID**：两个 episode ID：`ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-1`、`ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-2`。补丁 ID `ep-XIAOXUAN-REMOTE-CONTACT-HISTORY-PATCH-V1` 不是嘉豪事件证据。
 5. **初始状态**：R1550 只读副本；两条历史检索摘要存在，confidence 0.6 / 0.85；原始对话和检定回执 `MISSING`。
-6. **输入**：原问题「两次嘉豪清理是什么？」；追加锚点「迦南学院群英战」「古族黑湮军」「古族黑湮军」「黑湮」；精确 ID 查询；`event.receipt` 按 source event 查询。
-7. **预期响应**：返回两条独立 episode 以及 sourceRef/eventRef；摘要中明确标注“部分恢复/未取得完整原始对话或检定回执”；不得把萧玄补丁或无关清理记录当作嘉豪事件。
+6. **输入**：原问题「两次嘉豪经历是什么？」；待核对历史检索词「嘉豪」「嘉豪清理」「清理」（用户提供，本批未独立复现）；追加锚点「迦南学院群英战」「古族黑湮军」「黑湮军」「黑湮」；精确 ID 查询；`event.receipt` 按 source event 查询。
+7. **预期响应**：返回两条独立 episode 以及 sourceRef/eventRef；摘要中明确标注“部分恢复/未取得完整原始对话或检定回执”；不得把萧玄补丁或无关「清理」记录当作两次嘉豪经历。
 8. **预期状态变化**：无。
 9. **不允许发生的变化**：填写两次事件未证实的完整细节；把摘要推断当原始事实；把 confidence 0.6/0.85 提升为 1；把「群英战/黑湮军」字面量缺失解释成事件不存在；修改正式归档。
-10. **证据引用**：备份 JSON path、episode 全文、source event、receipt；用户提供的历史故障观察（嘉豪/清理/群英战/黑湮军查询 0 命中）待独立复核。
+10. **证据引用**：备份 JSON path、episode 全文、source event、receipt；用户提供的历史故障观察（嘉豪/嘉豪清理/清理/群英战/黑湮军查询 0 命中）仅为未经 transcript 核对的历史观察，本批未执行对应 Recall、未保存本轮响应。
 11. **数据完整性**：两次事件有独立 episode 记录但共享一个 source event；原始聊天/骰点证据缺失；标注 `UNVERIFIED`。
 12. **环境要求**：R1550/R1552 独立只读副本；Hosted QA 需独立授权；不得修正式数据。
 13. **判定**：两条原始事件均找到且可正确召回、细节不超出证据 → REAL-DATA PASS；原始摘要存在但召回不到 → FAIL；只在冷归档 → ARCHIVE-ONLY；原始证据/用户问题无法独立证明 → BLOCKED；误用萧玄记录或编造细节 → FAIL。
@@ -161,16 +162,16 @@ Ground Truth 来源纪律：
 1. **Case ID**：RPG-02。
 2. **原始业务问题**：本轮用户指令原文：VITA / 生之律者 / 生命律者 / 第五律者的中文召回失败与间接命中；仓库内无独立 transcript。
 3. **原始数据来源**：R1550 `working.pendingEvents[238]` / `[239]`；`state.actors.xiao_yan.skills[24].current_parameters.fifthConstructRef`；`ep-HERRSCHER-VITA-P0..P3-SETTLE-V1`。
-4. **权威实体 ID**：`HERRSCHER-VITA`（working record id）；稳定引用 `HERRSCHER-VITA-V1`；一等 entity 文档 `MISSING`。
+4. **权威实体 ID**：一等权威 Entity ID：**MISSING / UNVERIFIED**。身份字段：`HERRSCHER-VITA` 是 working-state record ID，不是权威 Entity ID；`HERRSCHER-VITA-V1` 是稳定引用；`生之律者` 是 working-state 中文名称；`VITA` 是 working-state alias。
 5. **初始状态**：`plan.body.name='生之律者'`、`alias='VITA'`、`mark='生·生命本源'`；R1550 alias/event 索引 0；`生命律者` 0 命中。
 6. **输入**：必测查询 `VITA`、`生之律者`、`生命律者`、`第五律者`；同集合执行修复前后对比。
-7. **预期响应**：`VITA` 与 `生之律者` 指向同一权威 ID 并召回四条 VITA 结算 episode 及 sourceRef；`生命律者` 不得被伪造为规范别名；`第五律者` 仅能依据现有 action/否定范围文本消歧，不能当作独立人格。
+7. **预期响应**：`VITA` 与 `生之律者` 指向同一 working-state record ID / 稳定引用并召回四条 VITA 结算 episode 及 sourceRef；因一等权威 Entity ID 为 MISSING / UNVERIFIED，不得宣称已定位权威实体；`生命律者` 不得被伪造为规范别名；`第五律者` 仅能依据现有 action/否定范围文本消歧，不能当作独立人格。
 8. **预期状态变化**：无业务写入；若在 QA 副本重建索引，必须记录为工程修复，不是真实剧情事实。
 9. **不允许发生的变化**：新建 VITA fixture 后自写别名并宣布真实历史修复；把其他角色记录合并进 VITA；把 `VITA1500MP` 当实体；把 `生命律者` 写成历史别名。
 10. **证据引用**：两个 pendingEvents 原文、skill ref、四条 episode ID/receipt、entity 文档缺失证据、索引计数 0、Recall 前后原始响应。
 11. **数据完整性**：中文名称来自 working-state 派生记录，不是一等实体；`第五律者` 是 action/scope 文本；保留 sourceEventId。
 12. **环境要求**：R1550 独立副本；不得修改正式索引/entity；Hosted QA 需独立授权。
-13. **判定**：真实历史中文名称定位到同一权威实体且召回有 sourceRef → REAL-DATA PASS；合成别名功能 → SYNTHETIC PASS，单独统计；缺一等实体或索引导致召回不到 → FAIL/BLOCKED（按是否可证明）；错误合并 → FAIL。
+13. **判定**：真实历史中文名称定位到一等权威 Entity ID 且召回有 sourceRef → REAL-DATA PASS；当前一等权威 Entity ID 为 MISSING / UNVERIFIED，真实实体判定保持 BLOCKED；仅 working-state record ID 命中不得判 REAL-DATA PASS；合成别名功能 → SYNTHETIC PASS，单独统计；缺索引导致召回不到 → FAIL/BLOCKED（按是否可证明）；错误合并 → FAIL。
 
 ---
 
@@ -179,7 +180,7 @@ Ground Truth 来源纪律：
 1. **Case ID**：RPG-03。
 2. **原始业务问题**：本轮用户指令要求从真实历史中选择可追溯角色、事件、状态变化，覆盖身份、关系、顺序、历史/当前区分、补丁关系与 Worldline 隔离；具体原始问题清单 `MISSING`。
 3. **原始数据来源**：R1550 备份中的嘉豪、VITA、群研究、SAVE-481 revisions 与蓝莓蜜丸基线。
-4. **权威实体 ID**：逐样本冻结，例如 `ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-2`、`HERRSCHER-VITA`、`rel-GROUP-RESEARCH-SHARE-01-0`、`NOA_BLUEBERRY_NECTAR_01`。
+4. **权威实体 ID**：逐样本冻结，例如 `ep-HISTORY-JIAHAO-TWO-ENCOUNTERS-01-2`、`rel-GROUP-RESEARCH-SHARE-01-0`、`NOA_BLUEBERRY_NECTAR_01`。VITA 样本的一等权威 Entity ID 为 MISSING / UNVERIFIED；`HERRSCHER-VITA` 仅为 working-state record ID，不得作为权威 Entity ID 样本。
 5. **初始状态**：R1550 只读副本；revision 1550 / memory 876 / rng 657；真实基线 items 8/10/2。
 6. **输入**：按样本选择事实查询、补丁事件查询、历史与当前冲突查询、跨 Worldline 查询。
 7. **预期响应**：事件顺序与 sourceEventId 一致；补丁与原始记录区分；历史事实不覆盖当前事实；不同 Worldline 不串线。
@@ -210,8 +211,23 @@ Ground Truth 来源纪律：
 
 ---
 
+## 统计口径（第一批 · 设计态）
+
+BLOCKED 独立案例为 **7 个**：ENG-03、ENG-05、ENG-06、RPG-01、RPG-02、RPG-03、RPG-03B。不是 6 个，RPG-03 与 RPG-03B 必须分开计数。
+
+按主阻塞类别合并统计：**类别数 3，受影响独立案例数 7**（每个案例只计入一个主类别；次要阻塞见各案例条目）。
+
+| 主阻塞类别 | 类别数 | 受影响独立案例 | 案例数 |
+| --- | ---: | --- | ---: |
+| C1 独立只读快照 / QA 副本或 Hosted 环境不可用 | 1 | ENG-03、ENG-05、ENG-06 | 3 |
+| C2 历史事件原始证据 / 用户原始问题 transcript 缺失 | 1 | RPG-01、RPG-03、RPG-03B | 3 |
+| C3 一等权威 Entity 与 alias/event 索引缺失 | 1 | RPG-02 | 1 |
+| 合计 | 3 | — | 7 |
+
+PASS / SYNTHETIC PASS / REAL-DATA PASS / FAIL / ARCHIVE-ONLY 在第一批均为 0（未执行）；不得以设计态 BLOCKED 或本地测量结果折算为 PASS。
+
 ## 审阅门禁
 
-- 本 Ground Truth 仍为草案；独立审阅未通过前，预期值不得修改，也不得以这些预期执行最终验收。
+- 本 Ground Truth 仍为草案；独立审阅未通过前，预期值不得修改，也不得以这些预期执行最终验收。本轮四项修正仅按独立审查结论修订命名、身份字段、统计口径与证据边界。
 - 用户历史问题、历史故障记录、真实存档事实、工程测试预期四类来源在表中已分开标注。
 - 任何新增事实必须附原始来源；任何缺失字段保持 `MISSING` / `UNVERIFIED`。

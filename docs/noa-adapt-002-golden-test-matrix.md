@@ -15,8 +15,8 @@
 | ENG-05 | Engineering | QA isolation attestation + 用户 ENG-05 定义 | `QA-ENG05-ISOLATION` | Persona/Memory/History/Revision/幂等/Archive 写入 | 独立 QA fixture + 正式只读基线对比 | QA owner allowlist、前后正式基线证据、attestation | DRAFT / BLOCKED | 正式只读基线需独立提供；禁止探测写入 |
 | ENG-06 | Engineering | 用户 ENG-06 覆盖清单 + Phase C archive 契约 | `QA-ENG06-ARCHIVE-A/B` | 导出/校验/恢复/对比 | 两个独立 QA fixture | manifest、chunk hash、restore diff、权限/一致性报告 | DRAFT / BLOCKED | 需独立 QA 副本；Hosted archive/DR 未开通 |
 | ENG-07 | Engineering（合成） | 用户 ENG-07 定义 | `QA-ENG07-ALPHA` | 非 NOA Persona 生命周期 | 独立 QA harness | fixture schema、请求/响应、前后快照、restore diff | DRAFT / SYNTHETIC-READY | 本质合成，不得计入真实 RPG PASS |
-| RPG-01 | Real RPG | 用户提供问题 + R1550 摘要 episode | `QA-RPG01-R1550` | 原问题 + 锚点 + 精确 ID | R1550 独立副本 Recall | 两条 episode、source event、receipt、修复前后响应 | DRAFT / REAL-DATA-BLOCKED | 原始聊天/骰点回执缺失；补丁 ID 非嘉豪证据 |
-| RPG-02 | Real RPG | 用户提供故障 + R1550 working/pendingEvents | `QA-RPG02-R1550` | VITA / 生之律者 / 生命律者 / 第五律者 | R1550 独立副本 Recall | 四条结算 episode、working record、entity 缺失证据、索引计数、修复前后响应 | DRAFT / REAL-DATA-BLOCKED | 一等 entity 与 alias/event 索引缺失；禁止合成别名自证 |
+| RPG-01（两次嘉豪经历历史召回） | Real RPG | 用户提供问题「两次嘉豪经历是什么？」+ R1550 摘要 episode | `QA-RPG01-R1550` | 原问题 + 锚点 + 精确 ID | R1550 独立副本 Recall | 两条 episode、source event、receipt、修复前后响应 | DRAFT / REAL-DATA-BLOCKED | 原始聊天/骰点回执缺失；「嘉豪清理」仅为待核对检索词；补丁 ID 非嘉豪证据 |
+| RPG-02 | Real RPG | 用户提供故障 + R1550 working/pendingEvents | `QA-RPG02-R1550` | VITA / 生之律者 / 生命律者 / 第五律者 | R1550 独立副本 Recall | 四条结算 episode、working record、entity 缺失证据、索引计数、修复前后响应 | DRAFT / REAL-DATA-BLOCKED | 一等权威 Entity ID 为 MISSING / UNVERIFIED；working-state record ID 不等同权威 Entity ID；alias/event 索引缺失；禁止合成别名自证 |
 | RPG-03 | Real RPG | 用户定义的真实事实一致性样本 | `QA-RPG03-SAMPLES` | 逐样本冻结的问题 | R1550 独立副本 | 事件顺序、receipt、revision、历史/当前 diff | DRAFT / REAL-DATA-BLOCKED | 原始问题清单缺失；样本不足不得补造 |
 | RPG-03B | Real RPG（补充） | 用户补充问题 + R1550 chat_group | `QA-RPG03B-GROUP` | 五个群聊必测问题 | R1550 独立副本 Recall + traverse + persona binding | 群状态 JSON、关系边、邻接查询、修复前后响应 | DRAFT / REAL-DATA-BLOCKED | `member_list_complete=false`；只有 1 条群边；完整名单/群总数缺失 |
 
@@ -56,6 +56,8 @@
 | 群聊自然语言召回 | 用户提供的 0 命中观察与历史 FAIL 结论；待独立复现 | 同数据五个必测问题响应 | 不得用写入预期名单的 fixture 替代 |
 | 工程读取成本 | 本地 SQLite SQL/EXPLAIN/rows | Hosted D1 rows_read/CPU/P50/P95 | 本地与 Hosted 分开统计；API 返回条数不等于扫描成本 |
 
+历史故障复现边界：上表「修复前证据」中的 0 命中全部来自**用户提供的历史故障观察**；R1550 当前快照只提供**静态证据**；**本轮实际执行的 Recall 请求与响应为 0 次**。原始历史 Transcript 与当年的请求/响应缺失，因此不得声称已独立复现历史故障。第二批只能在隔离副本上记录本轮实际修复前后响应，作为本轮工程证据，不得冒充历史原始证据。
+
 ## 4. 统计口径（执行阶段必须填写）
 
 | 类别 | 当前第一批状态 |
@@ -65,7 +67,7 @@
 | RPG REAL-DATA PASS | 0（未执行） |
 | RPG SYNTHETIC PASS | 0（未执行） |
 | FAIL | 0（未执行） |
-| BLOCKED | 6 项设计态阻塞：ENG-03、ENG-05、ENG-06、RPG-01、RPG-02、RPG-03/RPG-03B（按独立案例计数见 Phase D 报告） |
+| BLOCKED | 7 项设计态阻塞，对应 7 个独立案例：ENG-03、ENG-05、ENG-06、RPG-01、RPG-02、RPG-03、RPG-03B（不是 6 项；RPG-03 与 RPG-03B 分开计数）。按主阻塞类别合并为 3 类：类别数 3 / 受影响案例数 7（C1 3、C2 3、C3 1） |
 | ARCHIVE-ONLY | 待执行确认；不得预先记为 0 个真实问题 |
 
 ## 5. 停止条件
