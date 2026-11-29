@@ -672,16 +672,14 @@ export async function recoveryV3(db, owner, limit = 8, input = {}) {
 
 /** 显式 scope 优先；目标不存在时返回 null，禁止静默回退到活动存档。 */
 export async function resolveV3Scope(db, owner, args = {}) {
+  // An explicit campaign without a worldline used to select the first
+  // worldline alphabetically. That is an implicit cross-scope guess, so it now
+  // fails closed. Omitting both still resolves the owner's active scope.
+  if ((args.campaignId && !args.worldlineId) || (args.worldlineId && !args.campaignId)) return null;
   const active = await readDoc(db, owner, 'active');
-  let campaignId = args.campaignId ?? active?.campaignId;
-  let worldlineId = args.worldlineId;
-  if (!campaignId) return null;
-  if (args.campaignId && !args.worldlineId) {
-    const first = await q(db, 'SELECT worldline_id FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id LIMIT 1', owner, args.campaignId).first();
-    worldlineId = first?.worldline_id;
-  }
-  worldlineId ??= active?.worldlineId;
-  if (!worldlineId) return null;
+  const campaignId = args.campaignId ?? active?.campaignId;
+  const worldlineId = args.worldlineId ?? active?.worldlineId;
+  if (!campaignId || !worldlineId) return null;
   const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   return revision ? { campaignId, worldlineId } : null;
 }
@@ -691,6 +689,7 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
+  if (args.asOf && !Number.isFinite(Date.parse(args.asOf))) return fail('invalid_arguments', 'asOf 必须为有效时间');
   const { campaignId, worldlineId } = scope;
   const [state, working, persona, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
@@ -714,8 +713,8 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
     persistenceProtocol: privileged ? { version: 2, tool: 'session_recover' } : undefined,
     memory: episodes.results.map(r => {
       const ep = decode(r.body);
-      return { id: r.slot, title: ep.title, summary: String(ep.summary ?? '').slice(0, 280), sourceEventId: ep.sourceEventId ?? null };
-    }),
+      return { id: r.slot, at: ep.at ?? null, title: ep.title, summary: String(ep.summary ?? '').slice(0, 280), sourceEventId: ep.sourceEventId ?? null };
+    }).filter(ep => !args.asOf || !ep.at || ep.at <= args.asOf),
     revision: state.revision, memoryRevision: revisionRow?.memory_revision ?? working.memoryRevision ?? 0, rngCursor: state.rng?.cursor ?? null,
     scene: working.scene, activeTodos: (working.pendingEvents ?? []).filter(t => ['open', 'active'].includes(t.status)).slice(0, 8),
     note: 'L3 冷归档正文不进入 bootstrap。'
@@ -1059,6 +1058,35 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
   const offset = Math.max(0, Number(args.cursor ?? 0));
   const hits = [];
   let rowsRead = 0;
+  const asOfMs = args.asOf ? Date.parse(args.asOf) : Date.now();
+  if (args.asOf && !Number.isFinite(asOfMs)) return fail('invalid_arguments', 'asOf 必须为有效时间');
+  const entityCache = new Map();
+  const visibleEntity = async id => {
+    if (!id) return false;
+    if (entityCache.has(id)) return entityCache.get(id);
+    const entity = await readDoc(db, owner, wfamily('entity', campaignId, worldlineId), id);
+    let visible = Boolean(entity);
+    if (visible) {
+      visible = audit ? Array.isArray(entity.knownBy) && entity.knownBy.length > 0 : knownByAllows(entity.knownBy, viewer);
+      if (visible && entity.createdAt && Date.parse(entity.createdAt) > asOfMs) visible = false;
+      if (visible && entity.status && entity.status !== 'active') visible = false;
+      if (visible && entity.worldlineId && entity.worldlineId !== worldlineId) visible = false;
+    }
+    entityCache.set(id, visible);
+    return visible;
+  };
+  const cognitionVisible = async value => {
+    const allowed = audit ? Array.isArray(value.knownBy) && value.knownBy.length > 0 : knownByAllows(value.knownBy, viewer);
+    if (!allowed) return false;
+    if (value.status && value.status !== 'active') return false;
+    if (value.createdAt && Date.parse(value.createdAt) > asOfMs) return false;
+    if (value.validFrom && Date.parse(value.validFrom) > asOfMs) return false;
+    if (value.validUntil && Date.parse(value.validUntil) <= asOfMs) return false;
+    if (value.at && Date.parse(value.at) > asOfMs) return false;
+    if (value.epistemic === 'belief' && !audit) return false;
+    if (value.subject && value.object) return (await visibleEntity(value.subject)) && (await visibleEntity(value.object));
+    return true;
+  };
   const fetchLimit = Math.min(75, offset + limit + 1);
   for (const tier of tiers) {
     const queryText = String(args.query ?? '');
@@ -1075,7 +1103,7 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
       let value;
       try { value = decode(row.body); } catch { continue; }
       if (!audit && localTier(value, 'episode') === 'L3') continue;
-      if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(viewer))) continue;
+      if (!(await cognitionVisible(value))) continue;
       const text = [value.title, value.summary, value.name, value.description, value.excerpt, value.path, value.predicate, value.subject, value.object, ...(Array.isArray(value.aliases) ? value.aliases : []), ...(Array.isArray(value.tags) ? value.tags : []), value.attributes ? JSON.stringify(value.attributes) : ''].filter(Boolean).join(' ');
       const score = args.query ? (text.toLowerCase().includes(String(args.query).toLowerCase()) ? 12 : (JSON.stringify(value).includes(String(args.query)) ? 6 : 0)) : 1;
       if (score > 0) hits.push({ kind: String(row.family).split(':')[0], id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? '').slice(0, 320), score, source: `v3/${row.slot}`, sourceRef: `v3/${row.family}/${row.slot}`, meta: { tier: localTier(value, 'episode'), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
@@ -1088,7 +1116,7 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
       rowsRead += rows.results.length;
       for (const row of rows.results) {
         const value = decode(row.body);
-        if (!Array.isArray(value.knownBy) || !(value.knownBy.includes('*') || value.knownBy.includes(viewer))) continue;
+        if (!(await cognitionVisible(value))) continue;
         if (!audit && localTier(value, kind) === 'L3') continue;
         hits.push({ kind, id: row.slot, title: value.title ?? value.name ?? row.slot, text: String(value.summary ?? value.description ?? value.excerpt ?? '').slice(0, 320), score: 8, source: `v3/${row.slot}`, sourceRef: `v3/${family}/${row.slot}`, meta: { tier: localTier(value, kind), sourceEventId: value.sourceEventId ?? null, holder: value.holder ?? null, knownBy: value.knownBy ?? [] } });
       }
@@ -1113,6 +1141,7 @@ export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
   const { campaignId, worldlineId } = scope;
   const viewer = args.viewer ?? 'person.player';
   const asOf = args.asOf ? Date.parse(args.asOf) : Date.now();
+  if (args.asOf && !Number.isFinite(asOf)) return fail('invalid_arguments', 'asOf 必须为有效时间');
   const start = String(args.start ?? '');
   const hops = Math.min(4, Math.max(1, Number(args.hops ?? 1)));
   const maxBytes = resolveMaxBytes('traverse', args.maxBytes);
