@@ -2,6 +2,7 @@ import { TOOLS, dispatchTool } from './dispatch.ts';
 import type { SnapshotRepo } from '../library/store.ts';
 import { normalizeToolName, PROTOCOL_VERSIONS } from '../core/tool-protocol.ts';
 import { registryFor } from '../core/mcp-registry.ts';
+import { validateSchema } from '../core/shared.ts';
 
 export { PROTOCOL_VERSIONS };
 
@@ -46,7 +47,7 @@ export const MCP_TOOLS = [
   ...registered.map(t => ({
     name: t.canonical.replace(/\./g, '_'),
     description: t.description,
-    inputSchema: { type: 'object', properties: { ...COMMON, ...t.schema }, required: t.required ?? [], additionalProperties: true }
+    inputSchema: { type: 'object', properties: { ...COMMON, ...t.schema }, required: t.required ?? [], additionalProperties: false }
   })),
   ...TOOLS.filter(name => !registeredDot.has(name)).map(name => ({
     name: name.replace(/\./g, '_'),
@@ -58,6 +59,14 @@ export const MCP_TOOLS = [
 export function logicalToolName(name: string): string | undefined {
   const normalized = normalizeToolName(name);
   return TOOLS.find(t => t === normalized);
+}
+
+/** Node transport validates the same declared schema before dispatching. */
+export function validateMcpToolArguments(name: string, args: Record<string, any>): string[] {
+  const normalized = normalizeToolName(name);
+  const tool = MCP_TOOLS.find(t => t.name === name || t.name === normalized.replace(/\./g, '_'));
+  if (!tool) return ['unknown tool'];
+  return validateSchema(args ?? {}, tool.inputSchema);
 }
 
 /** stdio 与 Streamable HTTP 共用同一 JSON-RPC 语义；鉴权由传输层负责。 */
@@ -86,6 +95,10 @@ export async function handleJsonRpc(store: SnapshotRepo, msg: any): Promise<{ id
       if (!logical) return { id, error: { code: -32602, message: `未知工具 ${name}` } };
       const args = msg.params?.arguments ?? {};
       if (typeof args !== 'object' || Array.isArray(args)) return { id, error: { code: -32602, message: 'arguments 必须是对象' } };
+      const argErrors = validateMcpToolArguments(name, args);
+      if (argErrors.length) {
+        return { id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: false, code: 'invalid_arguments', message: '参数校验失败', details: argErrors }) }], isError: true } };
+      }
       const result = await dispatchTool(store, logical, args);
       return { id, result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: !result.ok } };
     }

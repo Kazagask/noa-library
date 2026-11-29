@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "30617e1c683445f56c1394676b493b2ebd2c5cdbac8ac6ed41658c8ecfcb8f09",
+  "rootSha256": "cbd1f1858681fe14f6bddc13520141348a2b3a8742303934d3ac04544a6e5914",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -142,8 +142,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "22a0a672c7ac7e347ef76cd70c0498b6e7016fed1377d88100e8a84cd297ec76",
-      "bytes": 122213
+      "sha256": "715dd62cfea1e2911bcf5cfb7d2d266e3fe9879f656b6c4aaaf6efba6433e81a",
+      "bytes": 124609
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -216,9 +216,14 @@
       "bytes": 2455
     },
     {
+      "path": "packages/core/error-vocabulary.ts",
+      "sha256": "953d4e0de6f9ac5669e879e0c6999b62eac08304d5f35066ca3219a103a5fd13",
+      "bytes": 1916
+    },
+    {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "0445acea4de0c66196586028759fa699c20580df6d77a4d2552e47bc4ecd8644",
-      "bytes": 9041
+      "sha256": "fcae9648e18d2aaecafb76fd560416b662ac3c502acce520c06a4fa4285736e9",
+      "bytes": 9401
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -437,8 +442,8 @@
     },
     {
       "path": "packages/server/mcp-tools.ts",
-      "sha256": "6d30ce30759d640731cee4866023260409cb40a28578041aae11346e3991a4f2",
-      "bytes": 6345
+      "sha256": "7c7f798b2a52567913b4b0cb82d77092f6010c72c4be20ab3cff3724dbad2672",
+      "bytes": 7103
     },
     {
       "path": "packages/server/observability.ts",
@@ -624,6 +629,11 @@
       "path": "tests/noa-adapt-002-phase-b.test.ts",
       "sha256": "5710b2bffeeca2159f684152f89e24660fd7fc21bdfa40a3a0de7bac29e33284",
       "bytes": 10526
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task1-protocol.test.ts",
+      "sha256": "01270b0ba743f285fc4b3d5612c50c4eaea9fac53bb389f53a0a370bcf064fac",
+      "bytes": 7218
     },
     {
       "path": "tests/noa-infra-003.test.ts",

@@ -969,10 +969,37 @@ export async function runtimeExecuteV3(db, owner, input) {
   return ok({ roll, receipt, revision: nextState.revision });
 }
 
+const KNOWN_STATE_SECTIONS = new Set([
+  'clock', 'pendingEvents', 'manifest', 'pendingHistory', 'scene', 'party', 'settlementLedger',
+  'inventory', 'quests', 'resources', 'flags', 'actors'
+]);
+
+const projectStatePaths = (data, paths) => {
+  if (!Array.isArray(paths) || !paths.length) return data;
+  const project = row => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const missing = paths.filter(path => !Object.hasOwn(row, path));
+    if (missing.length) return { __missingPaths: missing };
+    return Object.fromEntries(paths.map(path => [path, row[path]]));
+  };
+  if (Array.isArray(data)) {
+    const projected = data.map(project);
+    const missing = projected.find(row => row && row.__missingPaths)?.__missingPaths;
+    return missing ? { __missingPaths: missing } : projected;
+  }
+  return project(data);
+};
+
 /** V3 state_read：从组件/集合重建权威状态，避免读取旧版 state 单文档。 */
 export async function stateReadV3(db, owner, args = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (args.section && !KNOWN_STATE_SECTIONS.has(args.section)) {
+    return fail('unsupported_section', `不支持的状态分片 ${args.section}`, { supported: [...KNOWN_STATE_SECTIONS].sort() });
+  }
+  if (args.paths !== undefined && args.fields !== undefined) {
+    return fail('invalid_arguments', 'paths 与 fields 不能同时提供；fields 为兼容别名');
+  }
   const { campaignId, worldlineId } = scope;
   const [state, working, manifest, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
@@ -983,21 +1010,39 @@ export async function stateReadV3(db, owner, args = {}) {
   if (!state || !working || !manifest) return fail('state_missing', 'V3 权威状态缺失');
   const section = args.section;
   const maxBytes = Number(args.maxBytes ?? 0);
-  const bounded = data => { const value = enforceMaxBytes(data, maxBytes); return value ? ok(value) : fail('response_too_large', 'state_read 超出 maxBytes 约束'); };
-  if (section === 'clock') return bounded({ campaignId, worldlineId, revision: state.revision, section: 'clock', clock: state.clock ?? null });
-  const limit = args.limit === undefined ? null : Math.max(1, Math.min(100, Number(args.limit)));
-  if (section === 'pendingEvents') return bounded({ campaignId, worldlineId, revision: state.revision, pendingEvents: (working.pendingEvents ?? []).slice(0, limit ?? undefined) });
-  if (section === 'manifest') return bounded({ campaignId, worldlineId, revision: state.revision, manifest });
-  if (section === 'pendingHistory') return bounded({ campaignId, worldlineId, revision: state.revision, pendingHistory: working.legacyPendingRecords ?? [] });
-  if (section === 'scene') return bounded({ campaignId, worldlineId, revision: state.revision, scene: working.scene ?? null });
-  if (section === 'party') return bounded({ campaignId, worldlineId, revision: state.revision, actors: state.actors ?? {}, party: state.actors ?? {} });
-  if (section === 'settlementLedger') return bounded({ campaignId, worldlineId, revision: state.revision, settlementLedger: state.extension?.business?.settlementLedger ?? {} });
-  let projected = state;
-  if (Array.isArray(args.fields) && args.fields.length) {
-    projected = {};
-    for (const field of args.fields) if (Object.hasOwn(state, field)) projected[field] = state[field];
+  const requestedPaths = args.paths ?? args.fields;
+  const cursor = Math.max(0, Number(args.cursor ?? 0));
+  const limit = args.limit === undefined ? 100 : Math.max(1, Math.min(100, Number(args.limit)));
+  const finish = (data, arrayKey = null) => {
+    let value = data;
+    if (requestedPaths !== undefined) {
+      const targetKey = arrayKey ?? (value && typeof value === 'object' && Object.hasOwn(value, 'state') ? 'state' : null);
+      const target = targetKey ? value[targetKey] : value;
+      const projected = projectStatePaths(target, requestedPaths);
+      if (projected && !Array.isArray(projected) && projected.__missingPaths) {
+        return fail('invalid_arguments', '请求的字段不存在', { missing: projected.__missingPaths });
+      }
+      value = targetKey ? { ...value, [targetKey]: projected } : projected;
+    }
+    if (arrayKey && Array.isArray(value?.[arrayKey]) && (args.limit !== undefined || args.cursor !== undefined)) {
+      const all = value[arrayKey];
+      value = { ...value, [arrayKey]: all.slice(cursor, cursor + limit), nextCursor: cursor + limit < all.length ? cursor + limit : null };
+    }
+    const bounded = enforceMaxBytes(value, maxBytes);
+    return bounded ? ok(bounded) : fail('budget_too_small', 'state_read 无法在 maxBytes 内返回最小合法结果', { maxBytes });
+  };
+  if (section === 'clock') return finish({ campaignId, worldlineId, revision: state.revision, section: 'clock', clock: state.clock ?? null });
+  if (section === 'pendingEvents') return finish({ campaignId, worldlineId, revision: state.revision, pendingEvents: working.pendingEvents ?? [] }, 'pendingEvents');
+  if (section === 'manifest') return finish({ campaignId, worldlineId, revision: state.revision, manifest });
+  if (section === 'pendingHistory') return finish({ campaignId, worldlineId, revision: state.revision, pendingHistory: working.legacyPendingRecords ?? [] }, 'pendingHistory');
+  if (section === 'scene') return finish({ campaignId, worldlineId, revision: state.revision, scene: working.scene ?? null });
+  if (section === 'party') return finish({ campaignId, worldlineId, revision: state.revision, actors: state.actors ?? {}, party: state.actors ?? {} });
+  if (section === 'settlementLedger') return finish({ campaignId, worldlineId, revision: state.revision, settlementLedger: state.extension?.business?.settlementLedger ?? {} });
+  if (['inventory', 'quests', 'resources', 'flags', 'actors'].includes(section)) {
+    if (state[section] === undefined) return fail('unsupported_section', `状态分片 ${section} 不存在`, { section });
+    return finish({ campaignId, worldlineId, revision: state.revision, section, [section]: state[section] }, section);
   }
-  return bounded({ campaignId, worldlineId, revision: state.revision, state: projected, working, workingSummary: { memoryRevision: revisionRow?.memory_revision ?? working.memoryRevision ?? 0, scene: working.scene ?? null }, manifest });
+  return finish({ campaignId, worldlineId, revision: state.revision, state, working, workingSummary: { memoryRevision: revisionRow?.memory_revision ?? working.memoryRevision ?? 0, scene: working.scene ?? null }, manifest });
 }
 
 function localTier(row, kind) {
