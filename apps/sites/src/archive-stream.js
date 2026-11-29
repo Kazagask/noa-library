@@ -51,7 +51,7 @@ export async function writeArchiveDocument(writer, deps) {
     else if (key === 'checkpoints') await writeJson(writer, checkpoints);
     else if (key === 'format') await writer.push('"noa-sites-v1"');
     else if (key === 'operations') await writer.push('{}');
-    else if (key === 'events') { const rows = await q(db, 'SELECT body FROM noa_v3_event WHERE owner_id=? ORDER BY campaign_id,worldline_id,seq', owner).all(); await writer.push('['); for (let j = 0; j < rows.results.length; j++) { if (j) await writer.push(','); const event = decode(rows.results[j].body); writer.mark('events', event.id ?? event.eventId); await writeJson(writer, event); } await writer.push(']'); }
+    else if (key === 'events') { const rows = await q(db, 'SELECT campaign_id,worldline_id,body FROM noa_v3_event WHERE owner_id=? ORDER BY campaign_id,worldline_id,seq', owner).all(); await writer.push('['); for (let j = 0; j < rows.results.length; j++) { if (j) await writer.push(','); const event = decode(rows.results[j].body); writer.mark('events', `${rows.results[j].campaign_id}/${rows.results[j].worldline_id}/${event.id ?? event.eventId}`); await writeJson(writer, event); } await writer.push(']'); }
     else if (key === 'receipts') { const rows = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? ORDER BY rowid', owner).all(); const map = {}; for (const row of rows.results) { const stored = decode(row.body); if (stored.receipt) { const r = stored.receipt; const key = `${r.campaignId}:${r.worldlineId}:${r.idempotencyKey}`; map[key] = stored; writer.mark('receipts', key); } } await writeJson(writer, map); }
     else if (key === 'campaigns') {
       await writer.push('{'); const ckeys = [...campaigns.keys()].sort();
@@ -63,7 +63,7 @@ export async function writeArchiveDocument(writer, deps) {
           const state = await stateFromComponents(db, owner, { campaignId: cid, worldlineId: wid });
           const working = await readDoc(db, owner, wfamily('working', cid, wid));
           const manifest = await readDoc(db, owner, wfamily('manifest', cid, wid));
-          const rowsOf = async kind => { const rows = await q(db, `SELECT d.body FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq`, cid, wid, kind, owner, wfamily(kind, cid, wid)).all(); const values = rows.results.map(r => decode(r.body)); for (const value of values) writer.mark(kind === 'entity' ? 'entities' : kind === 'relation' ? 'relations' : 'episodes', value.id); return values; };
+          const rowsOf = async kind => { const rows = await q(db, `SELECT d.body FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq`, cid, wid, kind, owner, wfamily(kind, cid, wid)).all(); const values = rows.results.map(r => decode(r.body)); for (const value of values) writer.mark(kind === 'entity' ? 'entities' : kind === 'relation' ? 'relations' : 'episodes', `${cid}/${wid}/${value.id}`); return values; };
           await writer.push('"entities":'); await writeJson(writer, await rowsOf('entity'));
           await writer.push(',"episodes":'); await writeJson(writer, await rowsOf('episode'));
           await writer.push(',"manifest":'); await writeJson(writer, manifest);

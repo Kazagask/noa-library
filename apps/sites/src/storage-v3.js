@@ -1500,12 +1500,20 @@ async function buildArchiveManifest(db, owner) {
   const revs = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', owner).all();
   for (const row of revs.results) { ids.campaigns.push(row.campaign_id); ids.worldlines.push(`${row.campaign_id}/${row.worldline_id}`); }
   for (const [category, family] of [['entities', 'entity'], ['relations', 'relation'], ['episodes', 'episode']]) {
-    const rows = await q(db, `SELECT slot FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?`, owner, `${family}:%`).all();
-    ids[category] = rows.results.map(row => row.slot);
+    const rows = await q(db, `SELECT family,slot FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?`, owner, `${family}:%`).all();
+    // Scope-qualify IDs: the same entity/relation/episode id may legally exist in
+    // two campaigns or worldlines and must not be collapsed into one archive id.
+    ids[category] = rows.results.map(row => {
+      const [, campaignId, worldlineId] = String(row.family).split(':');
+      return `${campaignId}/${worldlineId}/${row.slot}`;
+    });
   }
-  const eventRows = await q(db, 'SELECT body FROM noa_v3_event WHERE owner_id=?', owner).all();
+  const eventRows = await q(db, 'SELECT campaign_id,worldline_id,body FROM noa_v3_event WHERE owner_id=?', owner).all();
   // 与归档写入器保持同一权威事件 ID 口径：部分历史回执事件 body.id 与 event_id 列不同。
-  ids.events = eventRows.results.map(row => { const event = decode(row.body); return event.id ?? event.eventId; });
+  ids.events = eventRows.results.map(row => {
+    const event = decode(row.body);
+    return `${row.campaign_id}/${row.worldline_id}/${event.id ?? event.eventId}`;
+  });
   const txRows = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=?', owner).all();
   for (const row of txRows.results) { const stored = decode(row.body); if (stored.receipt) { const r = stored.receipt; ids.receipts.push(`${r.campaignId}:${r.worldlineId}:${r.idempotencyKey}`); } }
   const cpRows = await q(db, 'SELECT c.id,m.campaign_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?', owner).all();
