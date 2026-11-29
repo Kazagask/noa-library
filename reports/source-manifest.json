@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "b7ac2072bc4ff24a48b71db2d96f4107dc4eaab5874e2ba77e193f171db394a5",
+  "rootSha256": "aebd91cfdf77fb17ba0e3bc5087aab5d1ce76011208686628b584ce4b2628ff4",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -91,6 +91,11 @@
       "bytes": 8172
     },
     {
+      "path": "apps/sites/src/response-budget.js",
+      "sha256": "83f7cb0fd9e89ad74ac12e9841969d5377679e202280136da178fd10298ae549",
+      "bytes": 4094
+    },
+    {
       "path": "apps/sites/src/schemas/entity.schema.json",
       "sha256": "d8fa1ef8d9866431eaf3be86ef3c7101cd73d44cb6381293430f2a08ed8ffe1d",
       "bytes": 997
@@ -147,8 +152,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "b5422ff3886d3bdffcc77bba63991ebc37e778fab17bedbbddedd30a54d5c144",
-      "bytes": 122743
+      "sha256": "b400c6711cb137ad8b2062d15747b7ffbb85aa59af18bc8823677bce20a2fb37",
+      "bytes": 124438
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -187,8 +192,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "aecf1c2ebdab3d9397129539a5d66ff25270029e874bfd212f65a028ef060fc1",
-      "bytes": 21449
+      "sha256": "280c1c3aaf751cc0c606acdb92967d6cd48ded10ca3e59fe0a2dc9ff7557d280",
+      "bytes": 21454
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -644,6 +649,11 @@
       "path": "tests/noa-adapt-002-phase-c-task2-state-access.test.ts",
       "sha256": "b8c9521293b277723eb5073b2b91d8bfdbd3bf179b6b050ab891dece7e10326c",
       "bytes": 6097
+    },
+    {
+      "path": "tests/noa-adapt-002-phase-c-task3-budget.test.ts",
+      "sha256": "68108499ce6581a7327a7adedcebdd7cc940a5ebb17bbad928ddd3b3da6785f7",
+      "bytes": 5548
     },
     {
       "path": "tests/noa-infra-003.test.ts",
