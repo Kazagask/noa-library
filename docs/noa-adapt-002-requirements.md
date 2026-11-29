@@ -6,7 +6,7 @@ Status: Phase A baseline. Evidence: `docs/noa-adapt-002-phase-a.md`. Requirement
 - R1.1 Registry declaration, schema validation, handler consumption, and response shape must agree for every tool in `packages/core/mcp-registry.ts`.
 - R1.2 Read tools must honor `campaignId`, `worldlineId`, `viewer`, `section`/`domain`, `paths`/`fields`, `limit`, `cursor`, `maxBytes`, `sourceRef` where applicable; write tools must honor `expectedRevision`, `idempotencyKey`, `sourceRef`, `transactionScope`.
 - R1.3 Unknown `section`, invalid path, or invalid scope must produce a typed error; never a full-state read.
-- R1.4 Error vocabulary must expose stable machine codes: `invalid_arguments`, `unsupported_section`, `unsupported_operation`, `scope_mismatch`, `permission_denied`, `revision_conflict`, `idempotency_conflict`, `invalid_cursor`, `stale_cursor`, `budget_too_small`, `authority_frozen`, `recovery_in_progress`. Existing equivalents may be aliased but must be documented once.
+- R1.4 Error vocabulary must expose stable machine codes: `invalid_arguments`, `unsupported_section`, `unsupported_operation`, `scope_mismatch`, `permission_denied`, `revision_conflict`, `idempotency_conflict`, `legacy_idempotency_unverifiable`, `invalid_cursor`, `stale_cursor`, `budget_too_small`, `authority_frozen`, `recovery_in_progress`. Existing equivalents may be aliased but must be documented once.
 - Acceptance: P01, P02; registry/handler parity automation.
 
 ## R2 — GM information access (Task 2, P0)

@@ -97,10 +97,18 @@ test('P0-1: /api/admin is matrix-driven default-deny at the real Worker route', 
   } finally { frozen.close(); }
 });
 
-test('P0-2: legacy receipts replay only with provable scope and fingerprint', async () => {
+test('P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed', async () => {
   const s = await setup();
   try {
     const base = { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity' };
+    const assertNotWritten = async (id: string, key: string) => {
+      const entity = await s.db.prepare('SELECT 1 AS ok FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
+        .bind(s.owner, 'entity:demo:wl-main', id).first();
+      const receipt = await s.db.prepare('SELECT 1 AS ok FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?')
+        .bind(s.owner, `demo:wl-main:${key}`).first();
+      assert.equal(entity?.ok ?? 0, 0, `${id} must not be written into the entity family`);
+      assert.equal(receipt?.ok ?? 0, 0, `${key} must not produce a scoped receipt`);
+    };
     const okRequest = { ...base, data: { id: 'legacy-ok', knownBy: ['*'] }, idempotencyKey: 'LEGACY-OK' };
     insertLegacy(s, 'wl-main:LEGACY-OK', { campaignId: 'demo', worldlineId: 'wl-main', fp: fingerprint({ ...okRequest, op: 'record' }), id: 'legacy-ok' });
     const replay = await s.call('memory_record', okRequest);
@@ -111,15 +119,16 @@ test('P0-2: legacy receipts replay only with provable scope and fingerprint', as
     const missingCampaign = { ...base, data: { id: 'new-no-campaign', knownBy: ['*'] }, idempotencyKey: 'LEGACY-NO-CAMPAIGN' };
     insertLegacy(s, 'wl-main:LEGACY-NO-CAMPAIGN', { worldlineId: 'wl-main', fp: fingerprint({ ...missingCampaign, op: 'record' }), id: 'stale-no-campaign' });
     const noCampaign = await s.call('memory_record', missingCampaign);
-    assert.equal(noCampaign.ok, true, JSON.stringify(noCampaign));
-    assert.notEqual(noCampaign.data.duplicate, true);
-    assert.equal(noCampaign.data.id, 'new-no-campaign');
+    assert.equal(noCampaign.ok, false, JSON.stringify(noCampaign));
+    assert.equal(noCampaign.code, 'legacy_idempotency_unverifiable', JSON.stringify(noCampaign));
+    await assertNotWritten('new-no-campaign', 'LEGACY-NO-CAMPAIGN');
 
     const missingWorldline = { ...base, data: { id: 'new-no-worldline', knownBy: ['*'] }, idempotencyKey: 'LEGACY-NO-WL' };
     insertLegacy(s, 'wl-main:LEGACY-NO-WL', { campaignId: 'demo', fp: fingerprint({ ...missingWorldline, op: 'record' }), id: 'stale-no-worldline' });
     const noWorldline = await s.call('memory_record', missingWorldline);
-    assert.equal(noWorldline.ok, true, JSON.stringify(noWorldline));
-    assert.equal(noWorldline.data.id, 'new-no-worldline');
+    assert.equal(noWorldline.ok, false, JSON.stringify(noWorldline));
+    assert.equal(noWorldline.code, 'legacy_idempotency_unverifiable', JSON.stringify(noWorldline));
+    await assertNotWritten('new-no-worldline', 'LEGACY-NO-WL');
 
     const wrongScope = { ...base, data: { id: 'new-wrong-scope', knownBy: ['*'] }, idempotencyKey: 'LEGACY-WRONG-SCOPE' };
     insertLegacy(s, 'wl-main:LEGACY-WRONG-SCOPE', { campaignId: 'OTHER', worldlineId: 'wl-main', fp: fingerprint({ ...wrongScope, op: 'record' }), id: 'stale-other' });

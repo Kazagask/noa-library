@@ -112,17 +112,24 @@ const legacyTxKey = (worldlineId, key) => [worldlineId, key].join(':');
 const requestFingerprint = input => { const request = { ...input }; delete request.actor; return hashText(encode(sortDeep(request))); };
 const requireExplicitScope = input => (!input?.campaignId || !input?.worldlineId)
   ? fail('invalid_arguments', 'V3 写入必须显式指定 campaignId 与 worldlineId') : null;
-// Legacy receipts are replayable only when both scope fields are present and
-// provably equal to the requested scope. Unprovable legacy rows are treated as
-// absent, never as a duplicate and never as permission to reuse their result.
+// Tri-state legacy replay probe:
+//   null                 -> no old record, or a complete but different scope
+//                          (the current scope may use the key independently).
+//   row                  -> complete scope matching the request; caller still
+//                          verifies the fingerprint before replay.
+//   { error: fail(...) } -> old record exists but scope cannot be proven; the
+//                          caller must stop before reading state or writing.
 async function priorTx(db, owner, key, legacyKey, scope) {
   const scoped = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, key).first();
   if (scoped) return scoped;
   if (!legacyKey || legacyKey === key || !scope) return null;
   const row = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, legacyKey).first();
   if (!row) return null;
-  const receipt = decode(row.body)?.receipt;
-  if (!receipt?.campaignId || !receipt?.worldlineId) return null;
+  let receipt = null;
+  try { receipt = decode(row.body)?.receipt ?? null; } catch { receipt = null; }
+  if (!receipt?.campaignId || !receipt?.worldlineId) {
+    return { error: fail('legacy_idempotency_unverifiable', '旧幂等记录缺少可验证作用域，拒绝写入') };
+  }
   if (receipt.campaignId !== scope.campaignId || receipt.worldlineId !== scope.worldlineId) return null;
   return row;
 }
@@ -465,6 +472,7 @@ export async function commitEventV3(db, owner, input) {
     if (!head) return { ok: false, code: 'v3_not_initialized', message: 'V3 增量内核未初始化' };
 
     const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
+    if (prior?.error) return prior.error;
     if (prior) {
       const stored = decode(prior.body);
       if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return { ok: false, code: 'scope_mismatch', message: '幂等键属于其他 Campaign' };
@@ -723,6 +731,7 @@ export async function checkpointV3(db, owner, opts = {}) {
   const id = opts.id ?? `cp-${Date.now()}`;
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, id);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, id), scope);
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', 'checkpoint 幂等键属于其他 Campaign');
@@ -803,6 +812,7 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const idem = input.idempotencyKey ?? `restore:${id}`;
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, idem);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, idem), scope);
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '恢复幂等键属于其他 Campaign');
@@ -916,6 +926,7 @@ export async function runtimeExecuteV3(db, owner, input) {
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   const receiptId = `roll-${hashText(txKey).slice(0, 12)}`;
   const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '检定幂等键属于其他 Campaign');
@@ -1337,6 +1348,7 @@ async function memoryWriteV3(db, owner, input) {
   const { campaignId, worldlineId } = scope;
   const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, input.idempotencyKey), { campaignId, worldlineId });
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '记忆幂等键属于其他 Campaign');
@@ -1421,6 +1433,7 @@ export async function memoryReviseV3(db, owner, input) {
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey), scope);
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '修订幂等键属于其他 Campaign');
@@ -1493,6 +1506,7 @@ export async function runtimeInitV3(db, owner, input) {
   if (input.idempotencyKey) {
     const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
     const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey), scope);
+    if (prior?.error) return prior.error;
     if (prior) {
       const conflict = assertSameFingerprint(prior, input);
       if (conflict) return conflict;
@@ -1529,6 +1543,7 @@ export async function todoStatusV3(db, owner, input) {
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey), scope);
+  if (prior?.error) return prior.error;
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId) return fail('scope_mismatch', '待办幂等键属于其他 Campaign');
