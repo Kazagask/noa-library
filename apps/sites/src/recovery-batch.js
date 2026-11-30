@@ -1,6 +1,9 @@
 import { sha256, hashText, stableStringify, ok, fail, isObject } from '../../../packages/core/shared.ts';
 import { readDoc, wfamily, readCheckpointDelta } from './storage-v3.js';
-import { stateFromComponents } from './state-core.js';
+import {
+  STATE_COLLECTION_FIELDS, stateCollectionId, readStateComponent,
+  readStateComponentPage, readStateCollectionPage
+} from './state-core.js';
 import { initialVault } from './vault.js';
 import { Sha256Stream } from './archive-stream.js';
 
@@ -61,7 +64,8 @@ const SKIP_TABLES = new Set(['noa_authority_pointer', 'noa_authority_smoke', 'no
 const DEFAULT_DEMO_EMPTY_TABLES = Object.freeze([...new Set([
   ...Object.keys(RECOVERY_TABLES).filter(table => table !== 'noa_vault'),
   'noa_authority_pointer', 'noa_authority_smoke', 'noa_cas_guard', 'noa_v3_cas_guard',
-  'noa_recovery_session', 'noa_recovery_batch', 'noa_recovery_batch_payload', 'noa_recovery_cas_guard'
+  'noa_recovery_session', 'noa_recovery_batch', 'noa_recovery_batch_payload', 'noa_recovery_cas_guard',
+  'noa_recovery_verify', 'noa_recovery_verify_sort'
 ])]);
 const utf8 = value => new TextEncoder().encode(value).length;
 // INFRA-004: hosted evidence for the single stray initialVault() DEMO row.
@@ -76,6 +80,7 @@ export const RECOVERY_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS noa_recovery_batch_payload (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,batch_id))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_cas_guard (success INTEGER CHECK(success=1))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_verify (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, segment TEXT NOT NULL, status TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, checks TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,segment))',
+  'CREATE TABLE IF NOT EXISTS noa_recovery_verify_sort (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, segment TEXT NOT NULL, pass INTEGER NOT NULL, run INTEGER NOT NULL, ordinal INTEGER NOT NULL, sort_key TEXT NOT NULL, ref_key TEXT NOT NULL, PRIMARY KEY(owner_id,session_id,segment,pass,run,ordinal))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_audit (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, actor TEXT NOT NULL, op TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT NOT NULL, at TEXT NOT NULL)'
 ];
 
@@ -92,8 +97,8 @@ const bytesOf = statement => statementMeta.get(statement)?.bytes ?? 0;
 // session/state bookkeeping before and after the segment is not counted.
 const VERIFY_MAX_ROWS_PER_CALL = 256;
 class VerifyRowBudgetError extends Error {
-  constructor(limit) {
-    super(`verification exceeded ${limit} materialized rows in one call`);
+  constructor(limit, message = `verification exceeded ${limit} materialized rows in one call`) {
+    super(message);
     this.code = 'recovery_verify_row_budget';
   }
 }
@@ -104,6 +109,11 @@ function createRowBudget(limit = VERIFY_MAX_ROWS_PER_CALL) {
   } };
   return budget;
 }
+/**
+ * The only read handle verification helpers may use. Every materialized row
+ * path (all/first/raw) is counted; batch/exec are deliberately unavailable so
+ * no helper can silently bypass the budget through another D1 read API.
+ */
 function withRowBudget(db, budget) {
   const wrap = statement => ({
     bind: (...params) => wrap(statement.bind(...params)),
@@ -117,11 +127,20 @@ function withRowBudget(db, budget) {
       budget.add(row === null || row === undefined ? 0 : 1);
       return row;
     },
-    run: async (...args) => statement.run(...args),
-    raw: (...args) => statement.raw(...args)
+    raw: async (...args) => {
+      const rows = await statement.raw(...args);
+      budget.add(Array.isArray(rows) ? rows.length : 0);
+      return rows;
+    },
+    run: async (...args) => statement.run(...args)
   });
-  return { prepare: sql => wrap(db.prepare(sql)) };
+  return {
+    prepare: sql => wrap(db.prepare(sql)),
+    batch: async () => { throw new VerifyRowBudgetError(budget.limit, 'D1 batch reads are not allowed during verification'); },
+    exec: async () => { throw new VerifyRowBudgetError(budget.limit, 'D1 exec reads are not allowed during verification'); }
+  };
 }
+const rethrowBudget = error => { if (error instanceof VerifyRowBudgetError) throw error; return error; };
 
 export async function ensureRecoverySchema(db) {
   for (const sql of RECOVERY_SCHEMA_SQL) await db.prepare(sql).run();
@@ -583,232 +602,361 @@ async function verifyBatchPage(db, dataOwner, session, manifest, cursor, pageSiz
   return { cursor: next, done: next >= manifest.batches.length, checks };
 }
 
-/** Stream a JSON array hash in the exact sha256(stableStringify(array)) form. */
-async function verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, makeElement) {
+/**
+ * External, resumable sort. The index lives in D1 scratch rows, never in the
+ * verification cursor: collect bounded runs, pairwise-merge runs with the
+ * original JS comparator, then hash the sorted index in bounded pages.
+ */
+const MERGE_STEPS_PER_CALL = 64;
+const SORT_HASH_PAGE = 64;
+
+async function sortedIndexPage(readDb, writeDb, dataOwner, sessionId, segmentId, segmentState, cursor, pageSize, source, element, expected) {
   const state = { ...segmentState };
-  const newChecks = [];
-  if (!state.phase) state.phase = 'index';
-  if (state.phase === 'index') {
-    state.order ??= [];
-    const rows = (await q(db, `${source.sql} LIMIT ? OFFSET ?`, ...source.params, pageSize, cursor).all()).results;
-    for (const [index, row] of rows.entries()) {
-      state.order.push({ id: makeElement.id(row), ordinal: cursor + index, key: row.__noa_rowid });
+  const sort = state.sort ??= { phase: 'collect', collectCursor: 0, run: 0, runCount: 0, pass: 0 };
+  const scope = [dataOwner, sessionId, segmentId];
+  const scratch = 'noa_recovery_verify_sort';
+  const insertEntry = (pass, run, ordinal, entry) => q(writeDb,
+    `INSERT OR REPLACE INTO ${scratch} VALUES (?,?,?,?,?,?,?,?)`, ...scope, pass, run, ordinal, entry.sortKey, JSON.stringify(entry.key)).run();
+  const readRunRow = (pass, run, ordinal) => q(readDb,
+    `SELECT sort_key,ref_key FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=? AND run=? AND ordinal=?`,
+    ...scope, pass, run, ordinal).first();
+  const checks = [];
+
+  if (sort.phase === 'collect') {
+    if (!sort.collectCursor && !sort.run) q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=?`, ...scope).run();
+    const rows = await source.fetch(pageSize, sort.collectCursor);
+    const entries = rows.map(row => ({ sortKey: String(row.sortKey), key: row.key }));
+    // The comparator is the same one used by the original in-memory hash path.
+    entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    for (const [ordinal, entry] of entries.entries()) await insertEntry(0, sort.run, ordinal, entry);
+    sort.collectCursor += rows.length;
+    if (!rows.length || sort.collectCursor >= source.total) {
+      sort.entryCount = sort.collectCursor;
+      sort.runCount = entries.length ? sort.run + 1 : 0;
+      sort.pass = 0;
+      sort.runPair = 0; sort.leftCursor = 0; sort.rightCursor = 0; sort.outOrdinal = 0;
+      sort.phase = sort.runCount <= 1 ? 'hash' : 'merge';
+      if (sort.phase === 'hash') { sort.finalRun = 0; sort.hashCursor = 0; }
+      return { state, cursor: (cursor ?? 0) + 1, done: false, checks };
     }
-    const next = cursor + rows.length;
-    if (rows.length === 0 || next >= source.total) {
-      state.order.sort((a, b) => String(a.id).localeCompare(String(b.id)) || a.ordinal - b.ordinal);
-      state.phase = 'hash';
-      return { state, cursor: 0, done: false, checks: newChecks };
-    }
-    return { state, cursor: next, done: false, checks: newChecks };
+    sort.run++;
+    return { state, cursor: (cursor ?? 0) + 1, done: false, checks };
   }
-  const stream = arrayStream(state.stream);
-  state.count ??= 0;
-  const entries = state.order.slice(cursor, cursor + (source.hashPageSize ?? pageSize));
-  for (const entry of entries) {
-    const row = await q(db, source.byKey, ...source.params, entry.key).first();
-    if (!row) throw new Error(`verify_order_missing:${entry.ordinal}`);
+
+  if (sort.phase === 'merge') {
+    const nextPass = sort.pass + 1;
+    let steps = 0;
+    while (sort.runPair < sort.runCount && steps < MERGE_STEPS_PER_CALL) {
+      const left = await readRunRow(sort.pass, sort.runPair, sort.leftCursor ?? 0);
+      const right = sort.runPair + 1 < sort.runCount
+        ? await readRunRow(sort.pass, sort.runPair + 1, sort.rightCursor ?? 0) : null;
+      let chosen = null;
+      if (left && (!right || left.sort_key.localeCompare(right.sort_key) <= 0)) {
+        chosen = left; sort.leftCursor = (sort.leftCursor ?? 0) + 1;
+      } else if (right) {
+        chosen = right; sort.rightCursor = (sort.rightCursor ?? 0) + 1;
+      }
+      if (!chosen) { sort.runPair += 2; sort.leftCursor = 0; sort.rightCursor = 0; sort.outOrdinal = 0; continue; }
+      await insertEntry(nextPass, Math.floor(sort.runPair / 2), sort.outOrdinal ?? 0, {
+        sortKey: chosen.sort_key, key: JSON.parse(chosen.ref_key)
+      });
+      sort.outOrdinal = (sort.outOrdinal ?? 0) + 1;
+      steps++;
+    }
+    if (sort.runPair >= sort.runCount) {
+      q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=?`, ...scope, sort.pass).run();
+      sort.pass = nextPass;
+      sort.runCount = Math.ceil(sort.runCount / 2);
+      sort.runPair = 0; sort.leftCursor = 0; sort.rightCursor = 0; sort.outOrdinal = 0;
+      if (sort.runCount <= 1) { sort.phase = 'hash'; sort.finalRun = 0; sort.hashCursor = 0; }
+    }
+    return { state, cursor: (cursor ?? 0) + 1, done: false, checks };
+  }
+
+  if (!state.stream) {
+    const stream = new Sha256Stream();
+    pushText(stream, '[');
+    state.stream = stream.state();
+    state.count = 0;
+  }
+  const stream = new Sha256Stream(state.stream);
+  const hashPageSize = Math.max(1, Math.min(Number(source.hashPageSize) || SORT_HASH_PAGE, SORT_HASH_PAGE));
+  const rows = (await q(readDb,
+    `SELECT ref_key FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=? AND run=? ORDER BY ordinal LIMIT ? OFFSET ?`,
+    ...scope, sort.pass, sort.finalRun ?? 0, hashPageSize, sort.hashCursor ?? 0).all()).results;
+  for (const row of rows) {
+    const valueRow = await source.resolve(JSON.parse(row.ref_key));
+    if (!valueRow) throw new Error(`verify_sorted_missing:${segmentId}`);
     if (state.count++) pushText(stream, ',');
-    pushValue(stream, await makeElement.value(row));
+    pushValue(stream, await element.value(valueRow));
   }
+  sort.hashCursor = (sort.hashCursor ?? 0) + rows.length;
   state.stream = stream.state();
-  const next = cursor + entries.length;
-  if (next >= state.order.length) {
+  if (sort.hashCursor >= (sort.entryCount ?? 0)) {
     const actual = finishStream(stream, ']');
-    newChecks.push(checkRow(makeElement.name, actual === makeElement.expected, { actual, expected: makeElement.expected, elements: state.count }));
-    return { state, cursor: next, done: true, checks: newChecks };
+    checks.push(checkRow(element.name, actual === expected, { actual, expected, elements: state.count }));
+    return { state, cursor: (cursor ?? 0) + 1, done: true, checks };
   }
-  return { state, cursor: next, done: false, checks: newChecks };
+  return { state, cursor: (cursor ?? 0) + 1, done: false, checks };
 }
 
-async function verifyOrderedEvents(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+/** Stream a JSON array hash in the exact sha256(stableStringify(array)) form. */
+async function verifyOrderPage(db, writeDb, dataOwner, sessionId, segmentId, segmentState, cursor, pageSize, source, makeElement) {
+  const sortedSource = {
+    total: source.total,
+    hashPageSize: source.hashPageSize,
+    fetch: async (limit, offset) => {
+      const rows = (await q(db, `${source.sql} LIMIT ? OFFSET ?`, ...source.params, limit, offset).all()).results;
+      return rows.map(row => ({ sortKey: makeElement.id(row), key: row.__noa_rowid }));
+    },
+    resolve: async key => q(db, source.byKey, ...source.params, key).first()
+  };
+  return sortedIndexPage(db, writeDb, dataOwner, sessionId, segmentId, segmentState, cursor, pageSize,
+    sortedSource, makeElement, makeElement.expected);
+}
+
+/**
+ * Incremental stableStringify(stateFromComponents(...)) emitter. The cursor
+ * carries only keys/shapes/cursors and the SHA-256 stream state: never a full
+ * component/collection materialization and never a full index array.
+ */
+const STATE_STREAM_PAGE = 64;
+const STATE_STREAM_ROW_CAP = 96;
+
+async function emitStateField(db, dataOwner, scope, progress, field, stream, localRows) {
+  progress.field ??= field;
+  if (progress.field !== field) throw new Error(`state_field_cursor_mismatch:${progress.field}/${field}`);
+  const array = progress.shapes?.[field] === 'array';
+  if (!progress.fieldOpen) {
+    if (progress.index) pushText(stream, ',');
+    pushText(stream, `${JSON.stringify(field)}:`);
+    pushText(stream, array ? '[' : '{');
+    progress.fieldOpen = true;
+    progress.fieldCount = 0;
+    progress.collectionAfter = null;
+  }
+  const page = await readStateCollectionPage(db, dataOwner, scope,
+    stateCollectionId(scope.worldlineId, field), STATE_STREAM_PAGE, progress.collectionAfter, array);
+  localRows += page.length;
+  for (const item of page) {
+    if (progress.fieldCount++) pushText(stream, ',');
+    if (array) pushValue(stream, item.value);
+    else { pushText(stream, `${JSON.stringify(item.key)}:`); pushValue(stream, item.value); }
+    progress.collectionAfter = item.key;
+  }
+  if (page.length < STATE_STREAM_PAGE) {
+    pushText(stream, array ? ']' : '}');
+    delete progress.field;
+    progress.fieldOpen = false;
+    progress.fieldCount = 0;
+    progress.collectionAfter = null;
+    return { done: true, localRows };
+  }
+  return { done: false, localRows };
+}
+
+async function streamStatePage(db, dataOwner, scope, progress, stream) {
+  let localRows = 0;
+  progress.phase ??= 'keys';
+  if (progress.phase === 'keys') {
+    progress.keys ??= [];
+    progress.shapes ??= {};
+    const rows = await readStateComponentPage(db, dataOwner, scope, STATE_STREAM_PAGE, progress.after ?? '');
+    localRows += rows.length;
+    for (const row of rows) {
+      const shapeField = STATE_COLLECTION_FIELDS.find(field => row.key === `${field}@shape`);
+      if (shapeField) progress.shapes[shapeField] = row.value;
+      else progress.keys.push(row.key);
+    }
+    progress.after = rows.length ? rows[rows.length - 1].key : (progress.after ?? '');
+    if (rows.length < STATE_STREAM_PAGE) {
+      // stableStringify sorts object keys; all five collection fields are
+      // always present in stateFromComponents(), even when empty.
+      progress.keys = [...new Set([...progress.keys, ...STATE_COLLECTION_FIELDS])].sort();
+      progress.index = 0;
+      progress.phase = 'emit';
+      pushText(stream, '{');
+    }
+    return { done: false, localRows };
+  }
+  while (progress.index < progress.keys.length && localRows < STATE_STREAM_ROW_CAP) {
+    const key = progress.keys[progress.index];
+    if (STATE_COLLECTION_FIELDS.includes(key)) {
+      const step = await emitStateField(db, dataOwner, scope, progress, key, stream, localRows);
+      localRows = step.localRows;
+      if (!step.done) break;
+      progress.index++;
+      continue;
+    }
+    if (progress.index) pushText(stream, ',');
+    pushText(stream, `${JSON.stringify(key)}:`);
+    const value = await readStateComponent(db, dataOwner, scope, key);
+    localRows++;
+    if (value === null) throw new Error(`state_component_missing:${key}`);
+    if (key === 'rng') progress.rng = value;
+    pushValue(stream, value);
+    progress.index++;
+  }
+  if (progress.index >= progress.keys.length) {
+    pushText(stream, '}');
+    return { done: true, localRows };
+  }
+  return { done: false, localRows };
+}
+
+async function verifyOrderedEvents(db, writeDb, dataOwner, sessionId, segmentState, cursor, pageSize, evidence) {
   const source = {
     sql: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_event WHERE owner_id=? ORDER BY campaign_id,worldline_id,seq,event_id,rowid',
     byKey: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_event WHERE owner_id=? AND rowid=?',
     params: [dataOwner],
     total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_event WHERE owner_id=?', dataOwner).first())?.n ?? 0)
   };
-  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+  return verifyOrderPage(db, writeDb, dataOwner, sessionId, 'history:events', segmentState, cursor, pageSize, source, {
     name: 'history:events', expected: evidence.eventSha256,
     id: row => { try { const event = JSON.parse(row.body); return String(event.id ?? event.eventId ?? ''); } catch { return ''; } },
     value: async row => JSON.parse(row.body)
   });
 }
 
-async function verifyOrderedReceipts(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+async function verifyOrderedReceipts(db, writeDb, dataOwner, sessionId, segmentState, cursor, pageSize, evidence) {
   const source = {
     sql: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_tx WHERE owner_id=? ORDER BY rowid',
     byKey: 'SELECT rowid AS __noa_rowid,body FROM noa_v3_tx WHERE owner_id=? AND rowid=?',
     params: [dataOwner],
     total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=?', dataOwner).first())?.n ?? 0)
   };
-  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+  return verifyOrderPage(db, writeDb, dataOwner, sessionId, 'history:receipts', segmentState, cursor, pageSize, source, {
     name: 'history:receipts', expected: evidence.receiptSha256,
     id: row => { try { const stored = JSON.parse(row.body); return String(stored.receipt?.id ?? ''); } catch { return ''; } },
     value: async row => JSON.parse(row.body)
   });
 }
 
-async function verifyOrderedCheckpoints(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+async function verifyOrderedCheckpoints(db, writeDb, dataOwner, sessionId, segmentState, cursor, pageSize, evidence) {
   const source = {
     sql: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? ORDER BY c.id',
     byKey: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? AND c.rowid=?',
     params: [dataOwner],
-    // A checkpoint snapshot can expand into up to 63 chunk rows; hash one
-    // checkpoint at a time so the total stays inside the 256-row budget.
+    // One checkpoint can expand into ~63 chunk rows; hash a single checkpoint
+    // per page so chunk reads share the same hard row budget.
     hashPageSize: 1,
     total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=?', dataOwner).first())?.n ?? 0)
   };
-  return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
+  return verifyOrderPage(db, writeDb, dataOwner, sessionId, 'history:checkpoints', segmentState, cursor, pageSize, source, {
     name: 'history:checkpoints', expected: evidence.checkpointSha256,
     id: row => String(row.id ?? ''),
     value: async row => ({ id: row.id, snapshot: await readCheckpointDelta(db, dataOwner, row) })
   });
 }
 
-const campaignLineKey = (campaignId, worldlineId) => `${campaignId}\u0000${worldlineId}`;
 const CAMPAIGN_DOC_KINDS = ['entity', 'episode', 'relation'];
 
-function buildCampaignTasks(state) {
-  const tasks = [{ op: 'text', text: '{', rows: 0 }];
-  const text = value => tasks.push({ op: 'text', text: value, rows: 0 });
-  const docTasks = (campaignId, worldlineId, kind) => {
-    const entries = state.docOrders[`${campaignLineKey(campaignId, worldlineId)}|${kind}`] ?? [];
-    for (const [index, entry] of entries.entries()) {
-      if (index) text(',');
-      tasks.push({ op: 'lineDoc', family: entry.family, slot: entry.slot, rows: 1 });
-    }
-  };
-  for (const [campaignIndex, campaignId] of state.campaignOrder.entries()) {
-    if (campaignIndex) text(',');
-    text(`${JSON.stringify(campaignId)}:{"lines":{`);
-    const worldlines = state.campaigns[campaignId] ?? [];
-    for (const [worldlineIndex, worldlineId] of worldlines.entries()) {
-      if (worldlineIndex) text(',');
-      text(`${JSON.stringify(worldlineId)}:{"entities":[`);
-      docTasks(campaignId, worldlineId, 'entity');
-      text('],"episodes":[');
-      docTasks(campaignId, worldlineId, 'episode');
-      text('],"manifest":');
-      tasks.push({ op: 'lineValue', family: wfamily('manifest', campaignId, worldlineId), rows: 1 });
-      text(',"relations":[');
-      docTasks(campaignId, worldlineId, 'relation');
-      text('],"state":');
-      // stateFromComponents reads components and five collections in one call;
-      // reserve the full 256-row budget so it never shares a call with docs.
-      tasks.push({ op: 'state', campaignId, worldlineId, rows: VERIFY_MAX_ROWS_PER_CALL });
-      text(',"working":');
-      tasks.push({ op: 'lineValue', family: wfamily('working', campaignId, worldlineId), rows: 1 });
-      text('}');
-    }
-    text('},"manifest":');
-    tasks.push({ op: 'lineValue', family: wfamily('manifest', campaignId, worldlines[0] ?? 'wl-main'), rows: 1 });
-    text('}');
-  }
-  text('}');
-  return tasks;
-}
-
-async function emitCampaignTask(db, dataOwner, task, stream) {
-  if (task.op === 'text') { pushText(stream, task.text); return; }
-  if (task.op === 'lineDoc') {
-    const row = await q(db, 'SELECT body FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', dataOwner, task.family, task.slot).first();
-    if (!row) throw new Error('campaign_doc_missing');
-    pushValue(stream, JSON.parse(row.body));
-    return;
-  }
-  if (task.op === 'lineValue') {
-    const value = await readDoc(db, dataOwner, task.family);
-    if (value === null) throw new Error('campaign_line_incomplete');
-    pushValue(stream, value);
-    return;
-  }
-  if (task.op === 'state') {
-    const value = await stateFromComponents(db, dataOwner, { campaignId: task.campaignId, worldlineId: task.worldlineId });
-    if (!value) throw new Error('campaign_line_incomplete');
-    pushValue(stream, value);
-    return;
-  }
-  throw new Error(`unknown_campaign_task:${task.op}`);
-}
-
-/** Bounded, resumable reproduction of stableStringify(documentV3().campaigns). */
+/**
+ * Streaming reproduction of stableStringify(documentV3().campaigns). Campaign
+ * and line order comes from DISTINCT keyset queries; docs are read one at a
+ * time; each line's state is streamed by streamStatePage. The persisted cursor
+ * contains no campaign index, doc-order array or task array.
+ */
 async function verifyCampaignsPage(db, dataOwner, segmentState, cursor, pageSize, evidence) {
   const state = { ...segmentState };
-  const newChecks = [];
-  state.phase ??= 'campaigns';
-  if (state.phase === 'campaigns') {
-    state.campaigns ??= {};
-    const total = Number((await q(db, 'SELECT count(*) n FROM noa_v3_revision WHERE owner_id=?', dataOwner).first())?.n ?? 0);
-    const rows = (await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id LIMIT ? OFFSET ?', dataOwner, pageSize, cursor).all()).results;
-    for (const row of rows.results ?? rows) {
-      (state.campaigns[row.campaign_id] ??= []).push(row.worldline_id);
-    }
-    const next = cursor + rows.length;
-    if (rows.length === 0 || next >= total) {
-      state.campaignOrder = Object.keys(state.campaigns).sort();
-      for (const campaignId of state.campaignOrder) state.campaigns[campaignId] = [...new Set(state.campaigns[campaignId])].sort();
-      state.docJobs = [];
-      for (const campaignId of state.campaignOrder) {
-        for (const worldlineId of state.campaigns[campaignId]) {
-          for (const kind of CAMPAIGN_DOC_KINDS) state.docJobs.push({ campaignId, worldlineId, kind });
-        }
-      }
-      state.docJobCursor = 0;
-      state.docCursor = 0;
-      state.docOrders = {};
-      state.phase = 'docs';
-      return { state, cursor: 0, done: false, checks: newChecks };
-    }
-    return { state, cursor: next, done: false, checks: newChecks };
-  }
-  if (state.phase === 'docs') {
-    let budget = pageSize;
-    while (budget > 0 && state.docJobCursor < state.docJobs.length) {
-      const job = state.docJobs[state.docJobCursor];
-      const key = `${campaignLineKey(job.campaignId, job.worldlineId)}|${job.kind}`;
-      state.docOrders[key] ??= [];
-      const family = wfamily(job.kind, job.campaignId, job.worldlineId);
-      const rows = (await q(db, `SELECT d.family,d.slot FROM noa_v3_doc d
-        LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot
-        WHERE d.owner_id=? AND d.family=? ORDER BY o.seq,d.family,d.slot LIMIT ? OFFSET ?`,
-      job.campaignId, job.worldlineId, job.kind, dataOwner, family, Math.min(budget, pageSize), state.docCursor).all()).results;
-      for (const row of rows) state.docOrders[key].push({ family: row.family, slot: row.slot });
-      budget -= rows.length;
-      state.docCursor += rows.length;
-      if (rows.length === 0) { state.docJobCursor++; state.docCursor = 0; }
-    }
-    if (state.docJobCursor >= state.docJobs.length) {
-      state.tasks = buildCampaignTasks(state);
-      // buildCampaignTasks emits the opening and closing braces itself.
-      state.stream = new Sha256Stream().state();
-      state.cursor = 0;
-      state.phase = 'emit';
-      return { state, cursor: 0, done: false, checks: newChecks };
-    }
-    return { state, cursor: state.docCursor, done: false, checks: newChecks };
-  }
   const stream = new Sha256Stream(state.stream);
-  let budget = pageSize;
-  let processed = 0;
-  while (state.cursor < state.tasks.length && (budget > 0 || processed === 0)) {
-    const task = state.tasks[state.cursor];
-    const cost = task.rows ?? 0;
-    if (processed > 0 && cost > budget) break;
-    await emitCampaignTask(db, dataOwner, task, stream);
-    budget = Math.max(0, budget - cost);
-    processed++;
-    state.cursor++;
+  if (!state.started) { pushText(stream, '{'); state.started = true; }
+  let localRows = 0;
+  const cap = Math.max(16, Math.min(STATE_STREAM_ROW_CAP, Number(pageSize) || STATE_STREAM_ROW_CAP));
+  while (state.phase !== 'done' && localRows < cap) {
+    if (!state.phase || state.phase === 'campaign') {
+      state.phase = 'campaign';
+      const campaignIndex = state.campaignIndex ?? 0;
+      const campaignRow = await q(db, 'SELECT DISTINCT campaign_id id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id LIMIT 1 OFFSET ?', dataOwner, campaignIndex).first();
+      localRows++;
+      if (!campaignRow) { pushText(stream, '}'); state.phase = 'done'; break; }
+      state.campaignId = campaignRow.id;
+      const lineIndex = state.lineIndex ?? 0;
+      if (lineIndex === 0) {
+        if (campaignIndex) pushText(stream, ',');
+        pushText(stream, `${JSON.stringify(campaignRow.id)}:{"lines":{`);
+        state.firstLine = null;
+      }
+      const lineRow = await q(db, 'SELECT DISTINCT worldline_id id FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id LIMIT 1 OFFSET ?', dataOwner, campaignRow.id, lineIndex).first();
+      localRows++;
+      if (!lineRow) {
+        pushText(stream, '},"manifest":');
+        const manifest = await readDoc(db, dataOwner, wfamily('manifest', campaignRow.id, state.firstLine ?? 'wl-main'));
+        if (manifest === null) throw new Error('campaign_line_incomplete');
+        pushValue(stream, manifest);
+        pushText(stream, '}');
+        state.campaignIndex = campaignIndex + 1;
+        state.lineIndex = 0;
+        state.firstLine = null;
+        continue;
+      }
+      if (lineIndex === 0) state.firstLine = lineRow.id;
+      if (lineIndex) pushText(stream, ',');
+      pushText(stream, `${JSON.stringify(lineRow.id)}:{`);
+      state.lineId = lineRow.id;
+      state.line = { kind: 0, docCursor: 0, docIndex: 0, stage: 'docs', state: null };
+      state.phase = 'line';
+      continue;
+    }
+    const line = state.line;
+    if (line.stage === 'docs') {
+      if (line.kind === 0 && line.docCursor === 0 && line.docIndex === 0) pushText(stream, '"entities":[');
+      const kind = CAMPAIGN_DOC_KINDS[line.kind];
+      const family = wfamily(kind, state.campaignId, state.lineId);
+      const row = await q(db, `SELECT d.body FROM noa_v3_doc d
+        LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot
+        WHERE d.owner_id=? AND d.family=? ORDER BY o.seq,d.family,d.slot LIMIT 1 OFFSET ?`,
+      state.campaignId, state.lineId, kind, dataOwner, family, line.docCursor).first();
+      localRows++;
+      if (row) {
+        if (line.docIndex++) pushText(stream, ',');
+        pushValue(stream, JSON.parse(row.body));
+        line.docCursor++;
+        continue;
+      }
+      if (line.kind === 0) {
+        pushText(stream, '],"episodes":[');
+        line.kind = 1; line.docCursor = 0; line.docIndex = 0;
+      } else if (line.kind === 1) {
+        pushText(stream, '],"manifest":');
+        const manifest = await readDoc(db, dataOwner, wfamily('manifest', state.campaignId, state.lineId));
+        if (manifest === null) throw new Error('campaign_line_incomplete');
+        pushValue(stream, manifest);
+        pushText(stream, ',"relations":[');
+        line.kind = 2; line.docCursor = 0; line.docIndex = 0;
+      } else {
+        pushText(stream, '],"state":');
+        line.stage = 'state';
+      }
+      continue;
+    }
+    if (line.stage === 'state') {
+      line.state ??= {};
+      const step = await streamStatePage(db, dataOwner,
+        { campaignId: state.campaignId, worldlineId: state.lineId }, line.state, stream);
+      localRows += step.localRows;
+      if (!step.done) break;
+      pushText(stream, ',"working":');
+      line.stage = 'working';
+      continue;
+    }
+    const working = await readDoc(db, dataOwner, wfamily('working', state.campaignId, state.lineId));
+    if (working === null) throw new Error('campaign_line_incomplete');
+    pushValue(stream, working);
+    pushText(stream, '}');
+    state.lineIndex = (state.lineIndex ?? 0) + 1;
+    state.line = null;
+    state.phase = 'campaign';
   }
   state.stream = stream.state();
-  if (state.cursor >= state.tasks.length) {
+  const checks = [];
+  if (state.phase === 'done') {
     const actual = stream.digest();
-    newChecks.push(checkRow('domain:campaigns', actual === evidence.businessSha256, {
-      actual, expected: evidence.businessSha256, elements: state.cursor
+    checks.push(checkRow('domain:campaigns', actual === evidence.businessSha256, {
+      actual, expected: evidence.businessSha256, elements: state.campaignIndex ?? 0
     }));
-    return { state, cursor: state.cursor, done: true, checks: newChecks };
   }
-  return { state, cursor: state.cursor, done: false, checks: newChecks };
+  return { state, cursor: (cursor ?? 0) + 1, done: state.phase === 'done', checks };
 }
 
 async function tableHasRowid(db, table) {
@@ -826,7 +974,7 @@ async function tablePkOrder(db, table) {
   };
 }
 
-async function verifyTableHashPage(db, dataOwner, table, expected, segmentState, cursor, pageSize) {
+async function verifyTableHashPage(db, writeDb, dataOwner, sessionId, segmentId, table, expected, segmentState, cursor, pageSize) {
   const state = { ...segmentState };
   const newChecks = [];
   state.total ??= Number((await q(db, `SELECT count(*) n FROM "${table}" WHERE owner_id=?`, dataOwner).first())?.n ?? 0);
@@ -856,52 +1004,32 @@ async function verifyTableHashPage(db, dataOwner, table, expected, segmentState,
     }
     return { state, cursor: next, done: false, checks: newChecks };
   }
-  if (!state.phase) state.phase = 'index';
   const pk = state.pk ??= await tablePkOrder(db, table);
-  if (!state.byKey) {
-    state.byKey = pk.columns.length
-      ? `SELECT * FROM "${table}" WHERE owner_id=? AND ${pk.columns.map(column => `"${column}"=?`).join(' AND ')}`
-      : null;
+  const select = pk.columns.length
+    ? `SELECT ${pk.columns.map(column => `"${column}"`).join(',')},* FROM "${table}"`
+    : `SELECT * FROM "${table}"`;
+  const source = {
+    total: state.total,
+    fetch: async (limit, offset) => {
+      const rows = (await q(db, `${select} WHERE owner_id=?${pk.clause} LIMIT ? OFFSET ?`, dataOwner, limit, offset).all()).results;
+      return rows.map((row, index) => ({
+        sortKey: sha256(row),
+        key: pk.columns.length ? pk.columns.map(column => row[column]) : offset + index
+      }));
+    },
+    resolve: async key => pk.columns.length
+      ? q(db, `SELECT * FROM "${table}" WHERE owner_id=? AND ${pk.columns.map(column => `"${column}"=?`).join(' AND ')}`, dataOwner, ...key).first()
+      : q(db, `SELECT * FROM "${table}" WHERE owner_id=?${pk.clause} LIMIT 1 OFFSET ?`, dataOwner, key).first()
+  };
+  const page = await sortedIndexPage(db, writeDb, dataOwner, sessionId, segmentId, state, cursor, pageSize, source,
+    { name: `table:${table}`, value: async row => row }, expected.sha256);
+  if (page.done && page.checks.length) {
+    page.checks[0] = checkRow(`table:${table}`, state.total === expected.rows && page.checks[0].ok, {
+      actualRows: state.total, expectedRows: expected.rows,
+      actualSha256: page.checks[0].actual, expectedSha256: expected.sha256
+    });
   }
-  if (state.phase === 'index') {
-    state.order ??= [];
-    const select = pk.columns.length ? `SELECT ${pk.columns.map(column => `"${column}"`).join(',')},* FROM "${table}"` : `SELECT * FROM "${table}"`;
-    const rows = (await q(db, `${select} WHERE owner_id=?${pk.clause} LIMIT ? OFFSET ?`, dataOwner, pageSize, cursor).all()).results;
-    for (const [index, row] of rows.entries()) {
-      state.order.push({
-        h: sha256(row),
-        ordinal: cursor + index,
-        key: state.byKey ? pk.columns.map(column => row[column]) : null
-      });
-    }
-    const next = cursor + rows.length;
-    if (rows.length === 0 || next >= state.total) {
-      state.order.sort((a, b) => a.h.localeCompare(b.h) || a.ordinal - b.ordinal);
-      state.phase = 'hash';
-      return { state, cursor: 0, done: false, checks: newChecks };
-    }
-    return { state, cursor: next, done: false, checks: newChecks };
-  }
-  const entries = state.order.slice(cursor, cursor + pageSize);
-  const stream = new Sha256Stream(state.stream);
-  for (const entry of entries) {
-    const row = state.byKey
-      ? await q(db, state.byKey, dataOwner, ...(entry.key ?? [])).first()
-      : await q(db, `SELECT * FROM "${table}" WHERE owner_id=?${pk.clause} LIMIT 1 OFFSET ?`, dataOwner, entry.ordinal).first();
-    if (!row) throw new Error(`verify_table_missing:${table}:${entry.ordinal}`);
-    if (state.count++) pushText(stream, ',');
-    pushValue(stream, row);
-  }
-  state.stream = stream.state();
-  const next = cursor + entries.length;
-  if (next >= state.order.length) {
-    const actual = finishStream(stream, ']');
-    newChecks.push(checkRow(`table:${table}`, state.total === expected.rows && actual === expected.sha256, {
-      actualRows: state.total, expectedRows: expected.rows, actualSha256: actual, expectedSha256: expected.sha256
-    }));
-    return { state, cursor: next, done: true, checks: newChecks };
-  }
-  return { state, cursor: next, done: false, checks: newChecks };
+  return { state: page.state, cursor: page.cursor, done: page.done, checks: page.checks };
 }
 
 export async function recoveryVerify(db, dataOwner, args = {}) {
@@ -942,6 +1070,21 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
       rowsRead: 0, rowBudget: VERIFY_MAX_ROWS_PER_CALL
     });
   }
+  // Cursor format upgraded from full task/index arrays to streaming state. A
+  // pending legacy cursor is discarded atomically on its next verified page.
+  if ((segmentId === 'domain:campaigns' || segmentId === 'business:state') && segmentState.format !== 'stream-v2') {
+    for (const key of Object.keys(segmentState)) delete segmentState[key];
+    segmentState.format = 'stream-v2';
+    segmentChecks.length = 0;
+  }
+  const sortedSegment = segmentId.startsWith('table:')
+    || segmentId === 'history:events' || segmentId === 'history:receipts' || segmentId === 'history:checkpoints';
+  if (sortedSegment && segmentState.format !== 'sort-v2') {
+    for (const key of ['order', 'phase', 'sort', 'stream', 'count', 'total', 'byKey', 'pk', 'mode']) delete segmentState[key];
+    segmentState.format = 'sort-v2';
+    segmentChecks.length = 0;
+    q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=? AND segment=?', dataOwner, args.sessionId, segmentId).run();
+  }
   // Reserve rows for count/schema probes used by paged segments so a single
   // call never materializes more than 256 rows in total.
   const pageSize = Math.max(1, Math.min(VERIFY_MAX_ROWS_PER_CALL - 6, Number(args.pageSize ?? 64) || 64));
@@ -954,28 +1097,33 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
     else if (segmentId === 'counts') result = { state: {}, cursor: 0, done: true, checks: await evidenceCountChecks(computeDb, dataOwner, evidence) };
     else if (segmentId === 'domain:persona') {
       let actual = null;
-      try { actual = sha256(await readDoc(computeDb, dataOwner, 'persona')); } catch {}
+      try { actual = sha256(await readDoc(computeDb, dataOwner, 'persona')); }
+      catch (error) { rethrowBudget(error); actual = null; }
       result = { state: {}, cursor: 0, done: true, checks: [checkRow('domain:persona', actual === evidence.personaSha256, { actual, expected: evidence.personaSha256 })] };
     }
     else if (segmentId === 'domain:campaigns') result = await verifyCampaignsPage(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
-    else if (segmentId === 'history:events') result = await verifyOrderedEvents(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
-    else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
-    else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:events') result = await verifyOrderedEvents(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
     else if (segmentId === 'business:working') {
       let actual = null;
-      try { actual = sha256(await readDoc(computeDb, dataOwner, wfamily('working', 'SAVE-481', 'wl-main'))); } catch {}
+      try { actual = sha256(await readDoc(computeDb, dataOwner, wfamily('working', 'SAVE-481', 'wl-main'))); }
+      catch (error) { rethrowBudget(error); actual = null; }
       result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:working', actual === evidence.workingSha256, { actual, expected: evidence.workingSha256 })] };
     }
     else if (segmentId === 'business:state') {
-      try {
-        const built = await stateFromComponents(computeDb, dataOwner, { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
-        result = { state: {}, cursor: 0, done: true, checks: [
-          checkRow('business:state', sha256(built) === evidence.stateSha256, { actual: sha256(built), expected: evidence.stateSha256, revision: built?.revision }),
-          checkRow('business:rng-cursor', built?.rng?.cursor === evidence.rngCursor, { actual: built?.rng?.cursor, expected: evidence.rngCursor }),
-          checkRow('business:rng-seed', built?.rng?.seed === evidence.rngSeed, { actual: built?.rng?.seed, expected: evidence.rngSeed })
+      const scope = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
+      const stream = new Sha256Stream(segmentState.stream);
+      const step = await streamStatePage(computeDb, dataOwner, scope, segmentState, stream);
+      segmentState.stream = stream.state();
+      if (!step.done) result = { state: segmentState, cursor: (cursor ?? 0) + 1, done: false, checks: [] };
+      else {
+        const actual = stream.digest();
+        result = { state: segmentState, cursor: (cursor ?? 0) + 1, done: true, checks: [
+          checkRow('business:state', actual === evidence.stateSha256, { actual, expected: evidence.stateSha256 }),
+          checkRow('business:rng-cursor', segmentState.rng?.cursor === evidence.rngCursor, { actual: segmentState.rng?.cursor, expected: evidence.rngCursor }),
+          checkRow('business:rng-seed', segmentState.rng?.seed === evidence.rngSeed, { actual: segmentState.rng?.seed, expected: evidence.rngSeed })
         ] };
-      } catch (error) {
-        result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:state', false, { reason: error?.message ?? String(error) })] };
       }
     }
     else if (segmentId === 'graph:head') {
@@ -991,7 +1139,7 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
       const table = segmentId.slice(6);
       const expected = (evidence.tableHashes ?? {})[table];
       if (!expected) return fail('recovery_verify_segment', `清单缺少表哈希 ${table}`);
-      result = await verifyTableHashPage(computeDb, dataOwner, table, expected, segmentState, cursor, pageSize);
+      result = await verifyTableHashPage(computeDb, db, dataOwner, args.sessionId, segmentId, table, expected, segmentState, cursor, pageSize);
     }
     else return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
   } catch (error) {
@@ -1043,7 +1191,8 @@ export async function recoveryFinalize(db, dataOwner, args = {}) {
   }
   statements.push(
     q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', dataOwner, 'v3', migration.generation, 1, at),
-    q(db, 'UPDATE noa_recovery_session SET state=?,finalized_at=? WHERE owner_id=? AND session_id=?', 'finalized', at, dataOwner, args.sessionId)
+    q(db, 'UPDATE noa_recovery_session SET state=?,finalized_at=? WHERE owner_id=? AND session_id=?', 'finalized', at, dataOwner, args.sessionId),
+    q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId)
   );
   if (zeroVault) statements.push(q(db, 'DELETE FROM noa_recovery_cas_guard'));
   try { await db.batch(statements); }
@@ -1082,6 +1231,7 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
   await db.batch([
     q(db, 'DELETE FROM noa_recovery_batch_payload WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId),
     q(db, 'DELETE FROM noa_recovery_batch WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId),
+    q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId),
     q(db, 'DELETE FROM noa_recovery_session WHERE owner_id=? AND session_id=?', dataOwner, args.sessionId)
   ]);
   return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });

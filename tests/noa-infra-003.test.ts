@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import '../apps/sites/src/shared-hash.ts';
-import { sha256 } from '../packages/core/shared.ts';
+import { sha256, hashText, stableStringify } from '../packages/core/shared.ts';
 import { openLocalDb } from '../packages/local/d1-sqlite.ts';
 import worker from '../apps/sites/src/worker.js';
 import {
@@ -336,9 +336,10 @@ test('INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固�
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 finalize', async () => {
+test('INFRA-003 两个真实 Node 进程跨服务重启续传并完成 R1550 校验', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-machine-e2e-'));
-  const db = openLocalDb(join(dir, 'machine-e2e.sqlite'), join(ROOT, 'apps/sites'));
+  const file = join(dir, 'machine-e2e.sqlite');
+  let db = openLocalDb(file, join(ROOT, 'apps/sites'));
   const serviceToken = 'e2e-service-token';
   const machineSecret = 'e2e-machine-secret';
   let server: ReturnType<typeof createServer> | null = null;
@@ -353,55 +354,96 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
       const pushed = await recoveryPush(db, DATA_OWNER, { sessionId, batchId: batch.batchId, sha256: meta.sha256, batch });
       assert.equal(pushed.ok, true, `${batch.batchId}: ${JSON.stringify(pushed)}`);
     }
-    const env = {
-      DB: db, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER,
+    let env = {
+      DB: db as any, NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: DATA_OWNER,
       NOA_MACHINE_SECRET: machineSecret
     };
-    server = createServer(async (req, res) => {
-      try {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        // 模拟 Sites 网关消费并剥离 Service Access Token 认证头。
-        const headers = { ...req.headers } as Record<string, string>;
-        delete headers['oai-sites-authorization'];
-        const request = new Request(`http://127.0.0.1${req.url}`, {
-          method: req.method ?? 'POST', headers, body: Buffer.concat(chunks)
-        });
-        const response = await (worker.fetch as any)(request, env, {});
-        res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
-        res.end(Buffer.from(await response.arrayBuffer()));
-      } catch (error) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: String(error) }));
-      }
-    });
-    await new Promise<void>(resolveListen => server!.listen(0, '127.0.0.1', resolveListen));
-    const address = server.address() as { port: number };
-    const child = spawn(process.execPath, [
-      'scripts/noa-infra-003.mjs', 'verify', '--artifact', ARTIFACT, '--session', sessionId, '--page-size', '250'
-    ], {
-      cwd: ROOT,
-      env: {
-        ...process.env, SITES_URL: `http://127.0.0.1:${address.port}`,
-        SITES_SERVICE_TOKEN: serviceToken, NOA_MACHINE_SECRET: machineSecret
-      }
-    });
-    let stdout = '', stderr = '';
-    child.stdout!.setEncoding('utf8');
-    child.stderr!.setEncoding('utf8');
-    child.stdout!.on('data', chunk => { stdout += chunk; });
-    child.stderr!.on('data', chunk => { stderr += chunk; });
-    const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-      const timer = setTimeout(() => { child.kill(); rejectExit(new Error(`CLI 超时: ${stderr.slice(-500)}`)); }, 180000);
-      child.on('error', error => { clearTimeout(timer); rejectExit(error); });
-      child.on('close', code => { clearTimeout(timer); resolveExit(code); });
-    });
-    assert.equal(exitCode, 0, stderr.slice(-2000));
-    const report = JSON.parse(stdout.trim());
+    const startServer = async () => {
+      server = createServer(async (req, res) => {
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(Buffer.from(chunk));
+          // 模拟 Sites 网关消费并剥离 Service Access Token 认证头。
+          const headers = { ...req.headers } as Record<string, string>;
+          delete headers['oai-sites-authorization'];
+          const request = new Request(`http://127.0.0.1${req.url}`, {
+            method: req.method ?? 'POST', headers, body: Buffer.concat(chunks)
+          });
+          const response = await (worker.fetch as any)(request, env, {});
+          res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+          res.end(Buffer.from(await response.arrayBuffer()));
+        } catch (error) {
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: String(error) }));
+        }
+      });
+      await new Promise<void>(resolveListen => server!.listen(0, '127.0.0.1', resolveListen));
+      return (server.address() as { port: number }).port;
+    };
+    const runCli = async (port: number, extra: string[]) => {
+      const child = spawn(process.execPath, [
+        'scripts/noa-infra-003.mjs', 'verify', '--artifact', ARTIFACT, '--session', sessionId,
+        '--page-size', '250', ...extra
+      ], {
+        cwd: ROOT,
+        env: {
+          ...process.env, SITES_URL: `http://127.0.0.1:${port}`,
+          SITES_SERVICE_TOKEN: serviceToken, NOA_MACHINE_SECRET: machineSecret
+        }
+      });
+      let stdout = '', stderr = '';
+      child.stdout!.setEncoding('utf8');
+      child.stderr!.setEncoding('utf8');
+      child.stdout!.on('data', chunk => { stdout += chunk; });
+      child.stderr!.on('data', chunk => { stderr += chunk; });
+      const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+        const timer = setTimeout(() => { child.kill(); rejectExit(new Error(`CLI 超时: ${stderr.slice(-500)}`)); }, 180000);
+        child.on('error', error => { clearTimeout(timer); rejectExit(error); });
+        child.on('close', code => { clearTimeout(timer); resolveExit(code); });
+      });
+      assert.equal(exitCode, 0, stderr.slice(-2000));
+      return JSON.parse(stdout.trim());
+    };
+
+    // Process #1: bounded run, no authority publication.
+    const firstPort = await startServer();
+    const partial = await runCli(firstPort, ['--max-pages', '3']);
+    assert.equal(partial.verdict, 'PARTIAL');
+    assert.equal(partial.partial, true);
+    assert.equal(partial.pages, 3);
+    assert.equal(partial.samples.length, 3);
+    const midway = await db.prepare('SELECT count(*) n FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(midway.n, 0);
+
+    // Real boundary: terminate the first Worker and reopen the D1 file before
+    // process #2 starts. This is not a reopened handle inside one process.
+    await new Promise<void>(resolveClose => server!.close(() => resolveClose()));
+    db.close();
+    db = openLocalDb(file, join(ROOT, 'apps/sites'));
+    env = { ...env, DB: db as any };
+    const secondPort = await startServer();
+    const report = await runCli(secondPort, []);
     assert.equal(report.verdict, 'PASS');
+    assert.equal(report.samples.length, report.pages);
+    assert.ok(report.samples.every((sample: any) => sample.rowsRead <= sample.rowBudget));
+    assert.equal(new Set(report.samples.map((sample: any) => sample.segment)).size, report.verification.total);
+    assert.equal(report.maxRowsRead, Math.max(...report.samples.map((sample: any) => sample.rowsRead)));
     assert.ok(report.maxRowsRead <= report.rowBudget);
     assert.equal(report.authority.target, 'v3');
     assert.equal(report.authority.frozen, 1);
+
+    const cursors = await db.prepare('SELECT segment,data FROM noa_recovery_verify WHERE session_id=?').bind(sessionId).all();
+    assert.equal(cursors.results.length, report.verification.total);
+    for (const row of cursors.results) {
+      const data = JSON.parse(row.data);
+      assert.ok(JSON.stringify(data).length < 10000, `${row.segment} cursor too large`);
+      for (const forbidden of ['tasks', 'docOrders', 'docJobs', 'campaignOrder', 'campaigns']) {
+        assert.equal(Object.hasOwn(data, forbidden), false, `${row.segment} persists full ${forbidden}`);
+      }
+      for (const key of ['order', 'keys']) {
+        if (Object.hasOwn(data, key)) assert.ok((data[key] as unknown[]).length < 1000);
+      }
+    }
 
     const pointer = await db.prepare('SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).first();
     assert.deepEqual({ target: pointer.target, frozen: Number(pointer.frozen), generation: pointer.v3_generation }, report.authority);
@@ -411,7 +453,7 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
     if (server) await new Promise<void>(resolveClose => server!.close(() => resolveClose()));
     db.close(); rmSync(dir, { recursive: true, force: true });
   }
-}, { timeout: 240000 });
+}, { timeout: 360000 });
 
 test('INFRA-003 校验游标 CAS 与重启续传：陈旧写入拒绝且进度不回退', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-resume-'));
@@ -650,4 +692,132 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(after.data.state.revision, 1551);
     assert.equal(after.data.state.flags.infra003Write, true);
   } finally { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+async function setupBudgetSession(db: any, sessionId: string, evidence: Record<string, unknown> = {}) {
+  const batch = makeBatch(`b-${sessionId}`, 0, sessionId);
+  const manifest = makeManifest([batch]);
+  manifest.evidence = { ...manifest.evidence, ...evidence };
+  const begun = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256: sha256(manifest), sessionId });
+  assert.equal(begun.ok, true, JSON.stringify(begun));
+  const pushed = await recoveryPush(db, DATA_OWNER, {
+    sessionId, batchId: batch.batchId, sha256: recoveryBatchSha256(batch), batch
+  });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  return manifest;
+}
+
+function insertCheckpointChunks(db: any, id: string, text: string) {
+  for (let ordinal = 0; ordinal < text.length; ordinal++) {
+    const body = btoa(text[ordinal]);
+    db.prepare('INSERT INTO noa_v3_checkpoint_chunk (owner_id,checkpoint_id,ordinal,body,digest) VALUES (?,?,?,?,?)')
+      .bind(DATA_OWNER, id, ordinal, body, hashText(body)).run();
+  }
+}
+
+test('INFRA-003 checkpoint chunk 读取计入行预算，超预算返回可恢复错误', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-chunk-budget-'));
+  const db = openLocalDb(join(dir, 'chunk.sqlite'), join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-chunk-budget';
+  const smallText = stableStringify({ ok: 1 });
+  try {
+    await setupBudgetSession(db, sessionId, {
+      checkpointSha256: sha256([{ id: 'cp-chunk', snapshot: { ok: 1 } }])
+    });
+    const insert = (digest: string) => db.prepare('INSERT INTO noa_v3_checkpoint (owner_id,id,parent_id,state_hash,memory_hash,rng_cursor,delta,digest,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(DATA_OWNER, 'cp-chunk', '', 'state', 'memory', 0, '', digest, new Date().toISOString()).run();
+    insert(hashText(stableStringify({ padded: 'a'.repeat(300) })));
+    insertCheckpointChunks(db, 'cp-chunk', stableStringify({ padded: 'a'.repeat(300) }));
+
+    // First call builds the bounded sorted index; chunk rows are read in the
+    // hash phase of the second call, which must carry the same row budget.
+    const indexed = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'history:checkpoints', pageSize: 1 });
+    assert.equal(indexed.ok, true, JSON.stringify(indexed));
+    assert.equal(indexed.data.done, false);
+    const over = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'history:checkpoints', pageSize: 1 });
+    assert.equal(over.ok, false, JSON.stringify(over));
+    assert.equal(over.code, 'recovery_verify_row_budget');
+    assert.equal(over.details.segment, 'history:checkpoints');
+    assert.ok(over.details.rowsRead > over.details.rowBudget, JSON.stringify(over.details));
+    const pending = await db.prepare('SELECT status FROM noa_recovery_verify WHERE segment=?').bind('history:checkpoints').first();
+    assert.equal(pending.status, 'pending', '超预算不得把 segment 标记为已完成');
+
+    db.prepare('DELETE FROM noa_recovery_verify WHERE segment=?').bind('history:checkpoints').run();
+    db.prepare('DELETE FROM noa_recovery_verify_sort WHERE segment=?').bind('history:checkpoints').run();
+    db.prepare('DELETE FROM noa_v3_checkpoint_chunk WHERE checkpoint_id=?').bind('cp-chunk').run();
+    db.prepare('UPDATE noa_v3_checkpoint SET digest=? WHERE id=?').bind(hashText(smallText), 'cp-chunk').run();
+    insertCheckpointChunks(db, 'cp-chunk', smallText);
+    await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'history:checkpoints', pageSize: 1 });
+    const verified = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'history:checkpoints', pageSize: 1 });
+    assert.equal(verified.ok, true, JSON.stringify(verified));
+    assert.equal(verified.data.done, true);
+    assert.equal(verified.data.failed, 0, JSON.stringify(verified.data.checks));
+    // count probe + index row + hash row + every checkpoint chunk row.
+    assert.ok(verified.data.rowsRead >= smallText.length + 3, JSON.stringify(verified.data));
+    assert.ok(verified.data.rowsRead <= verified.data.rowBudget);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 business:state 超预算是可恢复错误，不会被业务检查吞掉', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-state-budget-'));
+  const db = openLocalDb(join(dir, 'state.sqlite'), join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-state-budget';
+  try {
+    await setupBudgetSession(db, sessionId);
+    const prepare = db.prepare.bind(db);
+    (db as any).prepare = (sql: string) => {
+      if (sql.includes("component_type='state'") && sql.includes('component_key>?')) {
+        const results = Array.from({ length: 300 }, (_, index) => ({ key: `k${index}`, value: {}, digest: '' }));
+        return { bind: () => ({ all: async () => ({ results }), first: async () => null, run: async () => ({}) }) };
+      }
+      return prepare(sql);
+    };
+    const over = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'business:state' });
+    (db as any).prepare = prepare;
+    assert.equal(over.ok, false, JSON.stringify(over));
+    assert.equal(over.code, 'recovery_verify_row_budget');
+    assert.equal(over.details.segment, 'business:state');
+    const pending = await db.prepare('SELECT status,checks FROM noa_recovery_verify WHERE segment=?').bind('business:state').first();
+    assert.equal(pending, null, '超预算不得写出 done/failed 的 business:state 证据');
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 真实并发 verify 由 CAS 裁决，进度只前进一次', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-concurrency-'));
+  const db = openLocalDb(join(dir, 'concurrency.sqlite'), join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-concurrent';
+  try {
+    const batches = [makeBatch('b-c1', 0, 'c1'), makeBatch('b-c2', 1, 'c2'), makeBatch('b-c3', 2, 'c3')];
+    const manifest = makeManifest(batches);
+    await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256: sha256(manifest), sessionId });
+    for (const [index, batch] of batches.entries()) {
+      await recoveryPush(db, DATA_OWNER, {
+        sessionId, batchId: batch.batchId, sha256: recoveryBatchSha256(batch), batch, ordinal: index
+      });
+    }
+    let arrivals = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalBatch = db.batch.bind(db);
+    (db as any).batch = async (statements: any[]) => {
+      arrivals++;
+      if (arrivals === 2) release();
+      await Promise.race([gate, new Promise<void>((_, reject) => setTimeout(() => reject(new Error('concurrency gate timeout')), 5000))]);
+      return originalBatch(statements);
+    };
+    const [left, right] = await Promise.all([
+      recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 }),
+      recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 })
+    ]);
+    (db as any).batch = originalBatch;
+    assert.equal(arrivals, 2);
+    assert.equal([left.ok, right.ok].filter(Boolean).length, 1, JSON.stringify({ left, right }));
+    const conflict = left.ok ? right : left;
+    assert.equal(conflict.code, 'recovery_verify_conflict');
+    const winner = left.ok ? left : right;
+    assert.equal(winner.data.cursor, 1);
+    const stored = await db.prepare("SELECT cursor,status FROM noa_recovery_verify WHERE segment='batch'").first();
+    assert.equal(stored.cursor, 1);
+    assert.equal(stored.status, 'pending');
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });

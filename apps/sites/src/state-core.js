@@ -135,17 +135,75 @@ export async function readCollection(db, owner, scope, collectionId, limit = 100
 
 const COLLECTION_FIELDS = new Set(['actors', 'inventory', 'quests', 'flags', 'resources']);
 const collectionId = (worldline, field) => `${worldline}:state:${field}`;
+export const STATE_COLLECTION_FIELDS = Object.freeze([...COLLECTION_FIELDS]);
+export const stateCollectionId = (worldline, field) => collectionId(worldline, field);
+// Bounded page size shared by full rebuilds and verification streaming. No
+// caller may materialize an unbounded component/collection scan any more.
+export const STATE_PAGE_SIZE = 256;
 
-/** 从组件与集合重建权威 state；只读取实际存在的分片。 */
-export async function stateFromComponents(db, owner, scope) {
-  const rows = await readComponents(db, owner, scope, { entityId: scope.worldlineId, componentType: 'state', limit: 100 });
+/** Keyset paged state components; `afterKey` is the last component_key seen. */
+export async function readStateComponentPage(db, owner, scope, limit = STATE_PAGE_SIZE, afterKey = '') {
+  const rows = await q(db, `SELECT component_key,body,digest FROM noa_v3_component
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND entity_id=? AND component_type='state' AND component_key>?
+    ORDER BY component_key LIMIT ?`,
+  owner, scope.campaignId, scope.worldlineId, scope.worldlineId, String(afterKey), Math.max(1, limit)).all();
+  return rows.results.map(row => {
+    if (hashText(row.body) !== row.digest) throw new Error('component_checksum');
+    return { key: row.component_key, value: decode(row.body) };
+  });
+}
+
+export async function readStateComponent(db, owner, scope, key) {
+  const row = await q(db, `SELECT body,digest FROM noa_v3_component
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND entity_id=? AND component_type='state' AND component_key=?`,
+  owner, scope.campaignId, scope.worldlineId, scope.worldlineId, key).first();
+  if (!row) return null;
+  if (hashText(row.body) !== row.digest) throw new Error('component_checksum');
+  return decode(row.body);
+}
+
+/** Keyset paged collection items, with `afterKey=null` starting from the first row. */
+export async function readStateCollectionPage(db, owner, scope, collection, limit = STATE_PAGE_SIZE, afterKey = null, numeric = false) {
+  const order = numeric ? 'CAST(item_key AS INTEGER)' : 'item_key';
+  const params = [owner, scope.campaignId, scope.worldlineId, collection];
+  let cursor = '';
+  if (afterKey !== null && afterKey !== undefined) {
+    cursor = ` AND ${order}>?`;
+    params.push(numeric ? Number(afterKey) : String(afterKey));
+  }
+  const rows = await q(db, `SELECT item_key,body,digest FROM noa_v3_collection_item
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=?${cursor}
+    ORDER BY ${order} LIMIT ?`, ...params, Math.max(1, limit)).all();
+  return rows.results.map(row => {
+    if (hashText(row.body) !== row.digest) throw new Error('collection_checksum');
+    return { key: row.item_key, value: decode(row.body) };
+  });
+}
+
+/** 从组件与集合重建权威 state；逐页读取，不设 100000 行一次性读取。 */
+export async function stateFromComponents(db, owner, scope, options = {}) {
+  const pageSize = Math.max(1, Math.min(Number(options.pageSize ?? STATE_PAGE_SIZE) || STATE_PAGE_SIZE, STATE_PAGE_SIZE));
   const state = {};
-  for (const row of rows) state[row.key] = row.value;
-  for (const field of COLLECTION_FIELDS) {
+  let afterKey = '';
+  for (;;) {
+    const rows = await readStateComponentPage(db, owner, scope, pageSize, afterKey);
+    for (const row of rows) state[row.key] = row.value;
+    if (rows.length < pageSize) break;
+    afterKey = rows[rows.length - 1].key;
+  }
+  for (const field of STATE_COLLECTION_FIELDS) {
     const shape = state[`${field}@shape`];
     delete state[`${field}@shape`];
-    const items = await readCollection(db, owner, scope, collectionId(scope.worldlineId, field), 100000, 0, shape === 'array');
     const isArray = shape === 'array';
+    const collection = collectionId(scope.worldlineId, field);
+    const items = [];
+    let cursor = null;
+    for (;;) {
+      const page = await readStateCollectionPage(db, owner, scope, collection, pageSize, cursor, isArray);
+      items.push(...page);
+      if (page.length < pageSize) break;
+      cursor = page[page.length - 1].key;
+    }
     if (!items.length) { state[field] = isArray ? [] : {}; continue; }
     if (isArray) state[field] = items.map(i => i.value);
     else {

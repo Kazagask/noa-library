@@ -66,7 +66,7 @@ async function callMaintenance(op, args) {
     const text = await response.text();
     let json;
     try { json = JSON.parse(text); } catch { fail(`Machine API 返回非 JSON (HTTP ${response.status})`); }
-    if (!response.ok) fail(`${op} 失败: ${json?.code ?? ''} ${json?.error ?? json?.message ?? ''}`.trim());
+    if (!response.ok) fail(`${op} 失败: ${json?.code ?? ''} ${json?.error ?? json?.message ?? ''} segment=${json?.details?.segment ?? ''} rows=${json?.details?.rowsRead ?? ''}/${json?.details?.rowBudget ?? ''}`.trim());
     return json;
   }
   fail(`Machine API 重试耗尽: ${op}`);
@@ -314,21 +314,41 @@ async function machineVerify() {
   // The Worker hard-caps each verification call at 256 materialized rows and
   // reserves six rows for count/schema probes; keep the CLI within that budget.
   const pageSize = Math.max(1, Math.min(250, Number(flag('page-size', '250')) || 250));
+  const maxPages = Math.max(0, Number(flag('max-pages', '0')) || 0);
   let pages = 0;
   let maxRowsRead = 0;
   let rowBudget = 256;
   const failures = [];
+  const samples = [];
+  let last = null;
   for (;;) {
     const response = await callMaintenance('recovery_verify', { sessionId, pageSize });
-    if (!response.ok) fail(`verify 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
+    if (!response.ok) fail(`verify 失败: ${response.code ?? ''} ${response.message ?? ''} segment=${response.details?.segment ?? ''} rows=${response.details?.rowsRead ?? ''}/${response.details?.rowBudget ?? ''}`.trim());
     pages++;
-    maxRowsRead = Math.max(maxRowsRead, Number(response.data.rowsRead ?? 0));
+    last = response.data;
+    const rowsRead = Number(response.data.rowsRead ?? 0);
     rowBudget = Number(response.data.rowBudget ?? rowBudget);
-    if (maxRowsRead > rowBudget) fail(`校验单次读取 ${maxRowsRead} 行，超过 ${rowBudget} 行上限`);
+    samples.push({ segment: response.data.segment ?? null, rowsRead, rowBudget });
+    maxRowsRead = Math.max(maxRowsRead, rowsRead);
+    if (samples.some(sample => sample.rowsRead > sample.rowBudget)) fail('校验存在单次读取超过行预算的调用');
     if (response.data.failed) failures.push(...response.data.checks.filter(check => !check.ok));
     if (failures.length) fail(`完整性校验失败 ${failures.length} 项: ${failures.slice(0, 3).map(check => check.name).join(', ')}`);
     if (response.data.complete) break;
-    if (pages > 5000) fail('校验分页超过上限，已中止');
+    if (maxPages && pages >= maxPages) break;
+    if (pages > 5000) fail(`校验分页超过上限，已中止 (last=${last?.segment}, segments=${JSON.stringify(samples.reduce((acc, s) => { acc[s.segment ?? 'null'] = (acc[s.segment ?? 'null'] ?? 0) + 1; return acc; }, {}))})`);
+  }
+  const partial = Boolean(maxPages && pages >= maxPages && !last?.complete);
+  if (partial) {
+    // Bounded runs are only used to prove cross-process resume; they must not
+    // publish the authority pointer.
+    const report = {
+      sessionId, manifestSha256: sha256(manifest), pages, pageSize, maxPages,
+      rowBudget, maxRowsRead, samples, partial: true,
+      nextSegment: last?.nextSegment ?? null, verdict: 'PARTIAL'
+    };
+    writeFileSync(join(dir, 'verify-partial-report.json'), JSON.stringify(report, null, 2) + '\n');
+    out('verify', report);
+    return;
   }
   const finalize = await callMaintenance('recovery_finalize', { sessionId });
   if (!finalize.ok) fail(`finalize 失败: ${finalize.code ?? ''} ${finalize.message ?? ''}`.trim());
@@ -336,7 +356,7 @@ async function machineVerify() {
   if (authority?.target !== 'v3' || authority?.frozen !== 1) fail('finalize 后权威指针不符合预期');
   const report = {
     sessionId, manifestSha256: sha256(manifest), pages, pageSize,
-    rowBudget, maxRowsRead,
+    rowBudget, maxRowsRead, samples,
     verification: finalize.data.verification, checks: finalize.data.checks,
     authority, verdict: 'PASS'
   };
