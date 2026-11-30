@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "524e0a373c5279dbfc3de08344c9f346593763020c1ad3ae0cbc38bb6e48b2a8",
+  "rootSha256": "cb491f833cc4f97042d74a5720a57f27922a417602ebe11069c5f2b11449b94d",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -32,13 +32,13 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "a4409e488d607948d65ba6a424a5729387d636de47e8068c2a755d34eb05a99a",
-      "bytes": 6162
+      "sha256": "5c318cda4d7df5da18b78466a4d13eb6f2c2059f7edca8e1916d27abc9ad0c22",
+      "bytes": 6303
     },
     {
       "path": "apps/sites/src/authority.js",
-      "sha256": "82fd5bd021893fb9f94225975ad1ace5b143053a45ad032cb73cd29dde0642d6",
-      "bytes": 12150
+      "sha256": "f07fbbfc28d4a2f371fcb9b1eec3fceea4734efe85d558be311943b8359272e1",
+      "bytes": 12164
     },
     {
       "path": "apps/sites/src/diagnostics.js",
@@ -82,8 +82,8 @@
     },
     {
       "path": "apps/sites/src/recovery-batch.js",
-      "sha256": "f05559f69b86a01f048ebf2e1781d916811ed980a1e4701cb18700a4e8c09ce7",
-      "bytes": 60186
+      "sha256": "037491615a31e814e1da9a274498643e9b2729fc90cf8cd6dac9356adeabd4b8",
+      "bytes": 69380
     },
     {
       "path": "apps/sites/src/repair.js",
@@ -152,13 +152,13 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "b81859ff9fa7f25d8aee8e350934bcec45079bf2e44387aadf0c1f5a8989e26e",
-      "bytes": 157720
+      "sha256": "aa7bdcd00f3fc0eb343fb136bb5960e78111f828ee60f6b456d54df7c7061c0b",
+      "bytes": 176571
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "5dd4c4630cab0690d7772c8125c876d3331da2cb0077863c5f60f6d2ad36132c",
-      "bytes": 19608
+      "sha256": "432e21ec721957e857a1c158b2eb65f28bf1d66c1eb6c8d96c070e2098dbff0b",
+      "bytes": 19778
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -192,8 +192,13 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "fdd73e7a74eeef42f95e868655551d7c86303596e956aa291309714478df37f7",
-      "bytes": 21970
+      "sha256": "550627b0fbe4d76c7de8df39ad19320883ad9e5b1134af29b396d1c35ad1c89f",
+      "bytes": 22213
+    },
+    {
+      "path": "apps/sites/src/world-extension-chat-group.js",
+      "sha256": "d254c4646a26a040af0f3f606e1ccbb631b5d7471f825a732c4dab315ad0b5fb",
+      "bytes": 17699
     },
     {
       "path": "apps/sites/test/akasha-scale.mjs",
@@ -537,8 +542,8 @@
     },
     {
       "path": "scripts/noa-infra-003.mjs",
-      "sha256": "393b010541560003079d11c5385756fab6a442a8eeb2280238c50169f1623dcd",
-      "bytes": 18428
+      "sha256": "6a800cf79f19ce8f01ca88533a1068d52915ebc18a4783dd371aa861779c94c1",
+      "bytes": 18913
     },
     {
       "path": "scripts/persona.ts",
@@ -549,6 +554,46 @@
       "path": "scripts/phase-c-acceptance.mjs",
       "sha256": "0935f189792886e882e724814f11b26497c4318308fe57c515074cb6bc753791",
       "bytes": 14344
+    },
+    {
+      "path": "scripts/phase-d-evidence-harness-repeat-test.mjs",
+      "sha256": "31a21319de912207c13cf96faa061291f53aeb66ce51dff52b997b7e6793e1c7",
+      "bytes": 11642
+    },
+    {
+      "path": "scripts/phase-d-harness-final-validation.mjs",
+      "sha256": "4ce1c53827e04b1334c797be3f57436eca6701a535e3847aa57a5276e5baffdb",
+      "bytes": 22680
+    },
+    {
+      "path": "scripts/phase-d-harness-negative-path-proof.mjs",
+      "sha256": "401f5fe6e0922cb6cf5dd6cc6f136deb5ed95d241373efad7c8bc31d4b1d2701",
+      "bytes": 17590
+    },
+    {
+      "path": "scripts/phase-d-post-commit-validation.mjs",
+      "sha256": "abfa01be1d478c7360b6b4590c53d87e81ebd2f0eaddfaaa1cc7a051f343be8e",
+      "bytes": 16343
+    },
+    {
+      "path": "scripts/phase-d-receipt-mapping-proof.mjs",
+      "sha256": "8d9d43fa9836b02b4b03013b16e80e21f2877b444ae46aa11d18d63fb2eeb715",
+      "bytes": 13511
+    },
+    {
+      "path": "scripts/phase-d-receipt-remediation-validation.mjs",
+      "sha256": "f806c5dbe8ab3592d86ad2d150b32bf91239d7a5954a192cce356982520397d9",
+      "bytes": 17154
+    },
+    {
+      "path": "scripts/phase-d-rpg-03b-golden-acceptance.mjs",
+      "sha256": "bbb0902b0171c237ddcbf423aeb991bfc1a483e93b71e576fbc6749dd58af331",
+      "bytes": 9821
+    },
+    {
+      "path": "scripts/phase-d-second-batch.mjs",
+      "sha256": "f136865c805413eb4d0371b541cddbf586b0e81079a10cfa11a69e5718af7940",
+      "bytes": 65459
     },
     {
       "path": "scripts/qa-isolation-plan.mjs",
@@ -706,9 +751,19 @@
       "bytes": 9639
     },
     {
+      "path": "tests/noa-adapt-002-rpg-03b-chat-group.test.ts",
+      "sha256": "fd37ad543a062de81e9908d7f6a8224c9bf7384be702a45b291da567822fbee5",
+      "bytes": 16875
+    },
+    {
+      "path": "tests/noa-adapt-002-rpg-03b-remediation.test.ts",
+      "sha256": "96d1b9d0e9208141a74658637670f74901be5aa510a6f0661d85077eb0c43bdc",
+      "bytes": 25086
+    },
+    {
       "path": "tests/noa-infra-003.test.ts",
-      "sha256": "6d2ccb01464047e5235c6643e6cc071346e3b9d615f24092a8ce339fb940d7b5",
-      "bytes": 31192
+      "sha256": "c183e62c64d09262af0f1e733c1dea72f5849f51ef9f82bc018189ecc9c58d3e",
+      "bytes": 36674
     },
     {
       "path": "tests/noa-infra-004.test.ts",
