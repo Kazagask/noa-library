@@ -455,6 +455,10 @@ async function resolveTrustedViewer(db, owner, campaignId, worldlineId, requeste
   const playerViewer = typeof working?.playerViewer === 'string' && working.playerViewer.trim()
     ? working.playerViewer.trim()
     : 'person.player';
+  // A corrupt authoritative binding must not turn a player into the GM viewer.
+  if (playerViewer === 'gm') {
+    return { error: fail('permission_denied', '世界线的玩家身份绑定无效，拒绝以 GM 身份读取') };
+  }
   if (requested === undefined || requested === null || requested === 'person.player') {
     return { viewer: playerViewer, gm: false };
   }
