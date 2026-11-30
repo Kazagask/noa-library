@@ -117,11 +117,11 @@ npm run recover:r1550:abort -- --endpoint ... --owner ...   # finalize 前
 
 ### 有界游标与排序
 
-`stateFromComponents` 改为按 `component_key` / `item_key` 键集分页重建，不再使用 `LIMIT 100000`。`domain:campaigns` 与 `business:state` 以 SHA-256 流增量序列化，不再持久化 `tasks`、`docOrders` 或完整状态对象。state 校验先把 component/collection 键按固定宽度 UTF-16 code unit 十六进制写入 D1 暂存表 `noa_recovery_verify_sort`，再按该 sort key 键集分页发出；这与 `stableStringify` 的 `Object.keys().sort()` 语义一致，不受 SQLite BINARY/UTF-8 与 JavaScript UTF-16 顺序差异影响。历史数组（`history:*`）的既有证据使用 `localeCompare`，契约保持不变，不与对象键排序混用。state 游标只保留计数、一个长度受限的 `after` 键和流状态，不再保存完整 `keys` 数组。
+`stateFromComponents` 改为按 `component_key` / `item_key` 键集分页重建，不再使用 `LIMIT 100000`。`domain:campaigns` 与 `business:state` 以 SHA-256 流增量序列化，不再持久化 `tasks`、`docOrders` 或完整状态对象。state 校验先把 component/collection 键按固定宽度 UTF-16 code unit 十六进制写入 D1 暂存表 `noa_recovery_verify_sort`，再按该 sort key 键集分页发出；这与 `stableStringify` 的 `Object.keys().sort()` 语义一致，不受 SQLite BINARY/UTF-8 与 JavaScript UTF-16 顺序差异影响。历史数组（`history:*`）的既有证据使用 `localeCompare`，契约保持不变，不与对象键排序混用。state 游标只保留计数、长度受限的 `after` / `collectionAfter` 键和流状态，不再保存完整 `keys` 数组。
 
 `history:*` 与 `WITHOUT ROWID` 表哈希使用同一暂存表做外部归并排序：按页收集有序 run、逐对归并、再按序流式哈希；游标只保存阶段/计数/流状态，over-budget 或冲突时不推进。旧 pass 的删除与 CAS 游标推进放入同一个 `db.batch()`：CAS 失败或进程崩溃时，旧 pass 与旧游标必然同时保留或同时消失；新 pass 的多余行可重入覆盖，不会成为游标唯一数据源。初始清理与旧格式游标清理等待写入完成后才继续；暂存行在 state 完成、abort 或 finalize 时清理。
 
-component key 上限为 256 UTF-8 字节：V3 实际键均为短标识符，256 字节足够容纳实体/组件 ID 与 `@shape` 后缀，同时为持久游标提供代码级边界。`applyEffects` 在暂存任何语句前拒绝超长键，分页读取对超长历史键 fail-closed，绝不静默截断或改写历史数据。
+component key 与 collection item key 共用 256 UTF-8 字节上限：V3 实际键均为短标识符（R1550 最大 component key 54 字节、item key 43 字节），256 字节足够容纳实体/组件 ID、map key 与 `@shape` 后缀，同时为 `after` / `collectionAfter` 持久游标提供代码级边界。`applyEffects`（含 `upsertCollectionItem` / `deleteCollectionItem`）、`writeStateDiffToComponents`、`putItem` 和 Recovery 批量导入的 `normalizeBatch` 均在写入前校验；分页读取对超长历史键 fail-closed，绝不静默截断或改写历史数据。
 
 `zzz_activate.sql` 不在本链路执行。解除冻结仍属于独立的托管验收后所有者动作。
 

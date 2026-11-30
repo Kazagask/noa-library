@@ -16,8 +16,9 @@ import {
 } from '../apps/sites/src/recovery-batch.js';
 import { unfreezeAuthority } from '../apps/sites/src/storage-v3.js';
 import {
-  stateFromComponents, readStateComponentPage, applyEffects,
-  MAX_COMPONENT_KEY_BYTES, validateComponentKey
+  stateFromComponents, readStateComponentPage, readStateCollectionPage, applyEffects,
+  writeStateDiffToComponents, stateCollectionId,
+  MAX_COMPONENT_KEY_BYTES, MAX_ITEM_KEY_BYTES, validateComponentKey, validateItemKey
 } from '../apps/sites/src/state-core.js';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { prepareBatches } from '../scripts/noa-infra-003.mjs';
@@ -1141,6 +1142,244 @@ test('INFRA-003 component_key 长度边界在写入与分页读取处强制', as
     const raw = await db.prepare('SELECT component_key FROM noa_v3_component WHERE owner_id=? AND component_key=?').bind(owner, legacyKey).first();
     assert.equal(raw.component_key, legacyKey, 'legacy key must not be truncated or rewritten');
     await assert.rejects(() => readStateComponentPage(db, owner, scope, 64, 'c'.repeat(MAX_COMPONENT_KEY_BYTES + 1)), /component_key_too_long/);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 collection item_key 长度边界覆盖写入与分页读取', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-item-key-length-'));
+  const db = openLocalDb(join(dir, 'item-length.sqlite'), join(ROOT, 'apps/sites'));
+  const owner = 'item-key-length-owner';
+  const scope = { campaignId: 'demo', worldlineId: 'wl-main' };
+  const collection = stateCollectionId(scope.worldlineId, 'flags');
+  const at = new Date().toISOString();
+  const maxKey = 'a'.repeat(MAX_ITEM_KEY_BYTES);
+  const overKey = 'b'.repeat(MAX_ITEM_KEY_BYTES + 1);
+  try {
+    assert.equal(MAX_ITEM_KEY_BYTES, MAX_COMPONENT_KEY_BYTES);
+    assert.equal(validateItemKey(maxKey).ok, true);
+    assert.equal(validateItemKey(overKey).code, 'item_key_too_long');
+    assert.equal(validateItemKey(42).code, 'item_key_invalid');
+
+    db.prepare('INSERT OR REPLACE INTO noa_v3_head (owner_id,generation,version,migration) VALUES (?,?,?,?)')
+      .bind(owner, 'gen', 1, '{}').run();
+
+    const applied = await applyEffects(db, owner, {
+      scope, expectedVersion: 1, idempotencyKey: 'item-max', at,
+      effects: [{ op: 'upsertCollectionItem', collectionId: collection, itemKey: maxKey, value: { ok: true } }]
+    });
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const stored = await db.prepare('SELECT item_key FROM noa_v3_collection_item WHERE owner_id=? AND item_key=?')
+      .bind(owner, maxKey).first();
+    assert.equal(stored.item_key, maxKey);
+
+    const countItems = async () => Number((await db.prepare('SELECT count(*) n FROM noa_v3_collection_item WHERE owner_id=?').bind(owner).first()).n);
+    const beforeCount = await countItems();
+    const rejected = await applyEffects(db, owner, {
+      scope, expectedVersion: 2, idempotencyKey: 'item-too-long', at,
+      effects: [
+        { op: 'upsertCollectionItem', collectionId: collection, itemKey: 'valid-first', value: { ok: 1 } },
+        { op: 'upsertCollectionItem', collectionId: collection, itemKey: overKey, value: { ok: 2 } }
+      ]
+    });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.code, 'item_key_too_long');
+    const head = await db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(owner).first();
+    assert.equal(head.version, 2, 'rejected effects must not advance head');
+    const partial = await db.prepare('SELECT count(*) n FROM noa_v3_collection_item WHERE owner_id=? AND item_key=?')
+      .bind(owner, 'valid-first').first();
+    assert.equal(partial.n, 0, 'rejected effects must not leave partial writes');
+    assert.equal(await countItems(), beforeCount);
+
+    const rejectedDelete = await applyEffects(db, owner, {
+      scope, expectedVersion: 2, idempotencyKey: 'item-delete-too-long', at,
+      effects: [{ op: 'deleteCollectionItem', collectionId: collection, itemKey: overKey }]
+    });
+    assert.equal(rejectedDelete.ok, false);
+    assert.equal(rejectedDelete.code, 'item_key_too_long');
+
+    await assert.rejects(
+      () => writeStateDiffToComponents(db, owner, scope, {}, {
+        flags: { [maxKey]: 1, [overKey]: 2 }, actors: [{ id: 'x' }]
+      }, 2, at),
+      /item_key_too_long/
+    );
+    assert.equal(await countItems(), beforeCount, 'rejected diff must not write collection items');
+    const shape = await db.prepare('SELECT count(*) n FROM noa_v3_component WHERE owner_id=? AND component_key=?')
+      .bind(owner, 'flags@shape').first();
+    assert.equal(shape.n, 0, 'rejected diff must not stage component writes');
+
+    // Legacy oversized rows are detected, never truncated or rewritten.
+    const legacyKey = 'c'.repeat(MAX_ITEM_KEY_BYTES + 1);
+    const body = stableStringify({ legacy: true });
+    db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item (owner_id,campaign_id,worldline_id,collection_id,item_key,body,digest,revision,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(owner, scope.campaignId, scope.worldlineId, collection, legacyKey, body, hashText(body), 1, at).run();
+    await assert.rejects(() => readStateCollectionPage(db, owner, scope, collection, 64, null), /item_key_too_long/);
+    const legacy = await db.prepare('SELECT item_key FROM noa_v3_collection_item WHERE owner_id=? AND item_key=?')
+      .bind(owner, legacyKey).first();
+    assert.equal(legacy.item_key, legacyKey);
+    await assert.rejects(() => readStateCollectionPage(db, owner, scope, collection, 64, overKey), /item_key_too_long/);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 Recovery 批量导入拒绝超长 item_key/component_key 且无部分写入', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-item-key-import-'));
+  const db = openLocalDb(join(dir, 'import.sqlite'), join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-item-key-import';
+  const at = new Date().toISOString();
+  const maxKey = 'm'.repeat(MAX_ITEM_KEY_BYTES);
+  const overKey = 'n'.repeat(MAX_ITEM_KEY_BYTES + 1);
+  const itemBatch = (batchId: string, key: string) => {
+    const body = stableStringify({ ok: true });
+    return {
+      format: RECOVERY_BATCH_FORMAT, version: 1, batchId, ordinal: 0,
+      records: [{
+        table: 'noa_v3_collection_item',
+        columns: ['owner_id', 'campaign_id', 'worldline_id', 'collection_id', 'item_key', 'body', 'digest', 'revision', 'updated_at'],
+        rows: [[DATA_OWNER, 'SAVE-481', 'wl-main', 'wl-main:state:flags', key, body, hashText(body), 1, at]]
+      }]
+    };
+  };
+  try {
+    const valid = itemBatch('b-item-max', maxKey);
+    const invalid = itemBatch('b-item-max', overKey);
+    assert.equal(normalizeBatch(valid).ok, true, JSON.stringify(normalizeBatch(valid)));
+    const rejectedItem = normalizeBatch(invalid);
+    assert.equal(rejectedItem.ok, false);
+    assert.equal(rejectedItem.code, 'item_key_too_long');
+
+    const componentBody = stableStringify({ ok: true });
+    const componentBatch = {
+      format: RECOVERY_BATCH_FORMAT, version: 1, batchId: 'b-component-long', ordinal: 0,
+      records: [{
+        table: 'noa_v3_component',
+        columns: ['owner_id', 'campaign_id', 'worldline_id', 'entity_id', 'component_type', 'component_key', 'body', 'digest', 'revision', 'updated_at'],
+        rows: [[DATA_OWNER, 'SAVE-481', 'wl-main', 'wl-main', 'state', overKey, componentBody, hashText(componentBody), 1, at]]
+      }]
+    };
+    const rejectedComponent = normalizeBatch(componentBatch);
+    assert.equal(rejectedComponent.ok, false);
+    assert.equal(rejectedComponent.code, 'component_key_too_long');
+
+    const manifest = makeManifest([valid]);
+    const begun = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256: sha256(manifest), sessionId });
+    assert.equal(begun.ok, true, JSON.stringify(begun));
+    const pushed = await recoveryPush(db, DATA_OWNER, {
+      sessionId, batchId: invalid.batchId, sha256: recoveryBatchSha256(valid), batch: invalid
+    });
+    assert.equal(pushed.ok, false);
+    assert.equal(pushed.code, 'item_key_too_long');
+    const items = await db.prepare('SELECT count(*) n FROM noa_v3_collection_item WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(items.n, 0, 'rejected recovery batch must not write items');
+    const session = await db.prepare('SELECT applied_batches,applied_rows FROM noa_recovery_session WHERE owner_id=? AND session_id=?')
+      .bind(DATA_OWNER, sessionId).first();
+    assert.equal(session.applied_batches, 0);
+    assert.equal(session.applied_rows, 0);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 最大合法 item_key 跨页并由独立进程续传', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-item-key-resume-'));
+  const file = join(dir, 'max-item-key.sqlite');
+  let db = openLocalDb(file, join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-max-item-key';
+  const scope = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
+  const collection = stateCollectionId(scope.worldlineId, 'flags');
+  const maxKey = 'm'.repeat(MAX_ITEM_KEY_BYTES);
+  const pageSize = 32;
+  const childCalls = 2;
+  const dbUrl = pathToFileURL(join(ROOT, 'packages/local/d1-sqlite.ts')).href;
+  const recoveryUrl = pathToFileURL(join(ROOT, 'apps/sites/src/recovery-batch.js')).href;
+  const stateUrl = pathToFileURL(join(ROOT, 'apps/sites/src/state-core.js')).href;
+  const hashUrl = pathToFileURL(join(ROOT, 'apps/sites/src/shared-hash.ts')).href;
+  const insertStateRows = () => {
+    const at = new Date().toISOString();
+    const putComponent = db.prepare('INSERT OR REPLACE INTO noa_v3_component (owner_id,campaign_id,worldline_id,entity_id,component_type,component_key,body,digest,revision,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    const rngBody = stableStringify({ cursor: 657, seed: 1581654255 });
+    putComponent.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', 'rng', rngBody, hashText(rngBody), 1, at).run();
+    const shapeBody = stableStringify('map');
+    putComponent.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', 'flags@shape', shapeBody, hashText(shapeBody), 1, at).run();
+    const putItem = db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item (owner_id,campaign_id,worldline_id,collection_id,item_key,body,digest,revision,updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+    const keys = [
+      ...Array.from({ length: 40 }, (_, index) => `k${String(index).padStart(3, '0')}`),
+      maxKey,
+      ...Array.from({ length: 40 }, (_, index) => `n${String(index).padStart(3, '0')}`)
+    ];
+    for (const key of keys) {
+      const body = stableStringify({ key: key.slice(0, 8), bytes: key.length });
+      putItem.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, collection, key, body, hashText(body), 1, at).run();
+    }
+  };
+  try {
+    insertStateRows();
+    const expected = sha256(await stateFromComponents(db, DATA_OWNER, scope));
+    db.prepare('DELETE FROM noa_v3_component WHERE owner_id=?').bind(DATA_OWNER).run();
+    db.prepare('DELETE FROM noa_v3_collection_item WHERE owner_id=?').bind(DATA_OWNER).run();
+    await setupBudgetSession(db, sessionId, { stateSha256: expected });
+    insertStateRows();
+
+    const childCode = `
+      import ${JSON.stringify(hashUrl)};
+      import { openLocalDb } from ${JSON.stringify(dbUrl)};
+      import { recoveryVerify } from ${JSON.stringify(recoveryUrl)};
+      import { MAX_ITEM_KEY_BYTES } from ${JSON.stringify(stateUrl)};
+      const db = openLocalDb(process.env.NOA_TEST_DB, process.env.NOA_TEST_ROOT);
+      for (let call = 0; call < ${childCalls}; call++) {
+        const result = await recoveryVerify(db, process.env.NOA_TEST_OWNER, {
+          sessionId: process.env.NOA_TEST_SESSION, segment: 'business:state', pageSize: ${pageSize}
+        });
+        if (!result.ok) { console.error(JSON.stringify(result)); process.exit(1); }
+        const row = await db.prepare('SELECT data,status FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?')
+          .bind(process.env.NOA_TEST_OWNER, process.env.NOA_TEST_SESSION, 'business:state').first();
+        const cursor = JSON.parse(row.data);
+        if (cursor.collectionAfter && Buffer.byteLength(cursor.collectionAfter, 'utf8') > MAX_ITEM_KEY_BYTES) {
+          console.error('collectionAfter exceeded item key limit'); process.exit(1);
+        }
+        if (row.status === 'done') { console.error('child finished before restart'); process.exit(1); }
+      }
+      db.close();
+    `;
+    db.close();
+    const child = spawn(process.execPath, ['--input-type=module', '-e', childCode], {
+      cwd: ROOT,
+      env: {
+        ...process.env, NOA_TEST_DB: file, NOA_TEST_ROOT: join(ROOT, 'apps/sites'),
+        NOA_TEST_OWNER: DATA_OWNER, NOA_TEST_SESSION: sessionId
+      }
+    });
+    let stderr = '';
+    child.stderr!.setEncoding('utf8');
+    child.stderr!.on('data', chunk => { stderr += chunk; });
+    const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+      const timer = setTimeout(() => { child.kill(); rejectExit(new Error(`子进程超时: ${stderr.slice(-500)}`)); }, 120000);
+      child.on('error', error => { clearTimeout(timer); rejectExit(error); });
+      child.on('close', code => { clearTimeout(timer); resolveExit(code); });
+    });
+    assert.equal(exitCode, 0, stderr.slice(-1000));
+
+    db = openLocalDb(file, join(ROOT, 'apps/sites'));
+    const pending = await db.prepare('SELECT status FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?')
+      .bind(DATA_OWNER, sessionId, 'business:state').first();
+    assert.equal(pending.status, 'pending', 'child must stop mid-verification');
+    let result: any;
+    for (let calls = 0; calls < 200; calls++) {
+      result = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'business:state', pageSize });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.ok(result.data.rowsRead <= result.data.rowBudget, JSON.stringify(result.data));
+      const row = await db.prepare('SELECT data FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?')
+        .bind(DATA_OWNER, sessionId, 'business:state').first();
+      const cursor = JSON.parse(row.data);
+      if (cursor.collectionAfter) {
+        assert.ok(Buffer.byteLength(cursor.collectionAfter, 'utf8') <= MAX_ITEM_KEY_BYTES,
+          `collectionAfter grew to ${Buffer.byteLength(cursor.collectionAfter, 'utf8')} bytes`);
+      }
+      assert.ok(JSON.stringify(cursor).length < 4000);
+      if (result.data.done) break;
+    }
+    assert.equal(result.data.done, true);
+    assert.equal(result.data.failed, 0, JSON.stringify(result.data.checks));
+    const stateCheck = result.data.checks.find((check: any) => check.name === 'business:state');
+    assert.equal(stateCheck.ok, true, JSON.stringify(stateCheck));
+    assert.equal(stateCheck.actual, expected);
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -2,7 +2,8 @@ import { sha256, hashText, stableStringify, ok, fail, isObject } from '../../../
 import { readDoc, wfamily, readCheckpointDelta } from './storage-v3.js';
 import {
   STATE_COLLECTION_FIELDS, stateCollectionId, readStateComponent,
-  readStateComponentPage, readStateCollectionPage
+  readStateComponentPage, readStateCollectionPage,
+  MAX_COMPONENT_KEY_BYTES, MAX_ITEM_KEY_BYTES, validateComponentKey, validateItemKey
 } from './state-core.js';
 import { initialVault } from './vault.js';
 import { Sha256Stream } from './archive-stream.js';
@@ -192,6 +193,13 @@ export function normalizeBatch(batch, expectedOwner = null) {
       for (let i = 0; i < row.length; i++) {
         const value = normalizeValue(row[i], record.table, record.columns[i]);
         if (value && typeof value === 'object' && value.ok === false) return value;
+        if (record.columns[i] === 'item_key' || record.columns[i] === 'component_key') {
+          const isItem = record.columns[i] === 'item_key';
+          const checked = isItem ? validateItemKey(value) : validateComponentKey(value);
+          if (!checked.ok) return fail(checked.code, `${record.table}.${record.columns[i]} 非法: ${checked.code}`, {
+            bytes: checked.bytes, maxBytes: isItem ? MAX_ITEM_KEY_BYTES : MAX_COMPONENT_KEY_BYTES
+          });
+        }
         normalized.push(value);
       }
       values.push(normalized);
@@ -786,6 +794,8 @@ async function emitStateField(db, dataOwner, scope, progress, field, stream, loc
     stateCollectionId(scope.worldlineId, field), STATE_STREAM_PAGE, progress.collectionAfter, array);
   localRows += page.length;
   for (const item of page) {
+    const keyCheck = validateItemKey(item.key);
+    if (!keyCheck.ok) throw new Error(keyCheck.code);
     if (progress.fieldCount++) pushText(stream, ',');
     if (array) pushValue(stream, item.value);
     else { pushText(stream, `${JSON.stringify(item.key)}:`); pushValue(stream, item.value); }
