@@ -1,0 +1,10 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-GnIdBJ",
+      "removed": true
+    }
+  ],
+  "aborted": true,
+  "cleanupError": null
+}

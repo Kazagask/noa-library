@@ -1,0 +1,547 @@
+{
+  "generatedAt": "2026-11-30T02:12:02.282Z",
+  "finalStatus": "HARNESS HARDENING INCOMPLETE",
+  "statuses": {
+    "H-01": "FAIL",
+    "H-02": "PASS",
+    "H-03": "PASS",
+    "H-04": "PASS",
+    "H-05": "PASS",
+    "H-06": "PASS",
+    "H-07": "PASS",
+    "H-08": "FAIL"
+  },
+  "baseline": "673c107be4191b737c3c71d60847b1858b7e36d6",
+  "pr": {
+    "evidenceSource": "GitHub MCP pull_request_read.get for Kazagask/noa-library#9",
+    "number": 9,
+    "state": "open",
+    "merged": false,
+    "draft": false,
+    "headRefName": "feature/noa-infra-001",
+    "headSha": "673c107be4191b737c3c71d60847b1858b7e36d6",
+    "baseRefName": "feature/v2.2.4-storage-reliability",
+    "url": "https://github.com/Kazagask/noa-library/pull/9"
+  },
+  "h01": {
+    "head": "673c107be4191b737c3c71d60847b1858b7e36d6",
+    "statusBefore": "## feature/noa-infra-001...origin/feature/noa-infra-001\n M scripts/phase-d-second-batch.mjs\n?? docs/noa-adapt-002-phase-d-evidence-harness-hardening.md\n?? reports/phase-d-evidence-runs/\n?? reports/phase-d-harness-hardening/\n?? scripts/phase-d-evidence-harness-repeat-test.mjs\n?? scripts/phase-d-harness-final-validation.mjs\n?? scripts/phase-d-harness-negative-path-proof.mjs\n?? scripts/phase-d-receipt-mapping-proof.mjs",
+    "changedTrackedBefore": "scripts/phase-d-second-batch.mjs",
+    "pr": {
+      "evidenceSource": "GitHub MCP pull_request_read.get for Kazagask/noa-library#9",
+      "number": 9,
+      "state": "open",
+      "merged": false,
+      "draft": false,
+      "headRefName": "feature/noa-infra-001",
+      "headSha": "673c107be4191b737c3c71d60847b1858b7e36d6",
+      "baseRefName": "feature/v2.2.4-storage-reliability",
+      "url": "https://github.com/Kazagask/noa-library/pull/9"
+    },
+    "remoteHead": "673c107be4191b737c3c71d60847b1858b7e36d6\trefs/heads/feature/noa-infra-001",
+    "baseline": "673c107be4191b737c3c71d60847b1858b7e36d6",
+    "evidenceDiffExit": 0,
+    "evidenceCount": 15,
+    "evidenceDigest": "aa01b89fdca7788340533f61ca23a1d436ee9ef5dfdc333959899d7dc8bbc543",
+    "evidenceSha256": {
+      "ENG-01.json": "20950961ea40002263a7641051fe64aa8c982bebed00e558d8cb0325a547c91b",
+      "ENG-02.json": "6b928156cc8cef8750029155e192992689114f5386d998fc6b67d9380bc3ce68",
+      "ENG-03.json": "de073145e36eb866cabbef0ab25b176c31c68c9710ef6a50221f8ab5668c3796",
+      "ENG-04.json": "89a838593aebe4e2191046fb246068ba818ea430156f1a1e5b6fca4b0b071b06",
+      "ENG-05.json": "cd6f112e749423158b7b42d72fcfe30785875cf06f7e274a393d15c83b142202",
+      "ENG-06.json": "b9f32f9ba4700383c5bd192f7d2339e20145d886052e3a47938e82e624598796",
+      "ENG-07.json": "1e955c0352ced4ef3c6154cd12fdf7b4fb50b5f2e623606f61524468a49b27bb",
+      "RPG-01.json": "104c912d5f2c0139432752f6d38234338e5c3177cef5c88a07bba69b0fb663c3",
+      "RPG-02.json": "b75342ec17c957eea5e68de498fc2350674e439159f479e0d485de15dcd3fde1",
+      "RPG-03.json": "cb04e0b7e516eacdb087ef52e3d0b6cb9df5c4b4c1d39371d55164a15ed4b598",
+      "RPG-03B.json": "c54df5fc3bf4adea69f27e9d998d75bd3d9891091fc83e82cec52076819ac2f1",
+      "phase-d-cleanup.json": "89cd0848abfb2073963bda61f40ecc731ac2eb538454db19a76695d0d777a713",
+      "phase-d-preflight.json": "6a8e6f36bb7bd439574dcc57678421121e52a3e5d5fdb1d4ac1f92ff7914ebb7",
+      "phase-d-source-mapping.json": "c2839fea1fbb32f55ffc98fcab516f3002fc1d3e076558c26d2cc545de7e2d68",
+      "phase-d-summary.json": "1c44fbeba1cef55705ef2ba62b1ce616f9e85d274db41eeda32f7e597b3e2632"
+    },
+    "nonTaskPaths": [
+      "feature/noa-infra-001...origin/feature/noa-infra-001"
+    ]
+  },
+  "staticChecks": {
+    "uniqueQaTempRoot": true,
+    "noFixedTempRootDeletion": true,
+    "exclusiveEvidenceWrites": true,
+    "ownedRootGuard": true,
+    "symlinkGuard": true,
+    "residualInventory": true,
+    "cleanupEvidenceWritten": true,
+    "allCasesInsideTryFinally": true,
+    "explicitBackupArg": true,
+    "fullExpectedHash": true,
+    "noAutomaticBackupFallback": true
+  },
+  "harnessRun": {
+    "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021027136Z-UOLBRz",
+    "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-l3zhcm",
+    "qaRootRemoved": true,
+    "stats": {
+      "SYNTHETIC PASS": 6,
+      "BLOCKED": 4,
+      "FAIL": 1
+    }
+  },
+  "backup": {
+    "path": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "expectedSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+  },
+  "receiptProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\receipt-proof-2026-11-30T02-10-25-786Z.json",
+    "verdict": "PASS",
+    "checkedReceipts": 1559,
+    "summary": {
+      "totalOriginal": 1559,
+      "totalTransformed": 1559,
+      "traversed": 1559,
+      "verified": 1559,
+      "missing": 0,
+      "errors": 0,
+      "unverified": 0,
+      "duplicateOriginalIds": 0,
+      "duplicateTransformedIds": 0,
+      "duplicateTransformedKeys": 0,
+      "extraTransformedKeys": 0,
+      "digest": "e7820f8d064a3818a827dafc113586814ed519aeeb4cbff99050bb4e3388bc8c"
+    }
+  },
+  "repeatProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-10-46-073Z.json",
+    "verdict": "PASS",
+    "assertions": [
+      [
+        "second run used a different evidence dir",
+        "PASS"
+      ],
+      [
+        "second run did not delete or modify first-run evidence",
+        "PASS"
+      ],
+      [
+        "original 15 evidence files unchanged",
+        "PASS"
+      ],
+      [
+        "external R1550 backup unchanged and hash verified",
+        "PASS"
+      ],
+      [
+        "old fixed temp root canary survived",
+        "PASS"
+      ],
+      [
+        "unrelated temp/repo sentinel dirs untouched",
+        "PASS"
+      ],
+      [
+        "both QA temp roots removed from redirected temp root",
+        "PASS"
+      ],
+      [
+        "receipt historicalSourceScope present on 1559 receipts",
+        "PASS"
+      ],
+      [
+        "RPG-03B verdict remains FAIL; no case verdict was repaired",
+        "PASS"
+      ]
+    ],
+    "runs": [
+      "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021046207Z-c77Gda",
+      "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021103773Z-O4np35"
+    ]
+  },
+  "negativeProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-11-21-923Z\\negative-path-proof.json",
+    "verdict": "PASS",
+    "scenarios": [
+      {
+        "id": "missing-backup",
+        "exitCode": 1,
+        "checks": 3
+      },
+      {
+        "id": "missing-file",
+        "exitCode": 1,
+        "checks": 3
+      },
+      {
+        "id": "hash-mismatch",
+        "exitCode": 1,
+        "checks": 3
+      },
+      {
+        "id": "forbidden-env",
+        "exitCode": 1,
+        "checks": 8
+      },
+      {
+        "id": "existing-evidence-dir",
+        "exitCode": 1,
+        "checks": 3
+      },
+      {
+        "id": "temp-out-of-bounds",
+        "exitCode": null,
+        "checks": 2
+      },
+      {
+        "id": "symlink-cleanup-refusal",
+        "exitCode": 1,
+        "checks": 9
+      },
+      {
+        "id": "initialization-failure",
+        "exitCode": 1,
+        "checks": 7
+      },
+      {
+        "id": "cleanup-failure",
+        "exitCode": 1,
+        "checks": 9
+      }
+    ],
+    "issueCount": 0
+  },
+  "npmTest": {
+    "exitCode": null,
+    "pass": -1,
+    "fail": -1,
+    "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\npm-test.stdout.txt",
+    "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\npm-test.stderr.txt"
+  },
+  "perfReports": {
+    "baselineClean": true,
+    "restoreExit": null,
+    "finalClean": true
+  },
+  "gitDiffCheck": {
+    "exitCode": 0,
+    "command": [
+      "git",
+      "-c",
+      "core.whitespace=cr-at-eol",
+      "diff",
+      "--check"
+    ]
+  },
+  "businessCodeModified": [],
+  "finalWorkingTree": "M scripts/phase-d-second-batch.mjs\n?? docs/noa-adapt-002-phase-d-evidence-harness-hardening.md\n?? docs/noa-adapt-002-phase-d-harness-validation.md\n?? reports/phase-d-evidence-runs/\n?? reports/phase-d-harness-hardening/\n?? scripts/phase-d-evidence-harness-repeat-test.mjs\n?? scripts/phase-d-harness-final-validation.mjs\n?? scripts/phase-d-harness-negative-path-proof.mjs\n?? scripts/phase-d-receipt-mapping-proof.mjs",
+  "formalEnvironmentAccess": 0,
+  "unresolvedRisks": [],
+  "issues": [
+    "H-01 no non-task modifications: [\"feature/noa-infra-001...origin/feature/noa-infra-001\"]",
+    "npm test exit: \n",
+    "npm test counts: {\"pass\":-1,\"fail\":-1}"
+  ],
+  "commands": [
+    {
+      "name": "git-head",
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 18,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-head.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-head.stderr.txt",
+      "stdoutTail": "673c107be4191b737c3c71d60847b1858b7e36d6",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-status-before",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--branch"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 19,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-status-before.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-status-before.stderr.txt",
+      "stdoutTail": "## feature/noa-infra-001...origin/feature/noa-infra-001\n M scripts/phase-d-second-batch.mjs\n?? docs/noa-adapt-002-phase-d-evidence-harness-hardening.md\n?? reports/phase-d-evidence-runs/\n?? reports/phase-d-harness-hardening/\n?? scripts/phase-d-evidence-harness-repeat-test.mjs\n?? scripts/phase-d-harness-final-validation.mjs\n?? scripts/phase-d-harness-negative-path-proof.mjs\n?? scripts/phase-d-receipt-mapping-proof.mjs",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-changed-before",
+      "command": [
+        "git",
+        "diff",
+        "--name-only"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 19,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-changed-before.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-changed-before.stderr.txt",
+      "stdoutTail": "scripts/phase-d-second-batch.mjs",
+      "stderrTail": ""
+    },
+    {
+      "name": "original-evidence-diff",
+      "command": [
+        "git",
+        "diff",
+        "--exit-code",
+        "673c107be4191b737c3c71d60847b1858b7e36d6",
+        "--",
+        "reports/phase-d-evidence"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 17,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\original-evidence-diff.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\original-evidence-diff.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "remote-head",
+      "command": [
+        "git",
+        "ls-remote",
+        "origin",
+        "refs/heads/feature/noa-infra-001"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 972,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\remote-head.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\remote-head.stderr.txt",
+      "stdoutTail": "673c107be4191b737c3c71d60847b1858b7e36d6\trefs/heads/feature/noa-infra-001",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-harness",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-second-batch.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 44,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-harness.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-harness.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-repeat-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-evidence-harness-repeat-test.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 47,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-repeat-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-repeat-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-negative-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-harness-negative-path-proof.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 46,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-negative-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-negative-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-receipt-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-receipt-mapping-proof.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 43,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-receipt-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\syntax-receipt-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "harness-normal",
+      "command": [
+        "node",
+        "scripts/phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 18401,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\harness-normal.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\harness-normal.stderr.txt",
+      "stdoutTail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021027136Z-UOLBRz\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-l3zhcm\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-qa-l3zhcm\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T021027136Z-UOLBRz\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}",
+      "stderrTail": "(node:78904) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    },
+    {
+      "name": "receipt-mapping-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-receipt-mapping-proof.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+        "--evidence-dir=D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021027136Z-UOLBRz",
+        "--out=D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\receipt-proof-2026-11-30T02-10-25-786Z.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 540,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\receipt-mapping-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\receipt-mapping-proof.stderr.txt",
+      "stdoutTail": "RECEIPT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\receipt-proof-2026-11-30T02-10-25-786Z.json",
+      "stderrTail": ""
+    },
+    {
+      "name": "repeat-run-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-evidence-harness-repeat-test.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 35832,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\repeat-run-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\repeat-run-proof.stderr.txt",
+      "stdoutTail": "REPEAT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-10-46-073Z.json\nRUN1_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021046207Z-c77Gda\nRUN2_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021103773Z-O4np35",
+      "stderrTail": ""
+    },
+    {
+      "name": "negative-path-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-harness-negative-path-proof.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 40418,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\negative-path-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\negative-path-proof.stderr.txt",
+      "stdoutTail": "NEGATIVE-PATH-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-11-21-923Z\\negative-path-proof.json",
+      "stderrTail": "(node:52756) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    },
+    {
+      "name": "perf-baseline",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 20,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-baseline.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-baseline.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "npm-test",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": null,
+      "durationMs": 3,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\npm-test.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\npm-test.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "perf-after-test",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 15,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-after-test.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-after-test.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "perf-final",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 15,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-final.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\perf-final.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-diff-check",
+      "command": [
+        "git",
+        "-c",
+        "core.whitespace=cr-at-eol",
+        "diff",
+        "--check"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 19,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-diff-check.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-diff-check.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-status-final",
+      "command": [
+        "git",
+        "status",
+        "--short"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "durationMs": 27,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-status-final.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\validation-2026-11-30T02-10-25-786Z\\commands\\git-status-final.stderr.txt",
+      "stdoutTail": "M scripts/phase-d-second-batch.mjs\n?? docs/noa-adapt-002-phase-d-evidence-harness-hardening.md\n?? docs/noa-adapt-002-phase-d-harness-validation.md\n?? reports/phase-d-evidence-runs/\n?? reports/phase-d-harness-hardening/\n?? scripts/phase-d-evidence-harness-repeat-test.mjs\n?? scripts/phase-d-harness-final-validation.mjs\n?? scripts/phase-d-harness-negative-path-proof.mjs\n?? scripts/phase-d-receipt-mapping-proof.mjs",
+      "stderrTail": ""
+    }
+  ]
+}

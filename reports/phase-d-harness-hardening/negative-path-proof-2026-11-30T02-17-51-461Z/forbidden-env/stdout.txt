@@ -1,0 +1,2 @@
+EVIDENCE_DIR D:\CODE\noa-library\reports\phase-d-evidence-runs\run-20261130T021751898Z-bkc3rr
+QA_ROOT C:\Users\kazag\AppData\Local\Temp\noa-phase-d-negative-proof-RK71eX\tmp\noa-phase-d-qa-YQ0izv

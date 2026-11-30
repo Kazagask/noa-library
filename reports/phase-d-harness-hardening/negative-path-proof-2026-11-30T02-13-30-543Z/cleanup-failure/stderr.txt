@@ -1,0 +1,5 @@
+(node:26752) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PHASE-D-SECOND-BATCH-ABORT Error: injected cleanup failure probe
+    at cleanupQaRoot (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:174:19)
+    at main (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:1056:23)

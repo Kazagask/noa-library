@@ -1,0 +1,7 @@
+PHASE-D-SECOND-BATCH-ABORT Error: refusing to overwrite existing evidence dir: D:\CODE\noa-library\reports\phase-d-evidence-runs\negative-proof-existing-2026-11-30T02-02-31-494Z
+    at assert (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:183:20)
+    at parseArgs (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:103:5)
+    at main (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:940:16)
+    at file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:1099:3
+(node:43592) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

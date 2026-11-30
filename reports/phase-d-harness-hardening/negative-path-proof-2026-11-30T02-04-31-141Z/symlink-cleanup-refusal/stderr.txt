@@ -1,0 +1,7 @@
+(node:50876) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PHASE-D-SECOND-BATCH-ABORT Error: refusing to remove QA root containing symbolic links: [{"path":"outside-symlink-probe","type":"symlink","linkTarget":"C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\outside-sentinel"}]
+    at assert (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:183:20)
+    at assertNoSymlinksUnder (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:162:3)
+    at cleanupQaRoot (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:178:3)
+    at main (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:1056:23)

@@ -1,0 +1,88 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6\\eng\\qa.sqlite",
+      "finalSha256": "a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6\\other\\qa.sqlite",
+      "finalSha256": "c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6\\restore\\qa.sqlite",
+      "finalSha256": "7cb48078a90b8a046b87df42af241280fb2bca94a0bb12a43d72899b8eecca10",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6\\generic\\qa.sqlite",
+      "finalSha256": "47a69abcfc2cd6aac291910aa33b49d5f0805a1428ff8da91dab8675ec721618",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6\\r1550\\qa.sqlite",
+      "finalSha256": "152cc13f10dd3f8e8cebd3a33018f1dea51e9bd35c67aeca5bfb282eb5a7e144",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6",
+      "removed": false,
+      "error": "injected cleanup failure probe",
+      "residualFiles": [
+        {
+          "path": "eng",
+          "type": "directory"
+        },
+        {
+          "path": "eng\\qa.sqlite",
+          "type": "file",
+          "size": 10604544,
+          "sha256": "a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd"
+        },
+        {
+          "path": "generic",
+          "type": "directory"
+        },
+        {
+          "path": "generic\\qa.sqlite",
+          "type": "file",
+          "size": 331776,
+          "sha256": "47a69abcfc2cd6aac291910aa33b49d5f0805a1428ff8da91dab8675ec721618"
+        },
+        {
+          "path": "other",
+          "type": "directory"
+        },
+        {
+          "path": "other\\qa.sqlite",
+          "type": "file",
+          "size": 327680,
+          "sha256": "c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854"
+        },
+        {
+          "path": "r1550",
+          "type": "directory"
+        },
+        {
+          "path": "r1550\\qa.sqlite",
+          "type": "file",
+          "size": 106278912,
+          "sha256": "152cc13f10dd3f8e8cebd3a33018f1dea51e9bd35c67aeca5bfb282eb5a7e144"
+        },
+        {
+          "path": "restore",
+          "type": "directory"
+        },
+        {
+          "path": "restore\\qa.sqlite",
+          "type": "file",
+          "size": 319488,
+          "sha256": "7cb48078a90b8a046b87df42af241280fb2bca94a0bb12a43d72899b8eecca10"
+        }
+      ]
+    }
+  ],
+  "aborted": false,
+  "cleanupError": "injected cleanup failure probe"
+}

@@ -1,0 +1,93 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM\\eng\\qa.sqlite",
+      "finalSha256": "1eeb2cc4e9d713b12923a5ad45d5c4b24e83b1a51079187d6bcffabe003753ca",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM\\other\\qa.sqlite",
+      "finalSha256": "cfb355ddebdcf5bf435e0b3cb21c90e15bb10ea05ee8dcb975695040bf1f94f8",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM\\restore\\qa.sqlite",
+      "finalSha256": "8c5ed56245361c05fdfecfbccf842f50be9fde864bfc09f740d01b581321364d",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM\\generic\\qa.sqlite",
+      "finalSha256": "317c364ec8a003108289d69d23e0ecfaa05689afda8a508269b9c911918621cc",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM\\r1550\\qa.sqlite",
+      "finalSha256": "2046df6c9037857a37af8fc9696bc0ca8c79547ab1f53180e901bbb4276694ba",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\noa-phase-d-qa-cQwPbM",
+      "removed": false,
+      "error": "refusing to remove QA root containing symbolic links: [{\"path\":\"outside-symlink-probe\",\"type\":\"symlink\",\"linkTarget\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-tZd6D0\\\\tmp\\\\outside-sentinel\"}]",
+      "residualFiles": [
+        {
+          "path": "eng",
+          "type": "directory"
+        },
+        {
+          "path": "eng\\qa.sqlite",
+          "type": "file",
+          "size": 10604544,
+          "sha256": "1eeb2cc4e9d713b12923a5ad45d5c4b24e83b1a51079187d6bcffabe003753ca"
+        },
+        {
+          "path": "generic",
+          "type": "directory"
+        },
+        {
+          "path": "generic\\qa.sqlite",
+          "type": "file",
+          "size": 331776,
+          "sha256": "317c364ec8a003108289d69d23e0ecfaa05689afda8a508269b9c911918621cc"
+        },
+        {
+          "path": "other",
+          "type": "directory"
+        },
+        {
+          "path": "other\\qa.sqlite",
+          "type": "file",
+          "size": 327680,
+          "sha256": "cfb355ddebdcf5bf435e0b3cb21c90e15bb10ea05ee8dcb975695040bf1f94f8"
+        },
+        {
+          "path": "outside-symlink-probe",
+          "type": "symlink",
+          "linkTarget": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-tZd6D0\\tmp\\outside-sentinel"
+        },
+        {
+          "path": "r1550",
+          "type": "directory"
+        },
+        {
+          "path": "r1550\\qa.sqlite",
+          "type": "file",
+          "size": 106278912,
+          "sha256": "2046df6c9037857a37af8fc9696bc0ca8c79547ab1f53180e901bbb4276694ba"
+        },
+        {
+          "path": "restore",
+          "type": "directory"
+        },
+        {
+          "path": "restore\\qa.sqlite",
+          "type": "file",
+          "size": 319488,
+          "sha256": "8c5ed56245361c05fdfecfbccf842f50be9fde864bfc09f740d01b581321364d"
+        }
+      ]
+    }
+  ],
+  "aborted": false,
+  "cleanupError": "refusing to remove QA root containing symbolic links: [{\"path\":\"outside-symlink-probe\",\"type\":\"symlink\",\"linkTarget\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-tZd6D0\\\\tmp\\\\outside-sentinel\"}]"
+}

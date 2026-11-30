@@ -1,0 +1,7 @@
+PHASE-D-SECOND-BATCH-ABORT Error: R1550 backup SHA-256 mismatch: expected 80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3, got 4a5ce064dcdad53b972385f9e04864705863fc8ed04fbfbac39ed16f56fe0db8 (C:\Users\kazag\AppData\Local\Temp\noa-phase-d-negative-proof-tZd6D0\tmp\bad-backup.json)
+    at assert (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:183:20)
+    at parseArgs (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:95:3)
+    at main (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:940:16)
+    at file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:1099:3
+(node:61576) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

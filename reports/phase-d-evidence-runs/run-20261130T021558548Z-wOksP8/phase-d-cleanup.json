@@ -1,0 +1,15 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-EgKPxm\\tmp\\noa-phase-d-qa-c1T9iQ\\eng\\qa.sqlite",
+      "finalSha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-EgKPxm\\tmp\\noa-phase-d-qa-c1T9iQ",
+      "removed": true
+    }
+  ],
+  "aborted": true,
+  "cleanupError": null
+}

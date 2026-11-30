@@ -2,9 +2,13 @@
 // This harness only opens disposable SQLite files under the OS temp directory.
 // It never opens formal INFRA-001 / V2 / DEMO / SAVE-481 databases or Hosted endpoints.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync,
+  symlinkSync, writeFileSync, statSync, lstatSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import './../apps/sites/src/shared-hash.ts';
 import { sha256, stableStringify } from './../packages/core/shared.ts';
@@ -20,9 +24,9 @@ import { hashText } from './../packages/core/shared.ts';
 
 const ROOT = process.cwd();
 const SITES = join(ROOT, 'apps', 'sites');
-const EVIDENCE = join(ROOT, 'reports', 'phase-d-evidence');
-const qaRoot = join(tmpdir(), 'noa-phase-d-qa-isolated');
-const BACKUP = join(ROOT, 'backups', 'R1550', 'noa-library-backup.json');
+const EVIDENCE_ROOT = join(ROOT, 'reports', 'phase-d-evidence-runs');
+const QA_TEMP_PREFIX = 'noa-phase-d-qa-';
+const EXPECTED_BACKUP_SHA256 = '80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3';
 
 const QA = Object.freeze({
   engOwner: 'QA-ADAPT-002-ENG',
@@ -48,25 +52,132 @@ const FORBIDDEN_ENV = [
 ];
 
 const results = [];
-const dbPaths = [];
+const openDbs = [];
 const cleanupLog = [];
+let EVIDENCE = null;
+let qaRoot = null;
 
 function shaFile(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
-function hashDir(dir) {
-  const out = {};
-  if (!existsSync(dir)) return out;
-  for (const name of readdirSync(dir).sort()) {
-    const p = join(dir, name);
-    if (statSync(p).isFile()) out[name] = shaFile(p);
+function safeShaFile(path) {
+  try {
+    return path && existsSync(path) && statSync(path).isFile() ? shaFile(path) : null;
+  } catch {
+    return null;
   }
-  return { files: out, digest: sha256(stableStringify(out)) };
 }
 function writeJson(name, value) {
+  assert(EVIDENCE, 'evidence directory is not initialized');
   const path = join(EVIDENCE, name);
-  writeFileSync(path, JSON.stringify(value, null, 2) + '\n', 'utf8');
+  writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
   return path;
+}
+function parseArgs(argv) {
+  let backupArg = null;
+  let evidenceArg = null;
+  let symlinkProbeArg = null;
+  let initFailureProbe = false;
+  let cleanupFailureProbe = false;
+  for (const arg of argv) {
+    if (arg.startsWith('--backup=')) backupArg = arg.slice('--backup='.length);
+    else if (arg.startsWith('--evidence-dir=')) evidenceArg = arg.slice('--evidence-dir='.length);
+    else if (arg.startsWith('--symlink-cleanup-probe=')) symlinkProbeArg = arg.slice('--symlink-cleanup-probe='.length);
+    else if (arg === '--init-failure-probe') initFailureProbe = true;
+    else if (arg === '--cleanup-failure-probe') cleanupFailureProbe = true;
+    else throw new Error(`unsupported argument: ${arg}`);
+  }
+  assert(backupArg, 'R1550 backup is an external prerequisite: pass --backup=<path>');
+  const backupPath = resolve(ROOT, backupArg);
+  assert(existsSync(backupPath) && statSync(backupPath).isFile(),
+    `R1550 backup missing or not a file: ${backupPath}`);
+  const backupSha256 = shaFile(backupPath);
+  assert(backupSha256 === EXPECTED_BACKUP_SHA256,
+    `R1550 backup SHA-256 mismatch: expected ${EXPECTED_BACKUP_SHA256}, got ${backupSha256} (${backupPath})`);
+
+  let evidenceDir = null;
+  if (evidenceArg) {
+    evidenceDir = resolve(ROOT, evidenceArg);
+    assert(dirname(evidenceDir) === EVIDENCE_ROOT,
+      `explicit evidence dir must be a direct child of ${EVIDENCE_ROOT}: ${evidenceDir}`);
+    assert(!existsSync(evidenceDir), `refusing to overwrite existing evidence dir: ${evidenceDir}`);
+  }
+  const symlinkProbeTarget = symlinkProbeArg ? resolve(ROOT, symlinkProbeArg) : null;
+  if (symlinkProbeTarget) {
+    assert(existsSync(symlinkProbeTarget) && statSync(symlinkProbeTarget).isDirectory(),
+      `symlink cleanup probe target must be an existing directory: ${symlinkProbeTarget}`);
+  }
+  return {
+    backupPath, backupSha256, expectedBackupSha256: EXPECTED_BACKUP_SHA256, evidenceDir,
+    symlinkProbeTarget, initFailureProbe, cleanupFailureProbe
+  };
+}
+function createEvidenceDir(requested) {
+  mkdirSync(EVIDENCE_ROOT, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '').replace('T', 'T').replace('Z', 'Z');
+  const dir = requested
+    ? (mkdirSync(requested), requested)
+    : mkdtempSync(join(EVIDENCE_ROOT, `run-${stamp}-`));
+  EVIDENCE = dir;
+  console.log('EVIDENCE_DIR', EVIDENCE);
+  return dir;
+}
+function createQaRoot() {
+  qaRoot = mkdtempSync(join(tmpdir(), QA_TEMP_PREFIX));
+  console.log('QA_ROOT', qaRoot);
+  return qaRoot;
+}
+function assertOwnedQaRoot(dir) {
+  assert(dir, 'QA temp root is not set');
+  const abs = resolve(dir);
+  assert(dirname(abs) === resolve(tmpdir()), `refusing to remove QA root outside OS temp: ${abs}`);
+  assert(basename(abs).startsWith(QA_TEMP_PREFIX), `refusing to remove unowned QA root: ${abs}`);
+  const stat = lstatSync(abs);
+  assert(stat.isDirectory() && !stat.isSymbolicLink(), `refusing to remove non-directory QA root: ${abs}`);
+  return abs;
+}
+function walkEntries(dir, root = dir, out = []) {
+  for (const name of readdirSync(dir).sort()) {
+    const path = join(dir, name);
+    const stat = lstatSync(path);
+    const relative = relativePath(root, path);
+    if (stat.isSymbolicLink()) {
+      out.push({ path: relative, type: 'symlink', linkTarget: readlinkSync(path) });
+    } else if (stat.isDirectory()) {
+      out.push({ path: relative, type: 'directory' });
+      walkEntries(path, root, out);
+    } else {
+      out.push({ path: relative, type: 'file', size: stat.size, sha256: safeShaFile(path) });
+    }
+  }
+  return out;
+}
+function relativePath(root, path) {
+  const r = resolve(root);
+  const p = resolve(path);
+  return p === r ? '.' : p.slice(r.length + 1);
+}
+function assertNoSymlinksUnder(dir) {
+  const links = walkEntries(dir).filter(entry => entry.type === 'symlink');
+  assert(links.length === 0, `refusing to remove QA root containing symbolic links: ${JSON.stringify(links)}`);
+}
+function installSymlinkProbe(root, target) {
+  const link = join(root, 'outside-symlink-probe');
+  symlinkSync(target, link, 'junction');
+  assert(lstatSync(link).isSymbolicLink(), `symlink cleanup probe was not installed: ${link}`);
+  return { link, target };
+}
+function cleanupQaRoot(options = {}) {
+  if (!qaRoot || !existsSync(qaRoot)) return { path: qaRoot, removed: !qaRoot || !existsSync(qaRoot) };
+  const abs = assertOwnedQaRoot(qaRoot);
+  if (options.cleanupFailureProbe) {
+    const error = new Error('injected cleanup failure probe');
+    error.residualFiles = walkEntries(abs);
+    throw error;
+  }
+  assertNoSymlinksUnder(abs);
+  rmSync(abs, { recursive: true, force: false });
+  return { path: abs, removed: !existsSync(abs) };
 }
 function assert(cond, message) {
   if (!cond) throw new Error(message);
@@ -147,10 +258,12 @@ function record({ caseId, fixtureId, db, scope, initial, request, response, sql 
 }
 
 function makeDb(name, owner, campaignId, doc, opts = {}) {
+  assert(qaRoot, 'QA temp root is not initialized');
   const dir = join(qaRoot, name);
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'qa.sqlite');
   const db = new D1Sqlite(path);
+  openDbs.push(db);
   instrument(db);
   applyMigrations(db, SITES);
   db.path = path;
@@ -191,8 +304,37 @@ function rewriteScopeDeep(value, from, to, seen = new WeakSet()) {
   return out;
 }
 
-function buildHistoricalQaDocument() {
-  const raw = readFileSync(BACKUP, 'utf8');
+function receiptIdentity(value, key) {
+  const receipt = value?.receipt ?? value;
+  const parts = String(key).split(':');
+  return {
+    id: String(receipt?.id ?? parts.slice(2).join(':')),
+    campaignId: String(receipt?.campaignId ?? parts[0] ?? ''),
+    worldlineId: String(receipt?.worldlineId ?? parts[1] ?? '')
+  };
+}
+function expectedTransformedKey(key, from, to) {
+  const prefix = `${from.campaignId}:${from.worldlineId}:`;
+  return key.startsWith(prefix)
+    ? key.replace(prefix, `${to.campaignId}:${to.worldlineId}:`)
+    : key;
+}
+function collectFieldValues(value, field, out = [], seen = new WeakSet()) {
+  if (value === null || typeof value !== 'object') return out;
+  if (seen.has(value)) return out;
+  seen.add(value);
+  for (const [key, child] of Object.entries(value)) {
+    if (key === field) out.push(stableStringify(child));
+    else if (child && typeof child === 'object') collectFieldValues(child, field, out, seen);
+  }
+  return out;
+}
+function canonicalHash(value) {
+  return sha256(stableStringify(value));
+}
+
+function buildHistoricalQaDocument(backupPath, backupSha256) {
+  const raw = readFileSync(backupPath, 'utf8');
   const backup = JSON.parse(raw);
   const doc = structuredClone(backup.document);
   const from = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
@@ -215,11 +357,120 @@ function buildHistoricalQaDocument() {
     const newKey = key.startsWith(`${from.campaignId}:${from.worldlineId}:`)
       ? key.replace(`${from.campaignId}:${from.worldlineId}:`, `${to.campaignId}:${to.worldlineId}:`)
       : key;
-    receipts[newKey] = value;
+    receipts[newKey] = value && typeof value === 'object'
+      ? { ...value, historicalSourceScope: from }
+      : value;
   }
   doc.receipts = receipts;
 
   const transformed = rewriteScopeDeep(doc, from, to);
+  const originalReceipts = backup.document.receipts ?? {};
+  const transformedReceipts = transformed.receipts ?? {};
+  const receiptValues = Object.values(transformedReceipts);
+
+  const originalKeys = Object.keys(originalReceipts);
+  const transformedKeys = Object.keys(transformedReceipts);
+  const expectedKeys = originalKeys.map(key => expectedTransformedKey(key, from, to));
+  const expectedKeySet = new Set(expectedKeys);
+  const extraTransformedKeys = transformedKeys.filter(key => !expectedKeySet.has(key));
+  const originalIds = originalKeys.map(key => receiptIdentity(originalReceipts[key], key).id);
+  const transformedIds = transformedKeys.map(key => receiptIdentity(transformedReceipts[key], key).id);
+  const countDuplicates = values => values.length - new Set(values).size;
+
+  const receiptChecks = originalKeys.map((originalKey, index) => {
+    const originalValue = originalReceipts[originalKey];
+    const expectedKey = expectedKeys[index];
+    const transformedValue = transformedReceipts[expectedKey];
+    const original = receiptIdentity(originalValue, originalKey);
+    const issues = [];
+    if (!transformedValue) {
+      issues.push('missing_transformed_receipt');
+      return {
+        index, originalKey, expectedTransformedKey: expectedKey, transformedKey: null,
+        originalId: original.id, transformedId: null,
+        originalScope: { campaignId: original.campaignId, worldlineId: original.worldlineId },
+        expectedSourceScope: null, actualSourceScope: null,
+        originalContentSha256: canonicalHash(originalValue), reversedContentSha256: null,
+        sourceRefValuesUnchanged: false, sourceEventIdValuesUnchanged: false,
+        keyMappedCorrectly: false, idUnchanged: false, contentUnchangedAfterScopeReversal: false,
+        sourceScopeCorrect: false, missing: true, verified: false, issues
+      };
+    }
+    const transformed = receiptIdentity(transformedValue, expectedKey);
+    const reversed = rewriteScopeDeep(
+      Object.fromEntries(Object.entries(transformedValue).filter(([key]) => key !== 'historicalSourceScope')),
+      to, from, new WeakSet()
+    );
+    const sourceProven = original.campaignId === from.campaignId && original.worldlineId === from.worldlineId;
+    const expectedScope = sourceProven ? from : null;
+    const actualScope = transformedValue.historicalSourceScope ?? null;
+    const originalDigest = canonicalHash(originalValue);
+    const reversedDigest = canonicalHash(reversed);
+    const originalRefs = collectFieldValues(originalValue, 'sourceRef').sort();
+    const reversedRefs = collectFieldValues(reversed, 'sourceRef').sort();
+    const originalEventIds = collectFieldValues(originalValue, 'sourceEventId').sort();
+    const reversedEventIds = collectFieldValues(reversed, 'sourceEventId').sort();
+    const sourceRefUnchanged = JSON.stringify(originalRefs) === JSON.stringify(reversedRefs);
+    const sourceEventIdUnchanged = JSON.stringify(originalEventIds) === JSON.stringify(reversedEventIds);
+    const keyMappedCorrectly = transformedKeys.includes(expectedKey);
+    const idUnchanged = original.id === transformed.id;
+    const contentUnchanged = originalDigest === reversedDigest;
+    const scopeCorrect = Boolean(sourceProven && actualScope &&
+      actualScope.campaignId === from.campaignId && actualScope.worldlineId === from.worldlineId);
+
+    if (!keyMappedCorrectly) issues.push('key_mapping_mismatch');
+    if (!idUnchanged) issues.push('receipt_id_changed');
+    if (!contentUnchanged) issues.push('content_changed_beyond_scope_mapping');
+    if (!sourceRefUnchanged) issues.push('sourceRef_changed');
+    if (!sourceEventIdUnchanged) issues.push('sourceEventId_changed');
+    if (!sourceProven) issues.push('original_scope_not_proven');
+    else if (!scopeCorrect) issues.push('source_scope_mismatch');
+    if (originalIds.filter(id => id === original.id).length > 1) issues.push('duplicate_original_id');
+    if (transformedIds.filter(id => id === transformed.id).length > 1) issues.push('duplicate_transformed_id');
+    if (expectedKeys.filter(key => key === expectedKey).length > 1) issues.push('duplicate_transformed_key');
+
+    return {
+      index, originalKey, expectedTransformedKey: expectedKey,
+      transformedKey: transformedKeys.includes(expectedKey) ? expectedKey : null,
+      originalId: original.id, transformedId: transformed.id,
+      originalScope: { campaignId: original.campaignId, worldlineId: original.worldlineId },
+      expectedSourceScope: expectedScope,
+      actualSourceScope: actualScope,
+      originalContentSha256: originalDigest,
+      reversedContentSha256: reversedDigest,
+      sourceRefValues: originalRefs,
+      sourceEventIdValues: originalEventIds,
+      sourceRefValuesUnchanged: sourceRefUnchanged,
+      sourceEventIdValuesUnchanged: sourceEventIdUnchanged,
+      keyMappedCorrectly, idUnchanged,
+      contentUnchangedAfterScopeReversal: contentUnchanged,
+      sourceScopeCorrect: scopeCorrect,
+      missing: false,
+      verified: issues.length === 0,
+      issues
+    };
+  });
+
+  const receiptValidationSummary = {
+    totalOriginal: originalKeys.length,
+    totalTransformed: transformedKeys.length,
+    traversed: receiptChecks.length,
+    verified: receiptChecks.filter(row => row.verified).length,
+    missing: receiptChecks.filter(row => row.missing).length,
+    errors: receiptChecks.filter(row => row.issues.some(issue => issue !== 'original_scope_not_proven')).length,
+    unverified: receiptChecks.filter(row => row.issues.includes('original_scope_not_proven')).length,
+    duplicateOriginalIds: countDuplicates(originalIds),
+    duplicateTransformedIds: countDuplicates(transformedIds),
+    duplicateTransformedKeys: expectedKeys.length - expectedKeySet.size,
+    extraTransformedKeys: extraTransformedKeys.length,
+    digest: sha256(stableStringify(receiptChecks))
+  };
+  assert(receiptValidationSummary.totalOriginal > 0, 'no receipts found in R1550 backup');
+  assert(receiptValues.length > 0 && receiptValues.every(value =>
+    value?.historicalSourceScope?.campaignId === from.campaignId &&
+    value?.historicalSourceScope?.worldlineId === from.worldlineId),
+  'every historical receipt must carry historicalSourceScope');
+  const receiptValidation = { summary: receiptValidationSummary, results: receiptChecks };
   for (const child of Object.values(transformed.campaigns ?? {})) {
     for (const worldline of Object.values(child.lines ?? {})) {
       for (const [family, key] of [['entities', 'id'], ['relations', 'id'], ['episodes', 'id']]) {
@@ -230,8 +481,8 @@ function buildHistoricalQaDocument() {
     }
   }
   return {
-    sourceFile: BACKUP,
-    sourceSha256: shaFile(BACKUP),
+    sourceFile: backupPath,
+    sourceSha256: backupSha256,
     sourceDocumentSha256: sha256(stableStringify(backup.document)),
     transformedDocumentSha256: sha256(stableStringify(transformed)),
     mapping: {
@@ -241,9 +492,11 @@ function buildHistoricalQaDocument() {
       altWorldline: QA.altWorldline,
       preserved: ['episode/relation/event/receipt IDs', 'sourceEventId', 'sourceRef strings', 'all document bodies except scope fields'],
       addedField: 'historicalSourceScope on events/receipts/memory docs',
+      receiptScopesAdded: receiptValues.length,
       note: 'Namespace remap only; no fact or sourceRef content was rewritten. This is a derived QA copy, not the formal archive.'
     },
     sourceVersion: String(backup.manifest?.sourceVersion ?? '99'),
+    receiptValidation,
     document: transformed
   };
 }
@@ -325,7 +578,7 @@ async function runEng01(engDb, otherDb) {
     ],
     verdict: 'SYNTHETIC PASS',
     reason: 'All growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -359,7 +612,7 @@ async function runEng02(engDb) {
     request: requests, response: responses, sql,
     assertions: [['budget <= 128 rejected', 'PASS'], ['non-fitting budgets rejected with explicit budget_too_small', 'PASS'], ['mandatory core complete at normal budget 4000', 'PASS'], ['no silent incomplete success', 'PASS']],
     verdict: 'SYNTHETIC PASS', reason: 'Synthetic persona in isolated QA DB.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -395,7 +648,7 @@ async function runEng03(engDb, histDb) {
     assertions: [['R1550 baseline 10/2/8 re-confirmed', 'PASS'], ['history did not overwrite authoritative 8', 'PASS']],
     verdict: 'SYNTHETIC PASS',
     reason: 'Real baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -425,7 +678,7 @@ async function runEng04(engDb) {
     stateDiff: { coreBefore: before.data.core, coreAfter: after.data.core, revisionBefore: before.data.revision, revisionAfter: after.data.revision },
     assertions: [['narrative text did not change core', 'PASS'], ['GM access denied without policy', 'PASS'], ['unsupported patch rejected', 'PASS']],
     verdict: 'SYNTHETIC PASS', reason: 'Synthetic injection fixture in isolated QA DB.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -451,7 +704,7 @@ async function runEng05(engDb) {
     assertions: [['QA fixture write succeeded', 'PASS'], ['QA replay is idempotent', 'PASS'], ['formal baseline compared without formal access', 'BLOCKED']],
     verdict: 'BLOCKED',
     reason: 'Formal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -482,7 +735,7 @@ async function runEng06(engDb, restoreDb) {
     stateDiff: { sourceCampaignHash: sha256(sourceDoc.campaigns), targetCampaignHash: sha256(targetDoc.campaigns), sameCampaigns, sameCheckpoints },
     assertions: [['archive integrity hash verified', 'PASS'], ['restore to another QA DB consistent', 'PASS'], ['formal DB restore never attempted', 'PASS']],
     verdict: 'SYNTHETIC PASS', reason: 'Archive/DR verified between two disposable QA DBs using synthetic fixture.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -526,7 +779,7 @@ async function runEng07(genericDb, engDb) {
     stateDiff: { revisionBefore: before.data.revision, revisionAfter: after.data.revision },
     assertions: [['non-NOA persona lifecycle', 'PASS'], ['revision and idempotency', 'PASS'], ['scope isolation', 'PASS'], ['no NOA-specific hardcoding', 'PASS']],
     verdict: 'SYNTHETIC PASS', reason: 'Non-NOA synthetic persona fixture; cannot count as real RPG PASS.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -549,7 +802,7 @@ function rpgEvidence(caseId, fixtureId, db, scope, request, response, assertions
     sql: [].concat(response.queries ?? [], response.playerQueries ?? [], response.gmQueries ?? []).flatMap(q => q.sql ?? []),
     actualReads: { basis: 'coverage.rowsRead from adapter', note: 'not database scan cost' },
     assertions, verdict, reason,
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -632,7 +885,7 @@ async function runRpg03(histDb) {
     sql: [],
     assertions: [['event order traceable', 'PASS'], ['state change 10/2/8 traceable', 'PASS'], ['patch distinguished from original', 'PASS'], ['alternate QA worldline isolated', 'PASS'], ['complete original user question list', 'BLOCKED']],
     verdict: 'BLOCKED', reason: 'Samples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.',
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
@@ -679,62 +932,106 @@ async function runRpg03B(histDb) {
     ],
     verdict: rawGraphHasGroupEdge && (!graphHasGroupEdge || zeroHitQuestions.length > 0) ? 'FAIL' : 'BLOCKED',
     reason: `Observed this round in isolated QA copy: ${zeroHitQuestions.length}/${questions.length} required questions returned zero Recall hits; raw adjacency contains the exact group relation row (${adjacency.results.length} rows matched the bounded probe) but memory_traverse surfaced ${traverse.data?.edges?.length ?? 0} edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.`,
-    repro: 'node scripts/phase-d-second-batch.mjs'
+    repro: 'node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>'
   });
 }
 
 async function main() {
-  mkdirSync(EVIDENCE, { recursive: true });
-  rmSync(qaRoot, { recursive: true, force: true });
-  mkdirSync(qaRoot, { recursive: true });
-
-  const env = {};
-  for (const key of FORBIDDEN_ENV) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-    assert(value === undefined, `forbidden env var must be unset: ${key}=${value}`);
-  }
-  const historical = buildHistoricalQaDocument();
-  writeJson('phase-d-source-mapping.json', {
-    sourceFile: historical.sourceFile, sourceSha256: historical.sourceSha256,
-    sourceDocumentSha256: historical.sourceDocumentSha256,
-    transformedDocumentSha256: historical.transformedDocumentSha256,
-    mapping: historical.mapping, sourceVersion: historical.sourceVersion
+  const args = parseArgs(process.argv.slice(2));
+  const evidenceDir = createEvidenceDir(args.evidenceDir);
+  writeJson('run-manifest.json', {
+    generatedAt: new Date().toISOString(),
+    script: join(ROOT, 'scripts', 'phase-d-second-batch.mjs'),
+    scriptSha256: shaFile(join(ROOT, 'scripts', 'phase-d-second-batch.mjs')),
+    evidenceDir,
+    evidenceRoot: EVIDENCE_ROOT,
+    originalEvidenceDir: join(ROOT, 'reports', 'phase-d-evidence'),
+    backup: {
+      path: args.backupPath,
+      sha256: args.backupSha256,
+      expectedSha256: args.expectedBackupSha256,
+      role: 'external prerequisite input; not generated by this harness'
+    },
+    safety: {
+      tempRoot: 'unique per run via mkdtempSync; only the exact owned directory is removed',
+      evidenceDir: 'new unique directory per run; existing directories are never written or removed'
+    }
   });
 
-  const engDb = makeDb('eng', QA.engOwner, QA.engCampaign, null); checkpointHash(engDb);
-  await activate(engDb, qaSeed(QA.engCampaign, QA.worldline), { frozen: 0 });
-  const otherDb = makeDb('other', QA.otherOwner, QA.otherCampaign, null); checkpointHash(otherDb);
-  const otherDoc = qaSeed(QA.otherCampaign, QA.worldline); otherDoc.persona.id = 'QA-PERSONA-BETA';
-  await activate(otherDb, otherDoc, { frozen: 0 });
-  const restoreDb = makeDb('restore', QA.restoreOwner, QA.engCampaign, null); checkpointHash(restoreDb);
-  const genericDb = makeDb('generic', QA.genericOwner, QA.genericCampaign, null); checkpointHash(genericDb);
-  const histDb = makeDb('r1550', QA.r1550Owner, QA.r1550Campaign, null);
-  histDb.sourceSha256 = historical.sourceSha256;
-  await activate(histDb, historical.document, { frozen: 1, sourceVersion: historical.sourceVersion });
-  checkpointHash(histDb);
-
-  const preflight = {
-    generatedAt: new Date().toISOString(),
-    baseline: '47f227e5b4d484d75c7c654e5d3d6f88a714c495',
-    qaRoot,
-    envForbidden: env,
-    token: QA.token,
-    actor: QA.actor,
-    databases: [engDb, otherDb, restoreDb, genericDb, histDb].map(db => ({
-      path: db.path, dir: db.dir, sha256: db.initialSha, owner: db.owner,
-      campaignId: db.campaignId, worldlineId: db.worldlineId
-    })),
-    historicalSource: { file: historical.sourceFile, sha256: historical.sourceSha256, mapping: historical.mapping },
-    authority: 'Each QA DB has its own noa_authority_pointer; historical copy is frozen=1; zzz_activate.sql and unfreezeAuthority were never called.',
-    formalAccess: 'No formal INFRA-001 / V2 / DEMO / SAVE-481 database, D1 binding, authority pointer or archive was opened, queried or written.',
-    cleanup: 'All QA DB files are under the disposable temp root and are removed at the end of this script.'
-  };
-  writeJson('phase-d-preflight.json', preflight);
-  console.log('PREFLIGHT OK', JSON.stringify({ qaRoot, databases: preflight.databases.length }));
-
   let executionError = null;
+  let cleanupError = null;
   try {
+    qaRoot = createQaRoot();
+    if (args.symlinkProbeTarget) {
+      console.log('SYMLINK_PROBE', JSON.stringify(installSymlinkProbe(qaRoot, args.symlinkProbeTarget)));
+    }
+
+    const env = {};
+    for (const key of FORBIDDEN_ENV) {
+      const value = process.env[key];
+      if (value !== undefined) env[key] = value;
+      assert(value === undefined, `forbidden env var must be unset: ${key}=${value}`);
+    }
+    const historical = buildHistoricalQaDocument(args.backupPath, args.backupSha256);
+    const receiptSummary = historical.receiptValidation.summary;
+    assert(receiptSummary.totalOriginal === receiptSummary.traversed &&
+      receiptSummary.totalOriginal === receiptSummary.totalTransformed &&
+      receiptSummary.verified === receiptSummary.totalOriginal &&
+      receiptSummary.missing === 0 && receiptSummary.errors === 0 &&
+      receiptSummary.unverified === 0 &&
+      receiptSummary.duplicateOriginalIds === 0 &&
+      receiptSummary.duplicateTransformedIds === 0 &&
+      receiptSummary.duplicateTransformedKeys === 0 &&
+      receiptSummary.extraTransformedKeys === 0,
+    `receipt source validation failed: ${JSON.stringify(receiptSummary)}`);
+    writeJson('receipt-source-validation.json', historical.receiptValidation);
+    writeJson('phase-d-source-mapping.json', {
+      sourceFile: historical.sourceFile, sourceSha256: historical.sourceSha256,
+      sourceDocumentSha256: historical.sourceDocumentSha256,
+      transformedDocumentSha256: historical.transformedDocumentSha256,
+      mapping: historical.mapping, sourceVersion: historical.sourceVersion,
+      receiptValidationSummary: receiptSummary
+    });
+
+    const engDb = makeDb('eng', QA.engOwner, QA.engCampaign, null); checkpointHash(engDb);
+    if (args.initFailureProbe) throw new Error('injected initialization failure probe after first DB creation');
+    await activate(engDb, qaSeed(QA.engCampaign, QA.worldline), { frozen: 0 });
+    const otherDb = makeDb('other', QA.otherOwner, QA.otherCampaign, null); checkpointHash(otherDb);
+    const otherDoc = qaSeed(QA.otherCampaign, QA.worldline); otherDoc.persona.id = 'QA-PERSONA-BETA';
+    await activate(otherDb, otherDoc, { frozen: 0 });
+    const restoreDb = makeDb('restore', QA.restoreOwner, QA.engCampaign, null); checkpointHash(restoreDb);
+    const genericDb = makeDb('generic', QA.genericOwner, QA.genericCampaign, null); checkpointHash(genericDb);
+    const histDb = makeDb('r1550', QA.r1550Owner, QA.r1550Campaign, null);
+    histDb.sourceSha256 = historical.sourceSha256;
+    await activate(histDb, historical.document, { frozen: 1, sourceVersion: historical.sourceVersion });
+    checkpointHash(histDb);
+
+    const preflight = {
+      generatedAt: new Date().toISOString(),
+      baseline: '47f227e5b4d484d75c7c654e5d3d6f88a714c495',
+      evidenceDir, qaRoot,
+      envForbidden: env,
+      token: QA.token,
+      actor: QA.actor,
+      databases: [engDb, otherDb, restoreDb, genericDb, histDb].map(db => ({
+        path: db.path, dir: db.dir, sha256: db.initialSha, owner: db.owner,
+        campaignId: db.campaignId, worldlineId: db.worldlineId
+      })),
+      historicalSource: {
+        file: historical.sourceFile, sha256: historical.sourceSha256,
+        expectedSha256: args.expectedBackupSha256,
+        externalPrerequisite: true,
+        receiptScopeCount: historical.mapping.receiptScopesAdded,
+        receiptValidationSummary: receiptSummary,
+        mapping: historical.mapping
+      },
+      authority: 'Each QA DB has its own noa_authority_pointer; historical copy is frozen=1; zzz_activate.sql and unfreezeAuthority were never called.',
+      formalAccess: 'No formal INFRA-001 / V2 / DEMO / SAVE-481 database, D1 binding, authority pointer or archive was opened, queried or written.',
+      cleanup: 'Every QA DB, including those created during initialization, is registered immediately and removed from this run-specific temp root in finally; evidence is written only to a new run-specific directory.'
+    };
+    writeJson('phase-d-preflight.json', preflight);
+    console.log('PREFLIGHT OK', JSON.stringify({ qaRoot, evidenceDir, databases: preflight.databases.length }));
+
     await runEng01(engDb, otherDb);
     await runEng02(engDb);
     await runEng03(engDb, histDb);
@@ -749,23 +1046,58 @@ async function main() {
   } catch (error) {
     executionError = error;
   } finally {
-    for (const db of [engDb, otherDb, restoreDb, genericDb, histDb]) {
+    for (const db of openDbs) {
       try { db.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch {}
-      db.close();
-      cleanupLog.push({ path: db.path, finalSha256: shaFile(db.path) });
+      let closeError = null;
+      try { db.close(); } catch (error) { closeError = String(error?.message ?? error); }
+      cleanupLog.push({ path: db.path, finalSha256: safeShaFile(db.path), closeError });
     }
-    rmSync(qaRoot, { recursive: true, force: true });
-    cleanupLog.push({ path: qaRoot, removed: !existsSync(qaRoot) });
-    writeJson('phase-d-cleanup.json', { cleanup: cleanupLog, aborted: Boolean(executionError) });
+    try {
+      cleanupLog.push(cleanupQaRoot({ cleanupFailureProbe: args.cleanupFailureProbe }));
+    } catch (error) {
+      cleanupError = error;
+      let residualFiles = error?.residualFiles;
+      if (!residualFiles && qaRoot && existsSync(qaRoot)) {
+        try { residualFiles = walkEntries(qaRoot); } catch { residualFiles = null; }
+      }
+      cleanupLog.push({
+        path: qaRoot,
+        removed: Boolean(qaRoot) && !existsSync(qaRoot),
+        error: String(error?.message ?? error),
+        residualFiles
+      });
+    }
+    try {
+      writeJson('phase-d-cleanup.json', {
+        cleanup: cleanupLog,
+        aborted: Boolean(executionError),
+        cleanupError: cleanupError ? String(cleanupError?.message ?? cleanupError) : null
+      });
+    } catch (error) {
+      if (!cleanupError) cleanupError = error;
+      console.error('CLEANUP_EVIDENCE_WRITE_FAILED', error?.stack ?? String(error));
+    }
   }
   if (executionError) throw executionError;
+  if (cleanupError) throw cleanupError;
   const stats = {};
   for (const r of results) stats[r.verdict] = (stats[r.verdict] ?? 0) + 1;
-  writeJson('phase-d-summary.json', { stats, results, cleanup: cleanupLog, formalAccess: 0 });
+  writeJson('phase-d-summary.json', {
+    stats, results, cleanup: cleanupLog, formalAccess: 0,
+    evidenceDir, qaRootRemoved: !qaRoot || !existsSync(qaRoot)
+  });
   console.log('SUMMARY', JSON.stringify(stats));
 }
 
-main().catch(error => {
-  console.error('PHASE-D-SECOND-BATCH-ABORT', error?.stack ?? String(error));
-  process.exitCode = 1;
+export const __phaseDHarnessTest = Object.freeze({
+  assertOwnedQaRoot, assertNoSymlinksUnder, walkEntries, writeJson,
+  EXPECTED_BACKUP_SHA256, EVIDENCE_ROOT, QA_TEMP_PREFIX, FORBIDDEN_ENV
 });
+
+const invoked = process.argv[1] ? resolve(process.argv[1]) : null;
+if (invoked && import.meta.url === pathToFileURL(invoked).href) {
+  main().catch(error => {
+    console.error('PHASE-D-SECOND-BATCH-ABORT', error?.stack ?? String(error));
+    process.exitCode = 1;
+  });
+}

@@ -1,0 +1,736 @@
+{
+  "caseId": "ENG-01",
+  "fixtureId": "QA-ENG01-GROWTH",
+  "dbIdentity": {
+    "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NUYQ3z\\tmp\\noa-phase-d-qa-gF62Ot\\eng\\qa.sqlite",
+    "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515"
+  },
+  "owner": "QA-ADAPT-002-ENG",
+  "scope": {
+    "campaignId": "QA-ENG",
+    "worldlineId": "wl-qa",
+    "personaId": "noa"
+  },
+  "initial": {
+    "historyCounts": [
+      100,
+      1000,
+      10000
+    ],
+    "synthetic": true
+  },
+  "request": {
+    "calls": [
+      "personaLoadV3 core",
+      "part='inventory'",
+      "part='artifacts'",
+      "cross-type cursor",
+      "cross-persona cursor"
+    ]
+  },
+  "response": {
+    "growth": [
+      {
+        "count": 100,
+        "core": {
+          "bytes": 3407,
+          "read": {
+            "mode": "bounded-probe",
+            "sqlStrategy": "index-range LIMIT 1 per history collection; no COUNT(*)",
+            "returnedRows": 3,
+            "sqlRows": 3,
+            "documentReads": 2,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "refs": {
+            "ledger": {
+              "tool": "persona_load",
+              "part": "inventory",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "episodes": {
+              "tool": "persona_load",
+              "part": "episodes",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmVwaXNvZGVzJTIyJTJDJTIya2V5JTIyJTNBJTIyMDAwMDAwMDAwMDAwMDAwMCUyMiU3RA=="
+            },
+            "artifacts": {
+              "tool": "persona_load",
+              "part": "artifacts",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "binding": null
+          }
+        },
+        "ledger": {
+          "bytes": 2711,
+          "returned": 20,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 20,
+            "sqlRows": 21,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMTklMjIlN0Q="
+        },
+        "artifacts": {
+          "bytes": 3820,
+          "returned": 9,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 9,
+            "sqlRows": 10,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDglMjIlN0Q="
+        },
+        "sql": [
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "episodes",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                21
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                10
+              ]
+            ]
+          }
+        ],
+        "explain": [
+          {
+            "id": 6,
+            "parent": 0,
+            "notused": 47,
+            "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+          }
+        ]
+      },
+      {
+        "count": 1000,
+        "core": {
+          "bytes": 3407,
+          "read": {
+            "mode": "bounded-probe",
+            "sqlStrategy": "index-range LIMIT 1 per history collection; no COUNT(*)",
+            "returnedRows": 3,
+            "sqlRows": 3,
+            "documentReads": 2,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "refs": {
+            "ledger": {
+              "tool": "persona_load",
+              "part": "inventory",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "episodes": {
+              "tool": "persona_load",
+              "part": "episodes",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmVwaXNvZGVzJTIyJTJDJTIya2V5JTIyJTNBJTIyMDAwMDAwMDAwMDAwMDAwMCUyMiU3RA=="
+            },
+            "artifacts": {
+              "tool": "persona_load",
+              "part": "artifacts",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "binding": null
+          }
+        },
+        "ledger": {
+          "bytes": 2711,
+          "returned": 20,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 20,
+            "sqlRows": 21,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMTklMjIlN0Q="
+        },
+        "artifacts": {
+          "bytes": 3820,
+          "returned": 9,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 9,
+            "sqlRows": 10,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDglMjIlN0Q="
+        },
+        "sql": [
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "episodes",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                21
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                10
+              ]
+            ]
+          }
+        ],
+        "explain": [
+          {
+            "id": 6,
+            "parent": 0,
+            "notused": 47,
+            "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+          }
+        ]
+      },
+      {
+        "count": 10000,
+        "core": {
+          "bytes": 3407,
+          "read": {
+            "mode": "bounded-probe",
+            "sqlStrategy": "index-range LIMIT 1 per history collection; no COUNT(*)",
+            "returnedRows": 3,
+            "sqlRows": 3,
+            "documentReads": 2,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "refs": {
+            "ledger": {
+              "tool": "persona_load",
+              "part": "inventory",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "episodes": {
+              "tool": "persona_load",
+              "part": "episodes",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmVwaXNvZGVzJTIyJTJDJTIya2V5JTIyJTNBJTIyMDAwMDAwMDAwMDAwMDAwMCUyMiU3RA=="
+            },
+            "artifacts": {
+              "tool": "persona_load",
+              "part": "artifacts",
+              "mode": "collection",
+              "bounded": true,
+              "nonEmpty": true,
+              "total": null,
+              "totalPolicy": "exact total not queried; requires a transactional O(1) counter",
+              "firstCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDAlMjIlN0Q="
+            },
+            "binding": null
+          }
+        },
+        "ledger": {
+          "bytes": 2711,
+          "returned": 20,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 20,
+            "sqlRows": 21,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmxlZGdlciUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMTklMjIlN0Q="
+        },
+        "artifacts": {
+          "bytes": 3820,
+          "returned": 9,
+          "read": {
+            "mode": "index-range-limit+1",
+            "bounded": true,
+            "returned": 9,
+            "sqlRows": 10,
+            "scanCost": "not-measured: adapter reports materialized rows, not database scan rows"
+          },
+          "hasMore": true,
+          "nextCursor": "h1.JTdCJTIydiUyMiUzQTElMkMlMjJwJTIyJTNBJTIybm9hJTIyJTJDJTIyayUyMiUzQSUyMmFydGlmYWN0cyUyMiUyQyUyMmtleSUyMiUzQSUyMjAwMDAwMDAwMDAwMDAwMDglMjIlN0Q="
+        },
+        "sql": [
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "episodes",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                1
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "ledger",
+                "",
+                21
+              ]
+            ]
+          },
+          {
+            "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+            "params": [
+              [
+                "QA-ADAPT-002-ENG",
+                "persona",
+                "noa",
+                "artifacts",
+                "",
+                10
+              ]
+            ]
+          }
+        ],
+        "explain": [
+          {
+            "id": 6,
+            "parent": 0,
+            "notused": 47,
+            "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+          }
+        ]
+      }
+    ],
+    "crossType": {
+      "ok": false,
+      "code": "stale_cursor",
+      "message": "persona_load 游标与当前 Persona 或分片不匹配"
+    },
+    "crossPersona": {
+      "ok": false,
+      "code": "stale_cursor",
+      "message": "persona_load 游标与当前 Persona 或分片不匹配"
+    }
+  },
+  "sql": [
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "episodes",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          21
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          10
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "episodes",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          21
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          10
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "episodes",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          1
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "ledger",
+          "",
+          21
+        ]
+      ]
+    },
+    {
+      "sql": "SELECT item_key,body,digest,revision FROM noa_v3_collection_item\n    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?\n    ORDER BY item_key LIMIT ?",
+      "params": [
+        [
+          "QA-ADAPT-002-ENG",
+          "persona",
+          "noa",
+          "artifacts",
+          "",
+          10
+        ]
+      ]
+    }
+  ],
+  "explain": [
+    {
+      "id": 6,
+      "parent": 0,
+      "notused": 47,
+      "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "notused": 47,
+      "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "notused": 47,
+      "detail": "SEARCH noa_v3_collection_item USING PRIMARY KEY (owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key>?)"
+    }
+  ],
+  "actualReads": {
+    "basis": "adapter materialized rows, not database scan cost"
+  },
+  "stateDiff": {},
+  "assertions": [
+    [
+      "core bounded at 100/1000/10000",
+      "PASS"
+    ],
+    [
+      "no COUNT(*) / unbounded ORDER BY",
+      "PASS"
+    ],
+    [
+      "hasMore and opaque cursor",
+      "PASS"
+    ],
+    [
+      "cross-type cursor rejected",
+      "PASS"
+    ],
+    [
+      "cross-persona cursor rejected",
+      "PASS"
+    ]
+  ],
+  "verdict": "SYNTHETIC PASS",
+  "reason": "All growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.",
+  "reproduction": "node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>",
+  "cleanup": "pending"
+}

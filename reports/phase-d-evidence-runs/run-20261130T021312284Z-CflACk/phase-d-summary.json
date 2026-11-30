@@ -1,0 +1,120 @@
+{
+  "stats": {
+    "SYNTHETIC PASS": 6,
+    "BLOCKED": 4,
+    "FAIL": 1
+  },
+  "results": [
+    {
+      "caseId": "ENG-01",
+      "fixtureId": "QA-ENG01-GROWTH",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "All growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-01.json"
+    },
+    {
+      "caseId": "ENG-02",
+      "fixtureId": "QA-ENG02-BUDGET",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "Synthetic persona in isolated QA DB.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-02.json"
+    },
+    {
+      "caseId": "ENG-03",
+      "fixtureId": "QA-ENG03-R1550-RO",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "Real baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-03.json"
+    },
+    {
+      "caseId": "ENG-04",
+      "fixtureId": "QA-ENG04-INJECTION",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "Synthetic injection fixture in isolated QA DB.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-04.json"
+    },
+    {
+      "caseId": "ENG-05",
+      "fixtureId": "QA-ENG05-ISOLATION",
+      "verdict": "BLOCKED",
+      "reason": "Formal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-05.json"
+    },
+    {
+      "caseId": "ENG-06",
+      "fixtureId": "QA-ENG06-ARCHIVE-A/B",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "Archive/DR verified between two disposable QA DBs using synthetic fixture.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-06.json"
+    },
+    {
+      "caseId": "ENG-07",
+      "fixtureId": "QA-ENG07-ALPHA",
+      "verdict": "SYNTHETIC PASS",
+      "reason": "Non-NOA synthetic persona fixture; cannot count as real RPG PASS.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\ENG-07.json"
+    },
+    {
+      "caseId": "RPG-01",
+      "fixtureId": "QA-RPG01-R1550",
+      "verdict": "BLOCKED",
+      "reason": "The two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\RPG-01.json"
+    },
+    {
+      "caseId": "RPG-02",
+      "fixtureId": "QA-RPG02-R1550",
+      "verdict": "BLOCKED",
+      "reason": "No first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\RPG-02.json"
+    },
+    {
+      "caseId": "RPG-03",
+      "fixtureId": "QA-RPG03-SAMPLES",
+      "verdict": "BLOCKED",
+      "reason": "Samples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\RPG-03.json"
+    },
+    {
+      "caseId": "RPG-03B",
+      "fixtureId": "QA-RPG03B-GROUP",
+      "verdict": "FAIL",
+      "reason": "Observed this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.",
+      "evidence": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk\\RPG-03B.json"
+    }
+  ],
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV\\eng\\qa.sqlite",
+      "finalSha256": "617f0c8d6e342b6b403dda8c51f4c1a3cd76cd7d324c0e74aa4803db10f9201b",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV\\other\\qa.sqlite",
+      "finalSha256": "093ce1f2b32e950c47770cee97909fee8fd8945f9ca33064dc5587fca8233563",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV\\restore\\qa.sqlite",
+      "finalSha256": "495fa033fb9615c436301184a72382f21ae742a805c98ce756cb5eb2632ad0e0",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV\\generic\\qa.sqlite",
+      "finalSha256": "e539afdf8ea68f1f56379843b0672f9db0506c08898ac99f4511070fb89285c9",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV\\r1550\\qa.sqlite",
+      "finalSha256": "7d76a57831cea30963b898a952050a814c0785dff8463440cc69768f755cfae1",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-LILMbV",
+      "removed": true
+    }
+  ],
+  "formalAccess": 0,
+  "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021312284Z-CflACk",
+  "qaRootRemoved": true
+}
