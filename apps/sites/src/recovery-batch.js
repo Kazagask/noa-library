@@ -502,15 +502,23 @@ async function loadVerify(db, dataOwner, sessionId, segment) {
  * retry using a stale cursor fail atomically instead of overwriting newer
  * progress with INSERT OR REPLACE.
  */
-async function saveVerify(db, dataOwner, sessionId, segment, value, prior) {
+async function saveVerify(db, dataOwner, sessionId, segment, value, prior, cleanup = null) {
   const at = new Date().toISOString();
   const data = stableStringify(value.data ?? {});
   const checks = stableStringify(value.checks ?? []);
   const guard = (sql, ...params) => q(db, `INSERT INTO noa_recovery_cas_guard SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END`, ...params);
   const unguard = () => q(db, 'DELETE FROM noa_recovery_cas_guard');
+  // Crash consistency: old sort-pass deletion and the CAS cursor advance share
+  // one D1 batch. A failed CAS rolls the deletion back; a crash before the
+  // batch leaves the old pass and the old cursor together.
+  const cleanupStatements = cleanup
+    ? [q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=? AND segment=? AND pass=?',
+      dataOwner, sessionId, cleanup.segmentId ?? segment, cleanup.pass)]
+    : [];
   let statements;
   if (!prior?.exists) {
     statements = [
+      ...cleanupStatements,
       q(db, 'INSERT INTO noa_recovery_verify VALUES (?,?,?,?,?,?,?,?)', dataOwner, sessionId, segment, value.status, value.cursor, data, checks, at),
       guard('(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?)=1', dataOwner, sessionId, segment),
       unguard()
@@ -518,6 +526,7 @@ async function saveVerify(db, dataOwner, sessionId, segment, value, prior) {
   } else {
     const expected = [dataOwner, sessionId, segment, prior.status, prior.cursor, prior.dataText ?? '{}', prior.checksText ?? '[]'];
     statements = [
+      ...cleanupStatements,
       q(db, 'UPDATE noa_recovery_verify SET status=?,cursor=?,data=?,checks=?,updated_at=? WHERE owner_id=? AND session_id=? AND segment=? AND status=? AND cursor=? AND data=? AND checks=?',
         value.status, value.cursor, data, checks, at, ...expected),
       guard('(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=? AND status=? AND cursor=? AND data=? AND checks=?)=1',
@@ -663,15 +672,18 @@ async function sortedIndexPage(readDb, writeDb, dataOwner, sessionId, segmentId,
       sort.outOrdinal = (sort.outOrdinal ?? 0) + 1;
       steps++;
     }
+    let cleanup = null;
     if (sort.runPair >= sort.runCount) {
-      // The old pass must be gone before the next-pass cursor is persisted.
-      await q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=?`, ...scope, sort.pass).run();
+      // Do not delete here: saveVerify() puts this DELETE into the same atomic
+      // batch as the CAS cursor advance. A crash or CAS failure leaves the old
+      // pass and the old cursor either both present or both gone.
+      cleanup = { segmentId, pass: sort.pass };
       sort.pass = nextPass;
       sort.runCount = Math.ceil(sort.runCount / 2);
       sort.runPair = 0; sort.leftCursor = 0; sort.rightCursor = 0; sort.outOrdinal = 0;
       if (sort.runCount <= 1) { sort.phase = 'hash'; sort.finalRun = 0; sort.hashCursor = 0; }
     }
-    return { state, cursor: (cursor ?? 0) + 1, done: false, checks };
+    return { state, cursor: (cursor ?? 0) + 1, done: false, checks, cleanup };
   }
 
   if (!state.stream) {
@@ -717,29 +729,42 @@ async function verifyOrderPage(db, writeDb, dataOwner, sessionId, segmentId, seg
 }
 
 /**
- * Incremental stableStringify(stateFromComponents(...)) emitter. Component
- * keys are walked by a database keyset cursor (`component_key > after`), so
- * the persisted cursor holds one key, five shapes and the SHA-256 stream
- * state: never a full component-key array. The five collection fields are
- * merged into the same sorted key order as stableStringify()/Object.keys().
+ * Incremental stableStringify(stateFromComponents(...)) emitter.
+ *
+ * stableStringify sorts object keys with JavaScript's default UTF-16 code-unit
+ * comparator, while SQLite ORDER BY uses BINARY/UTF-8. To make the hash
+ * independent of that difference, component and collection keys are collected
+ * into the D1 sort scratch table under a fixed-width UTF-16 hex sort key. The
+ * hash phase keyset-paginates that table in sort_key order. The persisted
+ * cursor contains only counters, one `after` key (code-length bounded) and the
+ * outer SHA-256 stream state, never a full key array.
  */
 const STATE_STREAM_PAGE = 64;
 const STATE_STREAM_ROW_CAP = 96;
-const STATE_STREAM_VERSION = 2;
+const STATE_STREAM_VERSION = 3;
+const STATE_SORT_SCRATCH = 'noa_recovery_verify_sort';
 const SORTED_STATE_COLLECTION_FIELDS = Object.freeze([...STATE_COLLECTION_FIELDS].sort());
 const STATE_SHAPE_KEYS = new Set(SORTED_STATE_COLLECTION_FIELDS.map(field => `${field}@shape`));
-const jsCompare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Fixed-width UTF-16 code units: BINARY order equals Object.keys().sort(). */
+function utf16SortKey(value) {
+  let out = '';
+  for (let index = 0; index < value.length; index++) out += value.charCodeAt(index).toString(16).padStart(4, '0');
+  return out;
+}
 
 function resetStateStream(progress) {
   const format = progress.format;
   for (const key of Object.keys(progress)) delete progress[key];
   if (format !== undefined) progress.format = format;
   progress.stateStream = STATE_STREAM_VERSION;
-  progress.phase = 'components';
+  progress.phase = 'collect';
   progress.after = '';
+  progress.collected = 0;
+  progress.entryCount = 0;
+  progress.hashCursor = 0;
   progress.shapes = {};
   progress.shapesLoaded = false;
-  progress.collectionIndex = 0;
   progress.emitted = 0;
   progress.started = false;
 }
@@ -777,42 +802,21 @@ async function emitStateField(db, dataOwner, scope, progress, field, stream, loc
   return { done: false, localRows };
 }
 
-/** Emit collection fields whose sorted key is <= the next component key. */
-async function emitCollectionsBefore(db, dataOwner, scope, progress, stream, key, localRows) {
-  while (progress.collectionIndex < SORTED_STATE_COLLECTION_FIELDS.length) {
-    const field = SORTED_STATE_COLLECTION_FIELDS[progress.collectionIndex];
-    const comparison = jsCompare(field, key);
-    if (comparison > 0) break;
-    const step = await emitStateField(db, dataOwner, scope, progress, field, stream, localRows);
-    localRows = step.localRows;
-    if (!step.done) return { localRows, blocked: true, skipComponent: false };
-    progress.collectionIndex++;
-    if (comparison === 0) return { localRows, blocked: false, skipComponent: true };
-  }
-  return { localRows, blocked: false, skipComponent: false };
-}
-
-async function emitTailCollections(db, dataOwner, scope, progress, stream, localRows) {
-  while (progress.collectionIndex < SORTED_STATE_COLLECTION_FIELDS.length) {
-    const field = SORTED_STATE_COLLECTION_FIELDS[progress.collectionIndex];
-    const step = await emitStateField(db, dataOwner, scope, progress, field, stream, localRows);
-    localRows = step.localRows;
-    if (!step.done) return { done: false, localRows };
-    progress.collectionIndex++;
-    if (localRows >= STATE_STREAM_ROW_CAP) return { done: false, localRows };
-  }
-  return { done: true, localRows };
-}
-
-async function streamStatePage(db, dataOwner, scope, progress, stream) {
+async function streamStatePage(db, dataOwner, sessionId, stateSegmentId, scope, progress, stream) {
   if (progress.stateStream !== STATE_STREAM_VERSION || Object.hasOwn(progress, 'keys')) resetStateStream(progress);
   progress.shapes ??= {};
   progress.shapesLoaded ??= false;
-  progress.phase ??= 'components';
+  progress.phase ??= 'collect';
   progress.after ??= '';
-  progress.collectionIndex ??= 0;
+  progress.collected ??= 0;
+  progress.entryCount ??= 0;
+  progress.hashCursor ??= 0;
   progress.emitted ??= 0;
   progress.started ??= false;
+  const scratchScope = [dataOwner, sessionId, stateSegmentId];
+  const insertScratch = (ordinal, ref) => q(db,
+    `INSERT OR REPLACE INTO ${STATE_SORT_SCRATCH} VALUES (?,?,?,?,?,?,?,?)`,
+    ...scratchScope, 0, 0, ordinal, utf16SortKey(ref.key), JSON.stringify(ref)).run();
   let localRows = 0;
   if (!progress.started) {
     pushText(stream, '{');
@@ -826,36 +830,57 @@ async function streamStatePage(db, dataOwner, scope, progress, stream) {
     }
     progress.shapesLoaded = true;
   }
-  if (progress.phase === 'tail') {
-    const tail = await emitTailCollections(db, dataOwner, scope, progress, stream, localRows);
-    if (!tail.done) return { done: false, localRows: tail.localRows };
-    pushText(stream, '}');
-    return { done: true, localRows: tail.localRows };
-  }
-  const rows = await readStateComponentPage(db, dataOwner, scope, STATE_STREAM_PAGE, progress.after ?? '');
-  localRows += rows.length;
-  for (const row of rows) {
-    if (!STATE_SHAPE_KEYS.has(row.key)) {
-      const before = await emitCollectionsBefore(db, dataOwner, scope, progress, stream, row.key, localRows);
-      localRows = before.localRows;
-      if (before.blocked) return { done: false, localRows };
-      if (!before.skipComponent) {
-        if (progress.emitted) pushText(stream, ',');
-        progress.emitted++;
-        pushText(stream, `${JSON.stringify(row.key)}:`);
-        if (row.key === 'rng') progress.rng = row.value;
-        pushValue(stream, row.value);
+
+  if (progress.phase === 'collect') {
+    if (!progress.collected) {
+      await q(db, `DELETE FROM ${STATE_SORT_SCRATCH} WHERE owner_id=? AND session_id=? AND segment=?`, ...scratchScope).run();
+      for (const field of SORTED_STATE_COLLECTION_FIELDS) {
+        await insertScratch(progress.collected++, { kind: 'collection', key: field });
       }
     }
-    progress.after = row.key;
-    if (localRows >= STATE_STREAM_ROW_CAP) return { done: false, localRows };
+    const rows = await readStateComponentPage(db, dataOwner, scope, STATE_STREAM_PAGE, progress.after);
+    localRows += rows.length;
+    for (const row of rows) {
+      if (!STATE_SHAPE_KEYS.has(row.key) && !SORTED_STATE_COLLECTION_FIELDS.includes(row.key)) {
+        await insertScratch(progress.collected++, { kind: 'component', key: row.key });
+      }
+      progress.after = row.key;
+    }
+    if (rows.length < STATE_STREAM_PAGE) {
+      progress.entryCount = progress.collected;
+      progress.phase = 'emit';
+      progress.hashCursor = 0;
+    }
+    return { done: false, localRows };
   }
-  if (rows.length < STATE_STREAM_PAGE) {
-    progress.phase = 'tail';
-    const tail = await emitTailCollections(db, dataOwner, scope, progress, stream, localRows);
-    if (!tail.done) return { done: false, localRows: tail.localRows };
+
+  const rows = (await q(db,
+    `SELECT ref_key FROM ${STATE_SORT_SCRATCH} WHERE owner_id=? AND session_id=? AND segment=?
+     ORDER BY sort_key, ref_key LIMIT ? OFFSET ?`, ...scratchScope, STATE_STREAM_PAGE, progress.hashCursor).all()).results;
+  localRows += rows.length;
+  for (const row of rows) {
+    const ref = JSON.parse(row.ref_key);
+    if (ref.kind === 'collection') {
+      const step = await emitStateField(db, dataOwner, scope, progress, ref.key, stream, localRows);
+      localRows = step.localRows;
+      if (!step.done) return { done: false, localRows };
+    } else {
+      const value = await readStateComponent(db, dataOwner, scope, ref.key);
+      localRows++;
+      if (value === null) throw new Error(`state_component_missing:${ref.key}`);
+      if (progress.emitted) pushText(stream, ',');
+      progress.emitted++;
+      pushText(stream, `${JSON.stringify(ref.key)}:`);
+      if (ref.key === 'rng') progress.rng = value;
+      pushValue(stream, value);
+    }
+    progress.hashCursor++;
+    if (localRows >= STATE_STREAM_ROW_CAP) break;
+  }
+  if (progress.hashCursor >= progress.entryCount) {
     pushText(stream, '}');
-    return { done: true, localRows: tail.localRows };
+    await q(db, `DELETE FROM ${STATE_SORT_SCRATCH} WHERE owner_id=? AND session_id=? AND segment=?`, ...scratchScope).run();
+    return { done: true, localRows };
   }
   return { done: false, localRows };
 }
@@ -913,7 +938,7 @@ const CAMPAIGN_DOC_KINDS = ['entity', 'episode', 'relation'];
  * time; each line's state is streamed by streamStatePage. The persisted cursor
  * contains no campaign index, doc-order array or task array.
  */
-async function verifyCampaignsPage(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+async function verifyCampaignsPage(db, dataOwner, sessionId, segmentState, cursor, pageSize, evidence) {
   const state = { ...segmentState };
   const stream = new Sha256Stream(state.stream);
   if (!state.started) { pushText(stream, '{'); state.started = true; }
@@ -988,7 +1013,8 @@ async function verifyCampaignsPage(db, dataOwner, segmentState, cursor, pageSize
     }
     if (line.stage === 'state') {
       line.state ??= { stateStream: STATE_STREAM_VERSION };
-      const step = await streamStatePage(db, dataOwner,
+      const stateSegmentId = `domain:campaigns:${state.campaignId}:${state.lineId}`;
+      const step = await streamStatePage(db, dataOwner, sessionId, stateSegmentId,
         { campaignId: state.campaignId, worldlineId: state.lineId }, line.state, stream);
       localRows += step.localRows;
       if (!step.done) break;
@@ -1128,9 +1154,9 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
   }
   // Cursor format upgraded from full task/index arrays to streaming state. A
   // pending legacy cursor is discarded atomically on its next verified page.
-  if ((segmentId === 'domain:campaigns' || segmentId === 'business:state') && segmentState.format !== 'stream-v3') {
+  if ((segmentId === 'domain:campaigns' || segmentId === 'business:state') && segmentState.format !== 'stream-v4') {
     for (const key of Object.keys(segmentState)) delete segmentState[key];
-    segmentState.format = 'stream-v3';
+    segmentState.format = 'stream-v4';
     segmentChecks.length = 0;
   }
   const sortedSegment = segmentId.startsWith('table:')
@@ -1157,7 +1183,7 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
       catch (error) { rethrowBudget(error); actual = null; }
       result = { state: {}, cursor: 0, done: true, checks: [checkRow('domain:persona', actual === evidence.personaSha256, { actual, expected: evidence.personaSha256 })] };
     }
-    else if (segmentId === 'domain:campaigns') result = await verifyCampaignsPage(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'domain:campaigns') result = await verifyCampaignsPage(computeDb, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
     else if (segmentId === 'history:events') result = await verifyOrderedEvents(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
     else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
     else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(computeDb, db, dataOwner, args.sessionId, segmentState, cursor, pageSize, evidence);
@@ -1170,7 +1196,7 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
     else if (segmentId === 'business:state') {
       const scope = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
       const stream = new Sha256Stream(segmentState.stream);
-      const step = await streamStatePage(computeDb, dataOwner, scope, segmentState, stream);
+      const step = await streamStatePage(computeDb, dataOwner, args.sessionId, 'business:state', scope, segmentState, stream);
       segmentState.stream = stream.state();
       if (!step.done) result = { state: segmentState, cursor: (cursor ?? 0) + 1, done: false, checks: [] };
       else {
@@ -1206,7 +1232,7 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
   const checks = [...segmentChecks, ...result.checks];
   const saved = await saveVerify(db, dataOwner, args.sessionId, segmentId, {
     status: result.done ? 'done' : 'pending', cursor: result.cursor, data: result.state ?? {}, checks
-  }, prior);
+  }, prior, result.cleanup ?? null);
   if (!saved.ok) return saved;
   const current = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
   return ok({

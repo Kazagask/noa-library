@@ -42,11 +42,34 @@ const q = (db, sql, ...params) => db.prepare(sql).bind(...params);
 const encode = value => JSON.stringify(value);
 const decode = text => JSON.parse(text);
 const now = () => new Date().toISOString();
-const putComponent = (db, o, c, w, e, t, k, value, revision, at = now()) => q(db,
+
+/**
+ * Component keys are identifiers, not payloads. 256 UTF-8 bytes is well above
+ * every V3 key shape (`rng`, `<field>@shape`, entity/component ids) while
+ * keeping persisted keyset cursors code-level bounded. Legacy rows are never
+ * truncated: readers fail closed on an oversized key.
+ */
+export const MAX_COMPONENT_KEY_BYTES = 256;
+const componentKeyBytes = key => (typeof key === 'string' ? new TextEncoder().encode(key).length : -1);
+export function validateComponentKey(key) {
+  const bytes = componentKeyBytes(key);
+  if (bytes < 0) return { ok: false, code: 'component_key_invalid', bytes };
+  if (bytes > MAX_COMPONENT_KEY_BYTES) return { ok: false, code: 'component_key_too_long', bytes };
+  return { ok: true, bytes };
+}
+function assertComponentKey(key) {
+  const checked = validateComponentKey(key);
+  if (!checked.ok) throw new Error(checked.code);
+}
+
+const putComponent = (db, o, c, w, e, t, k, value, revision, at = now()) => {
+  assertComponentKey(k);
+  return q(db,
   `INSERT INTO noa_v3_component VALUES (?,?,?,?,?,?,?,?,?,?)
    ON CONFLICT(owner_id,campaign_id,worldline_id,entity_id,component_type,component_key)
    DO UPDATE SET body=excluded.body,digest=excluded.digest,revision=excluded.revision,updated_at=excluded.updated_at`,
   o, c, w, e, t, k, encode(value), hashText(encode(value)), revision, at);
+};
 const putItem = (db, o, c, w, id, key, value, revision, at = now()) => q(db,
   `INSERT INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)
    ON CONFLICT(owner_id,campaign_id,worldline_id,collection_id,item_key)
@@ -90,6 +113,15 @@ export async function applyEffects(db, owner, input) {
   if (head.version !== expectedVersion) return fail('revision_conflict', '组件事务版本冲突', { actual: head.version });
   const at = input.at ?? now();
   const next = head.version + 1;
+  // Validate every component key before any statement is staged, so an
+  // oversized key cannot leave a partially staged effect list behind.
+  for (const effect of effects) {
+    if (!['upsertComponent', 'deleteComponent', 'index'].includes(effect.op)) continue;
+    const checked = validateComponentKey(effect.key ?? '');
+    if (!checked.ok) return fail(checked.code, `component_key 非法: ${checked.code}`, {
+      bytes: checked.bytes, maxBytes: MAX_COMPONENT_KEY_BYTES
+    });
+  }
   const statements = [
     q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', next, owner, head.version),
@@ -143,17 +175,20 @@ export const STATE_PAGE_SIZE = 256;
 
 /** Keyset paged state components; `afterKey` is the last component_key seen. */
 export async function readStateComponentPage(db, owner, scope, limit = STATE_PAGE_SIZE, afterKey = '') {
+  assertComponentKey(afterKey);
   const rows = await q(db, `SELECT component_key,body,digest FROM noa_v3_component
     WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND entity_id=? AND component_type='state' AND component_key>?
     ORDER BY component_key LIMIT ?`,
   owner, scope.campaignId, scope.worldlineId, scope.worldlineId, String(afterKey), Math.max(1, limit)).all();
   return rows.results.map(row => {
+    assertComponentKey(row.component_key);
     if (hashText(row.body) !== row.digest) throw new Error('component_checksum');
     return { key: row.component_key, value: decode(row.body) };
   });
 }
 
 export async function readStateComponent(db, owner, scope, key) {
+  assertComponentKey(key);
   const row = await q(db, `SELECT body,digest FROM noa_v3_component
     WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND entity_id=? AND component_type='state' AND component_key=?`,
   owner, scope.campaignId, scope.worldlineId, scope.worldlineId, key).first();
