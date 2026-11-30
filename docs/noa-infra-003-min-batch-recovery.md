@@ -117,7 +117,7 @@ npm run recover:r1550:abort -- --endpoint ... --owner ...   # finalize 前
 
 ### 有界游标与排序
 
-`stateFromComponents` 改为按 `component_key` / `item_key` 键集分页重建，不再使用 `LIMIT 100000`。`domain:campaigns` 与 `business:state` 以 SHA-256 流增量序列化，不再持久化 `tasks`、`docOrders` 或完整状态对象。`history:*` 与 `WITHOUT ROWID` 表哈希使用 D1 暂存表 `noa_recovery_verify_sort` 做外部归并排序：按页收集有序 run、逐对归并、再按序流式哈希；游标只保存阶段/计数/流状态，over-budget 或冲突时不推进。暂存行在 abort/finalize 时清理。
+`stateFromComponents` 改为按 `component_key` / `item_key` 键集分页重建，不再使用 `LIMIT 100000`。`domain:campaigns` 与 `business:state` 以 SHA-256 流增量序列化，不再持久化 `tasks`、`docOrders` 或完整状态对象；state 游标只保留 `after` 键、最多五个 collection shape、collection 合并位置和流状态，不再保存完整 `keys` 数组，因此游标大小不随 component 数量增长。`history:*` 与 `WITHOUT ROWID` 表哈希使用 D1 暂存表 `noa_recovery_verify_sort` 做外部归并排序：按页收集有序 run、逐对归并、再按序流式哈希；游标只保存阶段/计数/流状态，over-budget 或冲突时不推进。归并阶段删除旧 pass 的写入在游标推进前 `await` 完成，初始清理与旧格式游标清理同样等待写入完成后才继续；暂存行在 abort/finalize 时清理。
 
 `zzz_activate.sql` 不在本链路执行。解除冻结仍属于独立的托管验收后所有者动作。
 

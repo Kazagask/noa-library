@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import '../apps/sites/src/shared-hash.ts';
 import { sha256, hashText, stableStringify } from '../packages/core/shared.ts';
 import { openLocalDb } from '../packages/local/d1-sqlite.ts';
@@ -14,6 +15,7 @@ import {
   recoveryBegin, recoveryPush, recoveryStatus, recoveryVerify, recoveryFinalize, recoveryAbort
 } from '../apps/sites/src/recovery-batch.js';
 import { unfreezeAuthority } from '../apps/sites/src/storage-v3.js';
+import { stateFromComponents } from '../apps/sites/src/state-core.js';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { prepareBatches } from '../scripts/noa-infra-003.mjs';
 
@@ -779,6 +781,144 @@ test('INFRA-003 business:state 超预算是可恢复错误，不会被业务检�
     assert.equal(over.details.segment, 'business:state');
     const pending = await db.prepare('SELECT status,checks FROM noa_recovery_verify WHERE segment=?').bind('business:state').first();
     assert.equal(pending, null, '超预算不得写出 done/failed 的 business:state 证据');
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 state keyset 游标不随 1000+ component keys 增长且哈希一致', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-state-keyset-'));
+  const db = openLocalDb(join(dir, 'keyset.sqlite'), join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-state-keyset';
+  const scope = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
+  const at = new Date().toISOString();
+  try {
+    const insertStateRows = () => {
+      const putComponent = db.prepare('INSERT OR REPLACE INTO noa_v3_component (owner_id,campaign_id,worldline_id,entity_id,component_type,component_key,body,digest,revision,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+      for (let index = 0; index < 1200; index++) {
+        const key = `k${String(index).padStart(4, '0')}`;
+        const body = stableStringify({ index, label: `v${index}` });
+        putComponent.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', key, body, hashText(body), 1, at).run();
+      }
+      const rngBody = stableStringify({ cursor: 657, seed: 1581654255 });
+      putComponent.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', 'rng', rngBody, hashText(rngBody), 1, at).run();
+      const shapeBody = stableStringify('array');
+      putComponent.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', 'actors@shape', shapeBody, hashText(shapeBody), 1, at).run();
+      const putItem = db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item (owner_id,campaign_id,worldline_id,collection_id,item_key,body,digest,revision,updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+      for (let index = 0; index < 3; index++) {
+        const body = stableStringify({ id: `a${index}` });
+        putItem.bind(DATA_OWNER, scope.campaignId, scope.worldlineId, `${scope.worldlineId}:state:actors`, `a${index}`, body, hashText(body), 1, at).run();
+      }
+    };
+    insertStateRows();
+    // Oracle: the original rebuild path still produces this exact hash.
+    const expected = sha256(await stateFromComponents(db, DATA_OWNER, scope));
+    // recoveryBegin requires an empty isolated target; restore the same rows
+    // after the session manifest has absorbed their expected hash.
+    db.prepare('DELETE FROM noa_v3_component WHERE owner_id=?').bind(DATA_OWNER).run();
+    db.prepare('DELETE FROM noa_v3_collection_item WHERE owner_id=?').bind(DATA_OWNER).run();
+    await setupBudgetSession(db, sessionId, { stateSha256: expected });
+    insertStateRows();
+
+    let result: any;
+    for (let calls = 0; calls < 200; calls++) {
+      result = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'business:state', pageSize: 64 });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.ok(result.data.rowsRead <= result.data.rowBudget, JSON.stringify(result.data));
+      const row = await db.prepare('SELECT data FROM noa_recovery_verify WHERE segment=?').bind('business:state').first();
+      const data = JSON.parse(row.data);
+      assert.equal(Object.hasOwn(data, 'keys'), false, 'state cursor must not persist a full keys array');
+      assert.equal(Object.hasOwn(data, 'tasks'), false);
+      assert.ok(JSON.stringify(data).length < 4000, `state cursor grew to ${JSON.stringify(data).length} bytes`);
+      if (result.data.done) break;
+    }
+    assert.equal(result.data.done, true);
+    assert.equal(result.data.failed, 0, JSON.stringify(result.data.checks));
+    const eventCheck = result.data.checks.find((check: any) => check.name === 'business:state');
+    assert.equal(eventCheck.ok, true, JSON.stringify(eventCheck));
+    const final = JSON.parse((await db.prepare('SELECT data FROM noa_recovery_verify WHERE segment=?').bind('business:state').first()).data);
+    assert.equal(Object.hasOwn(final, 'keys'), false);
+    assert.ok(typeof final.after === 'string');
+    assert.ok(JSON.stringify(final).length < 4000, `final state cursor ${JSON.stringify(final).length} bytes`);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 排序阶段跨独立进程重启续传，旧 pass 清理先于游标推进', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-sort-restart-'));
+  const file = join(dir, 'sort.sqlite');
+  let db = openLocalDb(file, join(ROOT, 'apps/sites'));
+  const sessionId = 'rec-sort-restart';
+  const pageSize = 8;
+  const childCalls = 42;
+  try {
+    const events = Array.from({ length: 300 }, (_, index) => ({ id: `e${String(index).padStart(3, '0')}`, seq: index, value: index }));
+    const insertEvents = () => {
+      const putEvent = db.prepare('INSERT OR REPLACE INTO noa_v3_event (owner_id,campaign_id,worldline_id,event_id,seq,body,digest) VALUES (?,?,?,?,?,?,?)');
+      for (const event of events) {
+        const body = stableStringify(event);
+        putEvent.bind(DATA_OWNER, 'SAVE-481', 'wl-main', event.id, event.seq, body, hashText(body)).run();
+      }
+    };
+    insertEvents();
+    const expected = sha256([...events].sort((left, right) => String(left.id).localeCompare(String(right.id))));
+    db.prepare('DELETE FROM noa_v3_event WHERE owner_id=?').bind(DATA_OWNER).run();
+    await setupBudgetSession(db, sessionId, { eventSha256: expected });
+    insertEvents();
+
+    const childCode = `
+      import { openLocalDb } from ${JSON.stringify(pathToFileURL(join(ROOT, 'packages/local/d1-sqlite.ts')).href)};
+      import { recoveryVerify } from ${JSON.stringify(pathToFileURL(join(ROOT, 'apps/sites/src/recovery-batch.js')).href)};
+      const db = openLocalDb(process.env.NOA_TEST_DB, process.env.NOA_TEST_ROOT);
+      for (let call = 0; call < ${childCalls}; call++) {
+        const result = await recoveryVerify(db, process.env.NOA_TEST_OWNER, {
+          sessionId: process.env.NOA_TEST_SESSION, segment: 'history:events', pageSize: ${pageSize}
+        });
+        if (!result.ok) { console.error(JSON.stringify(result)); process.exit(1); }
+      }
+      db.close();
+    `;
+    db.close();
+    const child = spawn(process.execPath, ['--input-type=module', '-e', childCode], {
+      cwd: ROOT,
+      env: {
+        ...process.env, NOA_TEST_DB: file, NOA_TEST_ROOT: join(ROOT, 'apps/sites'),
+        NOA_TEST_OWNER: DATA_OWNER, NOA_TEST_SESSION: sessionId
+      }
+    });
+    let stderr = '';
+    child.stderr!.setEncoding('utf8');
+    child.stderr!.on('data', chunk => { stderr += chunk; });
+    const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+      const timer = setTimeout(() => { child.kill(); rejectExit(new Error(`子进程超时: ${stderr.slice(-500)}`)); }, 120000);
+      child.on('error', error => { clearTimeout(timer); rejectExit(error); });
+      child.on('close', code => { clearTimeout(timer); resolveExit(code); });
+    });
+    assert.equal(exitCode, 0, stderr.slice(-1000));
+
+    db = openLocalDb(file, join(ROOT, 'apps/sites'));
+    const readCursor = async () => JSON.parse((await db.prepare('SELECT data FROM noa_recovery_verify WHERE segment=?').bind('history:events').first()).data);
+    const resumed = await readCursor();
+    assert.ok(['merge', 'hash'].includes(resumed.sort?.phase), `unexpected restart phase: ${resumed.sort?.phase}`);
+    let observedPass = Number(resumed.sort?.pass ?? 0);
+    let result: any;
+    for (let calls = 0; calls < 200; calls++) {
+      result = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'history:events', pageSize });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.ok(result.data.rowsRead <= result.data.rowBudget, JSON.stringify(result.data));
+      const cursor = await readCursor();
+      const nextPass = Number(cursor.sort?.pass ?? 0);
+      if (nextPass > observedPass) {
+        const stale = await db.prepare('SELECT count(*) n FROM noa_recovery_verify_sort WHERE segment=? AND pass=?').bind('history:events', observedPass).first();
+        assert.equal(stale.n, 0, `pass ${observedPass} still present after cursor advanced to ${nextPass}`);
+      }
+      observedPass = nextPass;
+      if (result.data.done) break;
+    }
+    assert.equal(result.data.done, true);
+    assert.equal(result.data.failed, 0, JSON.stringify(result.data.checks));
+    const finalCursor = await readCursor();
+    for (let pass = 0; pass < Number(finalCursor.sort?.pass ?? 0); pass++) {
+      const stale = await db.prepare('SELECT count(*) n FROM noa_recovery_verify_sort WHERE segment=? AND pass=?').bind('history:events', pass).first();
+      assert.equal(stale.n, 0, `stale sort pass ${pass} survived completion`);
+    }
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

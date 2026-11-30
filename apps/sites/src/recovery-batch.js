@@ -623,7 +623,7 @@ async function sortedIndexPage(readDb, writeDb, dataOwner, sessionId, segmentId,
   const checks = [];
 
   if (sort.phase === 'collect') {
-    if (!sort.collectCursor && !sort.run) q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=?`, ...scope).run();
+    if (!sort.collectCursor && !sort.run) await q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=?`, ...scope).run();
     const rows = await source.fetch(pageSize, sort.collectCursor);
     const entries = rows.map(row => ({ sortKey: String(row.sortKey), key: row.key }));
     // The comparator is the same one used by the original in-memory hash path.
@@ -664,7 +664,8 @@ async function sortedIndexPage(readDb, writeDb, dataOwner, sessionId, segmentId,
       steps++;
     }
     if (sort.runPair >= sort.runCount) {
-      q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=?`, ...scope, sort.pass).run();
+      // The old pass must be gone before the next-pass cursor is persisted.
+      await q(writeDb, `DELETE FROM ${scratch} WHERE owner_id=? AND session_id=? AND segment=? AND pass=?`, ...scope, sort.pass).run();
       sort.pass = nextPass;
       sort.runCount = Math.ceil(sort.runCount / 2);
       sort.runPair = 0; sort.leftCursor = 0; sort.rightCursor = 0; sort.outOrdinal = 0;
@@ -716,19 +717,40 @@ async function verifyOrderPage(db, writeDb, dataOwner, sessionId, segmentId, seg
 }
 
 /**
- * Incremental stableStringify(stateFromComponents(...)) emitter. The cursor
- * carries only keys/shapes/cursors and the SHA-256 stream state: never a full
- * component/collection materialization and never a full index array.
+ * Incremental stableStringify(stateFromComponents(...)) emitter. Component
+ * keys are walked by a database keyset cursor (`component_key > after`), so
+ * the persisted cursor holds one key, five shapes and the SHA-256 stream
+ * state: never a full component-key array. The five collection fields are
+ * merged into the same sorted key order as stableStringify()/Object.keys().
  */
 const STATE_STREAM_PAGE = 64;
 const STATE_STREAM_ROW_CAP = 96;
+const STATE_STREAM_VERSION = 2;
+const SORTED_STATE_COLLECTION_FIELDS = Object.freeze([...STATE_COLLECTION_FIELDS].sort());
+const STATE_SHAPE_KEYS = new Set(SORTED_STATE_COLLECTION_FIELDS.map(field => `${field}@shape`));
+const jsCompare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function resetStateStream(progress) {
+  const format = progress.format;
+  for (const key of Object.keys(progress)) delete progress[key];
+  if (format !== undefined) progress.format = format;
+  progress.stateStream = STATE_STREAM_VERSION;
+  progress.phase = 'components';
+  progress.after = '';
+  progress.shapes = {};
+  progress.shapesLoaded = false;
+  progress.collectionIndex = 0;
+  progress.emitted = 0;
+  progress.started = false;
+}
 
 async function emitStateField(db, dataOwner, scope, progress, field, stream, localRows) {
   progress.field ??= field;
   if (progress.field !== field) throw new Error(`state_field_cursor_mismatch:${progress.field}/${field}`);
   const array = progress.shapes?.[field] === 'array';
   if (!progress.fieldOpen) {
-    if (progress.index) pushText(stream, ',');
+    if (progress.emitted) pushText(stream, ',');
+    progress.emitted++;
     pushText(stream, `${JSON.stringify(field)}:`);
     pushText(stream, array ? '[' : '{');
     progress.fieldOpen = true;
@@ -755,51 +777,85 @@ async function emitStateField(db, dataOwner, scope, progress, field, stream, loc
   return { done: false, localRows };
 }
 
+/** Emit collection fields whose sorted key is <= the next component key. */
+async function emitCollectionsBefore(db, dataOwner, scope, progress, stream, key, localRows) {
+  while (progress.collectionIndex < SORTED_STATE_COLLECTION_FIELDS.length) {
+    const field = SORTED_STATE_COLLECTION_FIELDS[progress.collectionIndex];
+    const comparison = jsCompare(field, key);
+    if (comparison > 0) break;
+    const step = await emitStateField(db, dataOwner, scope, progress, field, stream, localRows);
+    localRows = step.localRows;
+    if (!step.done) return { localRows, blocked: true, skipComponent: false };
+    progress.collectionIndex++;
+    if (comparison === 0) return { localRows, blocked: false, skipComponent: true };
+  }
+  return { localRows, blocked: false, skipComponent: false };
+}
+
+async function emitTailCollections(db, dataOwner, scope, progress, stream, localRows) {
+  while (progress.collectionIndex < SORTED_STATE_COLLECTION_FIELDS.length) {
+    const field = SORTED_STATE_COLLECTION_FIELDS[progress.collectionIndex];
+    const step = await emitStateField(db, dataOwner, scope, progress, field, stream, localRows);
+    localRows = step.localRows;
+    if (!step.done) return { done: false, localRows };
+    progress.collectionIndex++;
+    if (localRows >= STATE_STREAM_ROW_CAP) return { done: false, localRows };
+  }
+  return { done: true, localRows };
+}
+
 async function streamStatePage(db, dataOwner, scope, progress, stream) {
+  if (progress.stateStream !== STATE_STREAM_VERSION || Object.hasOwn(progress, 'keys')) resetStateStream(progress);
+  progress.shapes ??= {};
+  progress.shapesLoaded ??= false;
+  progress.phase ??= 'components';
+  progress.after ??= '';
+  progress.collectionIndex ??= 0;
+  progress.emitted ??= 0;
+  progress.started ??= false;
   let localRows = 0;
-  progress.phase ??= 'keys';
-  if (progress.phase === 'keys') {
-    progress.keys ??= [];
-    progress.shapes ??= {};
-    const rows = await readStateComponentPage(db, dataOwner, scope, STATE_STREAM_PAGE, progress.after ?? '');
-    localRows += rows.length;
-    for (const row of rows) {
-      const shapeField = STATE_COLLECTION_FIELDS.find(field => row.key === `${field}@shape`);
-      if (shapeField) progress.shapes[shapeField] = row.value;
-      else progress.keys.push(row.key);
-    }
-    progress.after = rows.length ? rows[rows.length - 1].key : (progress.after ?? '');
-    if (rows.length < STATE_STREAM_PAGE) {
-      // stableStringify sorts object keys; all five collection fields are
-      // always present in stateFromComponents(), even when empty.
-      progress.keys = [...new Set([...progress.keys, ...STATE_COLLECTION_FIELDS])].sort();
-      progress.index = 0;
-      progress.phase = 'emit';
-      pushText(stream, '{');
-    }
-    return { done: false, localRows };
+  if (!progress.started) {
+    pushText(stream, '{');
+    progress.started = true;
   }
-  while (progress.index < progress.keys.length && localRows < STATE_STREAM_ROW_CAP) {
-    const key = progress.keys[progress.index];
-    if (STATE_COLLECTION_FIELDS.includes(key)) {
-      const step = await emitStateField(db, dataOwner, scope, progress, key, stream, localRows);
-      localRows = step.localRows;
-      if (!step.done) break;
-      progress.index++;
-      continue;
+  if (!progress.shapesLoaded) {
+    for (const field of SORTED_STATE_COLLECTION_FIELDS) {
+      const shape = await readStateComponent(db, dataOwner, scope, `${field}@shape`);
+      localRows++;
+      if (shape !== null) progress.shapes[field] = shape;
     }
-    if (progress.index) pushText(stream, ',');
-    pushText(stream, `${JSON.stringify(key)}:`);
-    const value = await readStateComponent(db, dataOwner, scope, key);
-    localRows++;
-    if (value === null) throw new Error(`state_component_missing:${key}`);
-    if (key === 'rng') progress.rng = value;
-    pushValue(stream, value);
-    progress.index++;
+    progress.shapesLoaded = true;
   }
-  if (progress.index >= progress.keys.length) {
+  if (progress.phase === 'tail') {
+    const tail = await emitTailCollections(db, dataOwner, scope, progress, stream, localRows);
+    if (!tail.done) return { done: false, localRows: tail.localRows };
     pushText(stream, '}');
-    return { done: true, localRows };
+    return { done: true, localRows: tail.localRows };
+  }
+  const rows = await readStateComponentPage(db, dataOwner, scope, STATE_STREAM_PAGE, progress.after ?? '');
+  localRows += rows.length;
+  for (const row of rows) {
+    if (!STATE_SHAPE_KEYS.has(row.key)) {
+      const before = await emitCollectionsBefore(db, dataOwner, scope, progress, stream, row.key, localRows);
+      localRows = before.localRows;
+      if (before.blocked) return { done: false, localRows };
+      if (!before.skipComponent) {
+        if (progress.emitted) pushText(stream, ',');
+        progress.emitted++;
+        pushText(stream, `${JSON.stringify(row.key)}:`);
+        if (row.key === 'rng') progress.rng = row.value;
+        pushValue(stream, row.value);
+      }
+    }
+    progress.after = row.key;
+    if (localRows >= STATE_STREAM_ROW_CAP) return { done: false, localRows };
+  }
+  if (rows.length < STATE_STREAM_PAGE) {
+    progress.phase = 'tail';
+    const tail = await emitTailCollections(db, dataOwner, scope, progress, stream, localRows);
+    if (!tail.done) return { done: false, localRows: tail.localRows };
+    pushText(stream, '}');
+    return { done: true, localRows: tail.localRows };
   }
   return { done: false, localRows };
 }
@@ -931,7 +987,7 @@ async function verifyCampaignsPage(db, dataOwner, segmentState, cursor, pageSize
       continue;
     }
     if (line.stage === 'state') {
-      line.state ??= {};
+      line.state ??= { stateStream: STATE_STREAM_VERSION };
       const step = await streamStatePage(db, dataOwner,
         { campaignId: state.campaignId, worldlineId: state.lineId }, line.state, stream);
       localRows += step.localRows;
@@ -1072,9 +1128,9 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
   }
   // Cursor format upgraded from full task/index arrays to streaming state. A
   // pending legacy cursor is discarded atomically on its next verified page.
-  if ((segmentId === 'domain:campaigns' || segmentId === 'business:state') && segmentState.format !== 'stream-v2') {
+  if ((segmentId === 'domain:campaigns' || segmentId === 'business:state') && segmentState.format !== 'stream-v3') {
     for (const key of Object.keys(segmentState)) delete segmentState[key];
-    segmentState.format = 'stream-v2';
+    segmentState.format = 'stream-v3';
     segmentChecks.length = 0;
   }
   const sortedSegment = segmentId.startsWith('table:')
@@ -1083,7 +1139,7 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
     for (const key of ['order', 'phase', 'sort', 'stream', 'count', 'total', 'byKey', 'pk', 'mode']) delete segmentState[key];
     segmentState.format = 'sort-v2';
     segmentChecks.length = 0;
-    q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=? AND segment=?', dataOwner, args.sessionId, segmentId).run();
+    await q(db, 'DELETE FROM noa_recovery_verify_sort WHERE owner_id=? AND session_id=? AND segment=?', dataOwner, args.sessionId, segmentId).run();
   }
   // Reserve rows for count/schema probes used by paged segments so a single
   // call never materializes more than 256 rows in total.
