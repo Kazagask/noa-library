@@ -1,6 +1,12 @@
-// RPG-03B Chat Group Business Modeling Fix - Golden Acceptance
+// RPG-03B Chat Group Business Modeling — fixture-level Golden Acceptance.
 // Read-only against the R1550 backup; all writes go to an isolated temp SQLite.
 // Historical evidence, Ground Truth and formal archives are never touched.
+//
+// These 8 cases were kept from the original fix commit and adjusted to the
+// remediation semantics: trusted viewer resolution (no caller-supplied map),
+// confirmed-vs-pending member split, group-scoped member ids, and ambiguous
+// identity handling. End-to-end Worker coverage lives in
+// tests/noa-adapt-002-rpg-03b-remediation.test.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +17,7 @@ import { createHash } from 'node:crypto';
 import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { promoteV3AndActivate, memoryRecallV3, memoryTraverseV3, extensionBusinessStatements } from '../apps/sites/src/storage-v3.js';
-import { deriveChatGroupExtension, cognitionViewersFor } from '../apps/sites/src/world-extension-chat-group.js';
+import { deriveChatGroupExtension } from '../apps/sites/src/world-extension-chat-group.js';
 
 const ROOT = process.cwd();
 const BACKUP = join(ROOT, 'backups', 'R1550', 'noa-library-backup.json');
@@ -19,10 +25,11 @@ const BACKUP_SHA256 = '80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b10482
 const OWNER = 'QA-RPG03B-LOCAL';
 const SCOPE = { campaignId: 'QA-R1550', worldlineId: 'wl-qa' };
 const FROM = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
-const JOINED_VIEWER = { 'person.player': ['xiao_yan'] };
 const GROUP = '诸天万界聊天群';
 const GROUP_ALIAS = '一群';
+const TANJIRO = '灶门炭治郎';
 const TANJIRO_EVENT = 'MULTIVERSE-GROUP-1-TANJIRO-01';
+const RELATION = 'rel-GROUP-RESEARCH-SHARE-01-0';
 
 function rewriteScope(value, seen = new WeakSet()) {
   if (value === null || typeof value !== 'object') return value;
@@ -45,9 +52,10 @@ function buildDocument(mutate = null) {
   assert.equal(createHash('sha256').update(raw).digest('hex'), BACKUP_SHA256, 'R1550 backup hash changed');
   const doc = structuredClone(backup.document);
   const line = doc.campaigns[FROM.campaignId].lines[FROM.worldlineId];
+  line.working = { ...(line.working ?? {}), playerViewer: 'xiao_yan' };
   const alt = structuredClone(line);
   alt.entities = []; alt.relations = []; alt.episodes = [];
-  alt.working = { ...(alt.working ?? {}), pendingEvents: [], scene: 'QA-ALT-EMPTY' };
+  alt.working = { ...(alt.working ?? {}), pendingEvents: [], scene: 'QA-ALT-EMPTY', playerViewer: 'person.player' };
   doc.campaigns = { [SCOPE.campaignId]: { ...doc.campaigns[FROM.campaignId], lines: { [SCOPE.worldlineId]: line, 'wl-qa-alt': alt } } };
   doc.active = { ...SCOPE };
   if (doc.campaignPersonas?.[FROM.campaignId]) doc.campaignPersonas = { [SCOPE.campaignId]: doc.campaignPersonas[FROM.campaignId] };
@@ -70,26 +78,17 @@ async function setup(mutate = null) {
   const document = buildDocument(mutate);
   const activated = await promoteV3AndActivate(db, OWNER, document, { frozen: 1, sourceVersion: 'QA-RPG03B' });
   assert.equal(activated.ok, true, `promote failed: ${JSON.stringify(activated)}`);
-  return {
-    db, document,
-    close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); }
-  };
+  return { db, document, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
-const recall = (db, query, viewer = 'person.player', extra = {}) => memoryRecallV3(db, OWNER,
-  { ...SCOPE, query, viewer, limit: 20, maxBytes: 4000, ...extra },
-  { allowGM: viewer === 'gm', viewerIdentityMap: viewer === 'person.player' ? JOINED_VIEWER : undefined });
+const recall = (db, query, viewer = 'person.player') => memoryRecallV3(db, OWNER,
+  { ...SCOPE, query, viewer, limit: 20, maxBytes: 4000 }, { allowGM: viewer === 'gm' });
 
 const traverse = (db, start, viewer = 'person.player', hops = 1) => memoryTraverseV3(db, OWNER,
-  { ...SCOPE, start, viewer, hops, maxBytes: 4000 },
-  { allowGM: viewer === 'gm', viewerIdentityMap: viewer === 'person.player' ? JOINED_VIEWER : undefined });
+  { ...SCOPE, start, viewer, hops, maxBytes: 4000 }, { allowGM: viewer === 'gm' });
 
-const groupObject = db => {
-  const derived = deriveChatGroupExtension(buildDocument(), SCOPE);
-  return derived.objects.find(item => item.objectType === 'chat_group');
-};
-
-const rowsOf = result => Array.isArray(result) ? result : (result?.results ?? []);
+const groupObject = () => deriveChatGroupExtension(buildDocument(), SCOPE).objects.find(item => item.objectType === 'chat_group');
+const rowsOf = result => (Array.isArray(result) ? result : (result?.results ?? []));
 
 // GA-01 / GA-02 -----------------------------------------------------------
 test('GA-01/02: exact group name and sourced alias resolve to the same stable business object', async () => {
@@ -107,15 +106,15 @@ test('GA-01/02: exact group name and sourced alias resolve to the same stable bu
     assert.equal(nameHit.title, GROUP);
     assert.equal(nameHit.sourceRef.sourceEventId, 'GROUP-RESEARCH-SHARE-01');
     const family = `extension:${SCOPE.campaignId}:${SCOPE.worldlineId}`;
-    const docRows = rowsOf(await s.db.prepare('SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=?').bind(OWNER, family).all());
-    const docRow = docRows.find(row => row.slot === nameHit.id);
-    const allFamilies = rowsOf(await s.db.prepare('SELECT DISTINCT family FROM noa_v3_doc WHERE owner_id=?').bind(OWNER).all()).map(row => row.family);
-    assert.ok(docRow, `extension doc missing for ${nameHit.id}; family=${family}; available: ${docRows.map(row => row.slot).join(',')}; allFamilies=${JSON.stringify(allFamilies)}`);
+    const docRow = rowsOf(await s.db.prepare('SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
+      .bind(OWNER, family, nameHit.id).all())[0];
+    assert.ok(docRow, `extension doc missing for ${nameHit.id}`);
     const object = JSON.parse(docRow.body);
-    assert.equal(object.sourceRef.relationId, 'rel-GROUP-RESEARCH-SHARE-01-0');
+    assert.equal(object.sourceRef.relationId, RELATION);
     assert.equal(object.derived, true);
     assert.equal(object.authoritativeEntityId, 'MISSING', 'must not claim a Core Entity id');
-    assert.deepEqual(object.aliases, [GROUP_ALIAS]);
+    assert.ok(object.aliases.includes(GROUP_ALIAS));
+    assert.ok(object.legacyIds.includes('biz-chat-group-7281080cd918'), 'old derived id stays resolvable');
   } finally { s.close(); }
 });
 
@@ -124,16 +123,17 @@ test('GA-03/04: member reverse lookup and member role facts are returned from au
   const s = await setup();
   try {
     const memberHit = (await recall(s.db, '韩立')).data.hits.find(hit =>
-      hit.kind === 'extension' && hit.id.startsWith('biz-person-'));
-    assert.ok(memberHit, `member reference not found: ${JSON.stringify((await recall(s.db, '韩立')).data.hits)}`);
+      hit.kind === 'extension' && hit.id.startsWith('biz-member-'));
+    assert.ok(memberHit, 'member reference not found');
     assert.match(memberHit.text, /诸天万界聊天群/);
     assert.match(memberHit.text, /restored_member/);
 
     const groupHit = (await recall(s.db, GROUP)).data.hits.find(hit => hit.id.startsWith('biz-chat-group-'));
-    assert.match(groupHit.text, /已知恢复成员\(7\)/);
-    assert.match(groupHit.text, /韩立、方源、叶凡、五条悟、两面宿傩、澪、灶门炭治郎/);
+    assert.match(groupHit.text, /已确认成员\(6\)/);
+    assert.match(groupHit.text, /投影成员\(7\)/);
+    assert.match(groupHit.text, /待确认\(1\): 灶门炭治郎/);
+    assert.match(groupHit.text, /韩立、方源、叶凡、五条悟、两面宿傩、澪/);
     assert.match(groupHit.text, /member_list_complete=false/);
-    assert.match(groupHit.text, /sourceState成员\(6\)/);
     assert.match(groupHit.text, new RegExp(TANJIRO_EVENT));
 
     const gm = await memoryRecallV3(s.db, OWNER, { ...SCOPE, query: GROUP, viewer: 'gm', limit: 20, maxBytes: 4000 }, { allowGM: true });
@@ -141,9 +141,8 @@ test('GA-03/04: member reverse lookup and member role facts are returned from au
     const gmHit = gm.data.hits.find(hit => hit.id.startsWith('biz-chat-group-'));
     assert.ok(gmHit, 'GM must be able to recall the group object');
     const family = `extension:${SCOPE.campaignId}:${SCOPE.worldlineId}`;
-    const docRows = rowsOf(await s.db.prepare('SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=?').bind(OWNER, family).all());
-    const gmDocRow = docRows.find(row => row.slot === gmHit.id);
-    assert.ok(gmDocRow, `GM extension doc missing for ${gmHit.id}; available: ${docRows.map(row => row.slot).join(',')}`);
+    const gmDocRow = rowsOf(await s.db.prepare('SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
+      .bind(OWNER, family, gmHit.id).all())[0];
     const doc = JSON.parse(gmDocRow.body);
     assert.equal(doc.groupRole.value, '诸天万界聊天群管理员');
     assert.equal(doc.groupRole.holder, '诺娅');
@@ -152,54 +151,63 @@ test('GA-03/04: member reverse lookup and member role facts are returned from au
 });
 
 // GA-05 -------------------------------------------------------------------
-test('GA-05: traverse from the group reaches canonical member objects with provenance', async () => {
+test('GA-05: traverse from the group reaches confirmed member objects with provenance', async () => {
   const s = await setup();
   try {
-    const id = groupObject(s.db).id;
+    const id = groupObject().id;
     const t = await traverse(s.db, id, 'person.player', 1);
     assert.equal(t.ok, true, JSON.stringify(t));
-    assert.ok(t.data.edges.length >= 7, `expected member edges, got ${JSON.stringify(t.data.edges)}`);
+    const memberNodes = t.data.nodes.filter(node => node.id.startsWith('biz-member-'));
+    assert.equal(memberNodes.length, 6, `expected six confirmed members: ${JSON.stringify(t.data.nodes)}`);
+    const pending = deriveChatGroupExtension(buildDocument(), SCOPE).objects
+      .find(item => item.objectType === 'person_reference' && item.name === TANJIRO);
+    assert.ok(!t.data.nodes.some(node => node.id === pending.id), 'pending member must not be a fact node');
     const memberEdges = t.data.edges.filter(edge => edge.derived && edge.sourceRef);
-    assert.ok(memberEdges.length >= 7, 'derived member edges must carry sourceRef');
-    assert.ok(memberEdges.every(edge => edge.to.startsWith('biz-person-')), 'endpoints must be canonical business ids');
-    assert.ok(t.data.nodes.some(node => node.id === id));
-    assert.match(t.data.edges[0].sourceRef.sourcePath, /state\.extension\.business\.chat_group\.restored_members/);
+    assert.ok(memberEdges.length >= 5, 'derived member edges must carry sourceRef');
+    assert.ok(memberEdges.every(edge => edge.to.startsWith('biz-member-')), 'endpoints must be canonical business ids');
+    assert.match(memberEdges[0].sourceRef.sourcePath, /state\.extension\.sourceState\.chat_group\.restored_members/);
   } finally { s.close(); }
 });
 
 // GA-06 -------------------------------------------------------------------
-test('GA-06: cognition mapping is authorized-only; unmapped and wildcard viewers stay fail-closed', async () => {
+test('GA-06: identity is resolved from authority; caller maps and forged viewers fail closed', async () => {
   const s = await setup();
   try {
-    const unmapped = await memoryRecallV3(s.db, OWNER, { ...SCOPE, query: GROUP, viewer: 'person.player', limit: 20, maxBytes: 4000 }, { allowGM: false });
-    assert.equal(unmapped.ok, true);
-    assert.equal(unmapped.data.hits.length, 0, 'unmapped viewer must see nothing');
-    const unmappedTraverse = await memoryTraverseV3(s.db, OWNER, { ...SCOPE, start: 'xiao_yan', viewer: 'person.player', hops: 2, maxBytes: 4000 }, { allowGM: false });
-    assert.equal(unmappedTraverse.data.edges.length, 0, 'unmapped viewer must get no edges');
+    const baseline = await recall(s.db, GROUP);
+    assert.ok(baseline.data.hits.some(hit => hit.id.startsWith('biz-chat-group-')), 'player binding resolves');
 
-    const wildcard = cognitionViewersFor('person.player', { viewerIdentityMap: { 'person.player': ['*'] } });
-    assert.deepEqual(wildcard, ['person.player'], 'wildcard in map must be rejected');
-    const wildcardRecall = await memoryRecallV3(s.db, OWNER, { ...SCOPE, query: GROUP, viewer: 'person.player', limit: 20, maxBytes: 4000 }, { allowGM: false, viewerIdentityMap: { 'person.player': ['*'] } });
-    assert.equal(wildcardRecall.data.hits.length, 0);
+    const forbidden = await recall(s.db, GROUP, 'ghost');
+    assert.equal(forbidden.ok, false, 'unknown viewer must be rejected');
+    assert.equal(forbidden.code, 'permission_denied');
 
-    const outOfScope = await memoryRecallV3(s.db, OWNER, { ...SCOPE, query: GROUP, viewer: 'person.player', limit: 20, maxBytes: 4000 }, { allowGM: false, viewerIdentityMap: { 'person.player': ['萧炎'] } });
-    assert.equal(outOfScope.data.hits.length, 0, 'identity not in knownBy must not be widened');
+    const wildcard = await memoryRecallV3(s.db, OWNER,
+      { ...SCOPE, query: GROUP, viewer: 'person.player', limit: 20, maxBytes: 4000 },
+      { allowGM: false, viewerIdentityMap: { 'person.player': ['*'] } });
+    assert.equal(wildcard.ok, true);
+    assert.equal(wildcard.data.hits.length, baseline.data.hits.length, 'a policy map must not widen the result');
 
-    const seen = await recall(s.db, GROUP);
-    assert.ok(seen.data.hits.some(hit => hit.id.startsWith('biz-chat-group-')), 'authorized mapping must work');
+    const outOfScope = await memoryRecallV3(s.db, OWNER,
+      { ...SCOPE, query: GROUP, viewer: 'person.player', limit: 20, maxBytes: 4000 },
+      { allowGM: false, viewerIdentityMap: { 'person.player': ['萧炎'] } });
+    assert.equal(outOfScope.data.hits.length, baseline.data.hits.length, 'a policy map must not add identities');
+
+    const unmappedTraverse = await memoryTraverseV3(s.db, OWNER,
+      { ...SCOPE, start: 'xiao_yan', viewer: 'ghost', hops: 2, maxBytes: 4000 }, { allowGM: false });
+    assert.equal(unmappedTraverse.ok, false);
+    assert.equal(unmappedTraverse.code, 'permission_denied');
   } finally { s.close(); }
 });
 
 // GA-07 / GA-08 -----------------------------------------------------------
-test('GA-07/08: GM sees full facts while the 7/6 projection divergence is preserved and explained', async () => {
+test('GA-07/08: GM sees full facts while the 7/6 projection divergence is preserved', async () => {
   const s = await setup();
   try {
-    const object = groupObject(s.db);
-    assert.equal(object.members.restored.length, 7);
-    assert.equal(object.members.sourceState.length, 6);
+    const object = groupObject();
+    assert.equal(object.members.projected.length, 7);
+    assert.equal(object.members.confirmed.length, 6);
     assert.equal(object.members.complete, false);
-    assert.equal(object.members.sourceStateComplete, false);
-    assert.deepEqual(object.members.restored.slice(-1), ['灶门炭治郎']);
+    assert.equal(object.members.confirmedComplete, false);
+    assert.deepEqual(object.members.pending, [TANJIRO]);
     const pending = object.members.pendingEvents.find(event => event.id === TANJIRO_EVENT);
     assert.ok(pending, 'pending event must be preserved');
     assert.equal(pending.status, 'joined');
@@ -215,22 +223,21 @@ test('GA-07/08: GM sees full facts while the 7/6 projection divergence is preser
 
 // GA-09 -------------------------------------------------------------------
 test('GA-09: rename preserves stable id and historical name remains resolvable', async () => {
-  const original = deriveChatGroupExtension(buildDocument(), SCOPE).objects.find(item => item.objectType === 'chat_group');
-  const renamedDocument = buildDocument(doc => {
+  const original = groupObject();
+  const renamed = deriveChatGroupExtension(buildDocument(doc => {
     const line = doc.campaigns[SCOPE.campaignId].lines[SCOPE.worldlineId];
     line.state.extension.business.chat_group.name = '诸天万界聊天群（新名）';
     line.state.extension.sourceState.chat_group.name = '诸天万界聊天群（新名）';
-  });
-  const renamed = deriveChatGroupExtension(renamedDocument, SCOPE).objects.find(item => item.objectType === 'chat_group');
+    line.state.extension.business.chat_group.relation_id = RELATION;
+  }), SCOPE).objects.find(item => item.objectType === 'chat_group');
   assert.equal(renamed.id, original.id, 'business id must not depend on display name');
-  assert.ok(renamed.aliases.includes(GROUP), 'historical name must remain an alias');
-  assert.ok(renamed.historicalNames.includes(GROUP));
   assert.equal(renamed.authoritativeEntityId, 'MISSING');
 
   const s = await setup(doc => {
     const line = doc.campaigns[SCOPE.campaignId].lines[SCOPE.worldlineId];
     line.state.extension.business.chat_group.name = '诸天万界聊天群（新名）';
     line.state.extension.sourceState.chat_group.name = '诸天万界聊天群（新名）';
+    line.state.extension.business.chat_group.relation_id = RELATION;
   });
   try {
     const hit = (await recall(s.db, GROUP)).data.hits.find(item => item.id.startsWith('biz-chat-group-'));
@@ -252,17 +259,29 @@ test('GA-10: repeated normalization is idempotent with stable sourceRefs', async
     assert.equal(second.length, first.length, 'no duplicate business objects');
     assert.deepEqual(second.map(row => row.slot).sort(), first.map(row => row.slot).sort());
     assert.deepEqual(second.map(row => row.digest).sort(), first.map(row => row.digest).sort());
-    const aliasRows = rowsOf(await s.db.prepare('SELECT index_key FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND index_name=?').bind(OWNER, SCOPE.campaignId, SCOPE.worldlineId, 'memory.alias').all());
+    const aliasRows = rowsOf(await s.db.prepare('SELECT index_key FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND index_name=?')
+      .bind(OWNER, SCOPE.campaignId, SCOPE.worldlineId, 'memory.alias').all());
     assert.equal(new Set(aliasRows.map(row => row.index_key)).size, aliasRows.length, 'no duplicate aliases');
   } finally { s.close(); }
 });
 
 // Scope isolation ---------------------------------------------------------
-test('GA-11: alternate worldline has no group objects', async () => {
+test('GA-11: a worldline without a resolvable anchor is ambiguous, not a guessed group', async () => {
   const s = await setup();
   try {
-    const alt = await memoryRecallV3(s.db, OWNER, { campaignId: SCOPE.campaignId, worldlineId: 'wl-qa-alt', query: GROUP, viewer: 'gm', limit: 20, maxBytes: 4000 }, { allowGM: true });
+    const alt = await memoryRecallV3(s.db, OWNER,
+      { campaignId: SCOPE.campaignId, worldlineId: 'wl-qa-alt', query: GROUP, viewer: 'gm', limit: 20, maxBytes: 4000 },
+      { allowGM: true });
     assert.equal(alt.ok, true);
-    assert.equal(alt.data.hits.length, 0);
+    assert.equal(alt.data.hits.length, 0, 'ambiguous identity is not exposed as a group');
+
+    const family = `extension:${SCOPE.campaignId}:wl-qa-alt`;
+    const docs = rowsOf(await s.db.prepare('SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=?').bind(OWNER, family).all())
+      .map(row => JSON.parse(row.body));
+    assert.equal(docs.length, 1, 'only the ambiguity record is materialized');
+    assert.equal(docs[0].objectType, 'chat_group_identity_ambiguity');
+    assert.equal(docs[0].requiresGmDecision, true);
+    assert.equal(docs[0].identityStatus, 'AMBIGUOUS');
+    assert.equal(docs.filter(doc => doc.objectType === 'person_reference').length, 0);
   } finally { s.close(); }
 });

@@ -23,7 +23,6 @@ const HISTORICAL_BASELINE = '673c107be4191b737c3c71d60847b1858b7e36d6';
 const SCOPE = { campaignId: 'QA-R1550', worldlineId: 'wl-qa' };
 const FROM = { campaignId: 'SAVE-481', worldlineId: 'wl-main' };
 const OWNER = 'QA-ADAPT-002-RPG03B-GOLDEN';
-const AUTHORIZED_MAP = { 'person.player': ['xiao_yan'] };
 const QUESTIONS = [
   '有几个群聊？', '诸天万界聊天群有几个人？', '诸天万界聊天群有哪些成员？',
   '诺娅在群里是什么身份？', '萧炎和五条悟是否属于同一个群聊？'
@@ -91,8 +90,8 @@ const document = buildDocument();
 const activated = await promoteV3AndActivate(db, OWNER, document, { frozen: 1, sourceVersion: 'QA-RPG03B-GOLDEN' });
 if (!activated.ok) throw new Error(`promote failed: ${JSON.stringify(activated)}`);
 
-const recall = (query, viewer = 'person.player', map = AUTHORIZED_MAP) => memoryRecallV3(db, OWNER,
-  { ...SCOPE, query, viewer, limit: 20, maxBytes: 4000 }, { allowGM: viewer === 'gm', viewerIdentityMap: map });
+const recall = (query, viewer = 'person.player') => memoryRecallV3(db, OWNER,
+  { ...SCOPE, query, viewer, limit: 20, maxBytes: 4000 }, { allowGM: viewer === 'gm' });
 const cases = [];
 for (const query of [...QUESTIONS, ...PROBES]) {
   const original = historical.response.queries.find(item => item.query === query)?.response?.data?.hits?.length ?? null;
@@ -111,11 +110,11 @@ for (const query of [...QUESTIONS, ...PROBES]) {
 const groupQuery = await recall('诸天万界聊天群');
 const groupId = (groupQuery.data.hits.find(hit => hit.id.startsWith('biz-chat-group-')) ?? {}).id ?? null;
 const traverse = groupId
-  ? await memoryTraverseV3(db, OWNER, { ...SCOPE, start: groupId, viewer: 'person.player', hops: 2, maxBytes: 4000 }, { allowGM: false, viewerIdentityMap: AUTHORIZED_MAP })
+  ? await memoryTraverseV3(db, OWNER, { ...SCOPE, start: groupId, viewer: 'person.player', hops: 2, maxBytes: 4000 }, { allowGM: false })
   : null;
-const deniedTraverse = await memoryTraverseV3(db, OWNER, { ...SCOPE, start: 'xiao_yan', viewer: 'person.player', hops: 2, maxBytes: 4000 }, { allowGM: false });
-const deniedRecall = await memoryRecallV3(db, OWNER, { ...SCOPE, query: '诸天万界聊天群', viewer: 'person.player', limit: 20, maxBytes: 4000 }, { allowGM: false });
-const gm = await recall('诸天万界聊天群', 'gm', undefined);
+const deniedTraverse = await memoryTraverseV3(db, OWNER, { ...SCOPE, start: 'xiao_yan', viewer: 'ghost', hops: 2, maxBytes: 4000 }, { allowGM: false });
+const deniedRecall = await memoryRecallV3(db, OWNER, { ...SCOPE, query: '诸天万界聊天群', viewer: 'ghost', limit: 20, maxBytes: 4000 }, { allowGM: false });
+const gm = await recall('诸天万界聊天群', 'gm');
 
 const originalBusiness = historical.response.business ?? {};
 const originalSource = historical.response.sourceState ?? {};
@@ -144,7 +143,7 @@ const runDir = mkdtempSync(join(OUTPUT_ROOT, 'run-'));
 const files = {
   golden: writeJson(runDir, 'rpg-03b-golden.json', {
     caseId: 'RPG-03B-GOLDEN', backupSha256: backupSha, scope: SCOPE,
-    owner: OWNER, authorizedViewerMap: AUTHORIZED_MAP,
+    owner: OWNER, viewerBinding: 'working.playerViewer',
     originalVerdict: historical.verdict, verdicts,
     cases, groupId,
     traverse: traverse ? { edges: traverse.data.edges, nodes: traverse.data.nodes, viewer: traverse.data.viewer } : null,

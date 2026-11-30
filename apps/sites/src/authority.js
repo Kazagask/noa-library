@@ -1,7 +1,7 @@
 import { own, VaultError } from './vault.js';
 import { isObject } from './upstream/util.ts';
 
-export const businessSections = ['character','cultivation','research','economy','industries','skills','relationships','contracts','properties','chat_group','timeline','inventory','unresolved','quests'];
+export const businessSections = ['character','cultivation','research','economy','industries','skills','relationships','contracts','properties','chat_group','chat_groups','timeline','inventory','unresolved','quests'];
 const businessObjects = new Set(['character','cultivation','research','economy','chat_group','timeline','inventory']);
 const systemFields = new Set(['actors','resources','flags','clock','inventory','quests','extension']);
 const archived = new Set(['sourceState','sourceRevision','provenance','historicalAudit','locationEvidence','plans']);

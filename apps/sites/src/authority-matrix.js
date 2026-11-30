@@ -21,6 +21,7 @@ export const AUTHORITY_MATRIX = {
   state_commit: { access: 'write', backend: 'v3-event', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
   memory_recall: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   memory_traverse: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
+  extension_refresh: { access: 'write', backend: 'v3-extension', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
   memory_record: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
   memory_revise: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
   runtime_execute: { access: 'write', backend: 'v3-rng', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
