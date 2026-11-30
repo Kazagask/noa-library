@@ -378,7 +378,7 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
     await new Promise<void>(resolveListen => server!.listen(0, '127.0.0.1', resolveListen));
     const address = server.address() as { port: number };
     const child = spawn(process.execPath, [
-      'scripts/noa-infra-003.mjs', 'verify', '--artifact', ARTIFACT, '--session', sessionId, '--page-size', '256'
+      'scripts/noa-infra-003.mjs', 'verify', '--artifact', ARTIFACT, '--session', sessionId, '--page-size', '250'
     ], {
       cwd: ROOT,
       env: {
@@ -399,6 +399,7 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
     assert.equal(exitCode, 0, stderr.slice(-2000));
     const report = JSON.parse(stdout.trim());
     assert.equal(report.verdict, 'PASS');
+    assert.ok(report.maxRowsRead <= report.rowBudget);
     assert.equal(report.authority.target, 'v3');
     assert.equal(report.authority.frozen, 1);
 
@@ -411,6 +412,103 @@ test('INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 f
     db.close(); rmSync(dir, { recursive: true, force: true });
   }
 }, { timeout: 240000 });
+
+test('INFRA-003 校验游标 CAS 与重启续传：陈旧写入拒绝且进度不回退', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-resume-'));
+  const file = join(dir, 'resume.sqlite');
+  let db = openLocalDb(file, join(ROOT, 'apps/sites'));
+  try {
+    const batches = [makeBatch('b-r1', 0, 'resume-1'), makeBatch('b-r2', 1, 'resume-2'), makeBatch('b-r3', 2, 'resume-3')];
+    const manifest = makeManifest(batches);
+    const manifestSha256 = sha256(manifest);
+    const sessionId = 'rec-resume';
+    const begun = await recoveryBegin(db, DATA_OWNER, { manifest, manifestSha256, sessionId });
+    assert.equal(begun.ok, true, JSON.stringify(begun));
+    for (const [index, batch] of batches.entries()) {
+      const pushed = await recoveryPush(db, DATA_OWNER, {
+        sessionId, batchId: batch.batchId, sha256: recoveryBatchSha256(batch), batch
+      });
+      assert.equal(pushed.ok, true, JSON.stringify(pushed));
+    }
+    const first = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 });
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.equal(first.data.cursor, 1);
+    assert.ok(first.data.rowsRead <= first.data.rowBudget);
+
+    // Simulate a stale writer: mutate the persisted cursor after the segment
+    // state was read but before its CAS save, then require rejection.
+    const originalBatch = db.batch.bind(db);
+    const saved = await db.prepare("SELECT * FROM noa_recovery_verify WHERE segment='batch'").first();
+    let poisoned = false;
+    (db as any).batch = async (statements: any[]) => {
+      if (!poisoned) {
+        poisoned = true;
+        await originalBatch([
+          db.prepare("UPDATE noa_recovery_verify SET cursor=?,data=?,checks=? WHERE owner_id=? AND session_id=? AND segment=?")
+            .bind(99, '{"poison":true}', '[]', DATA_OWNER, sessionId, 'batch')
+        ]);
+      }
+      return originalBatch(statements);
+    };
+    const stale = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 });
+    (db as any).batch = originalBatch;
+    assert.equal(stale.ok, false, JSON.stringify(stale));
+    assert.equal(stale.code, 'recovery_verify_conflict');
+    await db.prepare("UPDATE noa_recovery_verify SET status=?,cursor=?,data=?,checks=?,updated_at=? WHERE owner_id=? AND session_id=? AND segment=?")
+      .bind(saved.status, saved.cursor, saved.data, saved.checks, saved.updated_at, DATA_OWNER, sessionId, 'batch').run();
+
+    // Simulate a process restart by closing and reopening the same D1 file.
+    db.close();
+    db = openLocalDb(file, join(ROOT, 'apps/sites'));
+    const resumed = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 });
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    assert.equal(resumed.data.cursor, 2);
+    const finished = await recoveryVerify(db, DATA_OWNER, { sessionId, segment: 'batch', pageSize: 1 });
+    assert.equal(finished.ok, true, JSON.stringify(finished));
+    assert.equal(finished.data.cursor, 3);
+    assert.equal(finished.data.done, true);
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('INFRA-003 CLI 遇到 403 立即终止，不重试且不泄漏凭据', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'noa-infra003-cli-auth-'));
+  const serviceToken = 'SITES_TOKEN_SHOULD_NOT_LEAK';
+  const machineSecret = 'MACHINE_SECRET_SHOULD_NOT_LEAK';
+  let server: ReturnType<typeof createServer> | null = null;
+  try {
+    let requests = 0;
+    server = createServer((req, res) => {
+      requests++;
+      res.writeHead(403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'forbidden', code: 'forbidden' }));
+    });
+    await new Promise<void>(resolveListen => server!.listen(0, '127.0.0.1', resolveListen));
+    const address = server.address() as { port: number };
+    const child = spawn(process.execPath, [
+      'scripts/noa-infra-003.mjs', 'verify', '--artifact', ARTIFACT, '--session', 'rec-cli-auth'
+    ], {
+      cwd: ROOT,
+      env: {
+        ...process.env, SITES_URL: `http://127.0.0.1:${address.port}`,
+        SITES_SERVICE_TOKEN: serviceToken, NOA_MACHINE_SECRET: machineSecret
+      }
+    });
+    let stdout = '', stderr = '';
+    child.stdout!.setEncoding('utf8');
+    child.stderr!.setEncoding('utf8');
+    child.stdout!.on('data', chunk => { stdout += chunk; });
+    child.stderr!.on('data', chunk => { stderr += chunk; });
+    const exitCode = await new Promise<number | null>(resolveExit => child.on('close', resolveExit));
+    assert.notEqual(exitCode, 0);
+    assert.equal(requests, 1);
+    assert.match(stderr, /HTTP 403/);
+    assert.doesNotMatch(`${stdout}${stderr}`, new RegExp(serviceToken));
+    assert.doesNotMatch(`${stdout}${stderr}`, new RegExp(machineSecret));
+  } finally {
+    if (server) await new Promise<void>(resolveClose => server!.close(() => resolveClose()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 let Miniflare: any = null;
 try { ({ Miniflare } = await import('miniflare')); } catch {}
@@ -488,16 +586,18 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(unverified.ok, false);
     assert.equal(unverified.code, 'recovery_verify_incomplete');
 
-    const firstPage = await call('recovery_verify', { sessionId, pageSize: 256 });
+    const firstPage = await call('recovery_verify', { sessionId, pageSize: 250 });
     assert.equal(firstPage.ok, true, JSON.stringify(firstPage));
     assert.ok(firstPage.data.cursor > 0);
     assert.equal(firstPage.data.complete, false);
+    assert.ok(firstPage.data.rowsRead <= firstPage.data.rowBudget);
     let verifyPages = 1;
     let verification = firstPage;
     while (!verification.data.complete) {
-      verification = await call('recovery_verify', { sessionId, pageSize: 256 });
+      verification = await call('recovery_verify', { sessionId, pageSize: 250 });
       assert.equal(verification.ok, true, JSON.stringify(verification));
       assert.equal(verification.data.failed, 0);
+      assert.ok(verification.data.rowsRead <= verification.data.rowBudget);
       verifyPages++;
       assert.ok(verifyPages < 6000);
     }
@@ -517,7 +617,7 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(replay.data.duplicate, true);
     assert.deepEqual(replay.data.authority, finalized.data.authority);
 
-    const read = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
+    const read = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main', paths: ['revision', 'rng'] });
     assert.equal(read.ok, true, JSON.stringify(read));
     assert.equal(read.data.state.revision, 1550);
     assert.equal(read.data.state.rng.cursor, 657);
@@ -525,8 +625,11 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(boot.ok, true, JSON.stringify(boot));
     const recall = await call('memory_recall', { campaignId: 'SAVE-481', worldlineId: 'wl-main', query: '萧炎', limit: 3 });
     assert.equal(recall.ok, true, JSON.stringify(recall));
-    const archive = await call('archive_export', { pageBytes: 40000 });
-    assert.equal(archive.ok, true, JSON.stringify(archive));
+    // Frozen authority permits read-only archive download only; this recovery
+    // artifact has no materialized archive, so the fail-closed code is expected.
+    const archive = await call('archive_export', { pageBytes: 40000, materialize: false });
+    assert.equal(archive.ok, false, JSON.stringify(archive));
+    assert.equal(archive.code, 'archive_not_materialized');
     const frozenWrite = await call('event_commit', {
       campaignId: 'SAVE-481', worldlineId: 'wl-main', eventId: 'INFRA003-FROZEN',
       expectedRevision: 1550, idempotencyKey: 'INFRA003-FROZEN', statePatch: { flags: { infra003Frozen: true } }
@@ -543,7 +646,7 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(commit.ok, true, JSON.stringify(commit));
     const receipt = await call('event_receipt', { campaignId: 'SAVE-481', worldlineId: 'wl-main', lookup: 'INFRA003-WRITE' });
     assert.equal(receipt.ok, true);
-    const after = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
+    const after = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main', paths: ['revision', 'flags'] });
     assert.equal(after.data.state.revision, 1551);
     assert.equal(after.data.state.flags.infra003Write, true);
   } finally { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); }

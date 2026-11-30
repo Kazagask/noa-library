@@ -90,7 +90,7 @@ npm run recover:r1550:import -- \
 export SITES_URL=https://<isolated-worker>
 export SITES_SERVICE_TOKEN=<Sites Service Access token>
 export NOA_MACHINE_SECRET=<Worker runtime secret>
-npm run recover:r1550:verify -- --session rec-... --page-size 256
+npm run recover:r1550:verify -- --session rec-... --page-size 250
 ```
 
 凭据只从环境变量读取，不进入 Git、命令行参数、日志或报告。CLI 有 30 秒单请求超时、4 次有限重试与 429/5xx 退避；401/403 立即终止。校验中断后重跑同一命令即可从持久游标续传。
@@ -111,7 +111,7 @@ npm run recover:r1550:abort -- --endpoint ... --owner ...   # finalize 前
 | `recovery_begin` | 校验清单哈希与 owner；若目标库已有该 owner 数据则 `recovery_target_conflict`；相同清单重复 begin 返回同一会话。 |
 | `recovery_push` | 校验 batchId/ordinal/行数/逐批 SHA-256；重复提交返回 `duplicate=true`；内容变化返回 `recovery_sha256_mismatch` / `recovery_batch_conflict`。 |
 | `recovery_status` | 返回已应用批次、行数、会话状态、38 段校验进度与当前权威指针。 |
-| `recovery_verify` | 分页执行有界完整性校验；游标写入 `noa_recovery_verify`，每页最多 256 行；支持中断续传；一旦开始校验即禁止继续 push。 |
+| `recovery_verify` | 分页执行有界完整性校验；游标写入 `noa_recovery_verify`，每次调用通过 `noa_recovery_cas_guard` 做 expected-state CAS；单次最多物化 256 行（响应返回 `rowsRead` / `rowBudget` 供核对），CLI 默认请求 250 行以预留 count/schema 探测；支持中断续传；陈旧游标返回 `recovery_verify_conflict`；一旦开始校验即禁止继续 push。 |
 | `recovery_finalize` | 仅在全部批次应用且 38 段校验全部通过后执行；汇总 443 项原始验收检查，通过后原子写入 `noa_authority_pointer(target=v3, frozen=1)`；重复调用返回实际权威状态。 |
 | `recovery_abort` | finalize 前可中止，按 owner 清理全部白名单表与会话记录；finalize 后禁止 abort。 |
 
@@ -140,6 +140,6 @@ finalize 汇总以下 INFRA-002 证据；这些证据由 `recovery_verify` 的 3
 
 ## 本地验证
 
-`tests/noa-infra-003.test.ts`：白名单拒绝、幂等/冲突/断点/abort、隔离环境与身份映射不可绕过；Machine API 双层认证与权限边界；独立 Node.js 进程通过 Machine API 获得 HTTP 200 并推进真实 R1550 校验至 finalize；Miniflare/workerd D1 中完成 397 批导入、分段校验中断续传、finalize 冻结、`state_read`/`session_bootstrap`/`memory_recall`/`archive_export` 冒烟、冻结写入拒绝、解冻后业务写入与回执验证。
+`tests/noa-infra-003.test.ts`：白名单拒绝、幂等/冲突/断点/abort、隔离环境与身份映射不可绕过；Machine API 双层认证与权限边界；独立 Node.js 进程通过 Machine API 获得 HTTP 200 并推进真实 R1550 校验至 finalize；真实关闭并重开 D1 文件后的游标续传、expected-state CAS 陈旧写入拒绝、CLI 401/403 单次终止且不泄漏凭据；Miniflare/workerd D1 中完成 397 批导入、38 段/443 项有界校验（逐次断言 `rowsRead <= rowBudget`）、finalize 冻结、`state_read`/`session_bootstrap`/`memory_recall` 冒烟、冻结写入拒绝、解冻后业务写入与回执验证。冻结态 `archive_export` 仅允许只读下载；当前恢复产物未物化归档，断言 fail-closed 的 `archive_not_materialized`。
 
 原有 100 项回归测试继续通过。

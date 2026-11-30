@@ -311,13 +311,20 @@ async function machineVerify() {
     out('verify', { sessionId, state: 'finalized', authority: status.data.authority, verdict: 'PASS', duplicate: true });
     return;
   }
-  const pageSize = Math.max(1, Math.min(256, Number(flag('page-size', '256')) || 256));
+  // The Worker hard-caps each verification call at 256 materialized rows and
+  // reserves six rows for count/schema probes; keep the CLI within that budget.
+  const pageSize = Math.max(1, Math.min(250, Number(flag('page-size', '250')) || 250));
   let pages = 0;
+  let maxRowsRead = 0;
+  let rowBudget = 256;
   const failures = [];
   for (;;) {
     const response = await callMaintenance('recovery_verify', { sessionId, pageSize });
     if (!response.ok) fail(`verify 失败: ${response.code ?? ''} ${response.message ?? ''}`.trim());
     pages++;
+    maxRowsRead = Math.max(maxRowsRead, Number(response.data.rowsRead ?? 0));
+    rowBudget = Number(response.data.rowBudget ?? rowBudget);
+    if (maxRowsRead > rowBudget) fail(`校验单次读取 ${maxRowsRead} 行，超过 ${rowBudget} 行上限`);
     if (response.data.failed) failures.push(...response.data.checks.filter(check => !check.ok));
     if (failures.length) fail(`完整性校验失败 ${failures.length} 项: ${failures.slice(0, 3).map(check => check.name).join(', ')}`);
     if (response.data.complete) break;
@@ -329,6 +336,7 @@ async function machineVerify() {
   if (authority?.target !== 'v3' || authority?.frozen !== 1) fail('finalize 后权威指针不符合预期');
   const report = {
     sessionId, manifestSha256: sha256(manifest), pages, pageSize,
+    rowBudget, maxRowsRead,
     verification: finalize.data.verification, checks: finalize.data.checks,
     authority, verdict: 'PASS'
   };

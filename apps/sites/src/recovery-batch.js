@@ -87,6 +87,42 @@ const q = (db, sql, ...params) => {
 };
 const bytesOf = statement => statementMeta.get(statement)?.bytes ?? 0;
 
+// INFRA-003 P0: every recovery_verify invocation is hard-capped at this many
+// materialized D1 rows. The budget is enforced around the segment computation;
+// session/state bookkeeping before and after the segment is not counted.
+const VERIFY_MAX_ROWS_PER_CALL = 256;
+class VerifyRowBudgetError extends Error {
+  constructor(limit) {
+    super(`verification exceeded ${limit} materialized rows in one call`);
+    this.code = 'recovery_verify_row_budget';
+  }
+}
+function createRowBudget(limit = VERIFY_MAX_ROWS_PER_CALL) {
+  const budget = { used: 0, limit, add(count) {
+    budget.used += Math.max(0, Number(count) || 0);
+    if (budget.used > limit) throw new VerifyRowBudgetError(limit);
+  } };
+  return budget;
+}
+function withRowBudget(db, budget) {
+  const wrap = statement => ({
+    bind: (...params) => wrap(statement.bind(...params)),
+    all: async (...args) => {
+      const result = await statement.all(...args);
+      budget.add((result?.results ?? []).length);
+      return result;
+    },
+    first: async (...args) => {
+      const row = await statement.first(...args);
+      budget.add(row === null || row === undefined ? 0 : 1);
+      return row;
+    },
+    run: async (...args) => statement.run(...args),
+    raw: (...args) => statement.raw(...args)
+  });
+  return { prepare: sql => wrap(db.prepare(sql)) };
+}
+
 export async function ensureRecoverySchema(db) {
   for (const sql of RECOVERY_SCHEMA_SQL) await db.prepare(sql).run();
 }
@@ -434,16 +470,49 @@ export function verificationPlan(manifest) {
 
 async function loadVerify(db, dataOwner, sessionId, segment) {
   const row = await q(db, 'SELECT * FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?', dataOwner, sessionId, segment).first();
-  if (!row) return { status: 'pending', cursor: 0, data: {}, checks: [] };
+  if (!row) return { exists: false, status: 'pending', cursor: 0, data: {}, checks: [], dataText: '{}', checksText: '[]' };
   let data = {}, checks = [];
   try { data = JSON.parse(row.data ?? '{}'); } catch {}
   try { checks = JSON.parse(row.checks ?? '[]'); } catch {}
-  return { status: row.status, cursor: row.cursor, data, checks };
+  return { exists: true, status: row.status, cursor: row.cursor, data, checks,
+    dataText: row.data ?? '{}', checksText: row.checks ?? '[]' };
 }
 
-async function saveVerify(db, dataOwner, sessionId, segment, value) {
-  await q(db, 'INSERT OR REPLACE INTO noa_recovery_verify VALUES (?,?,?,?,?,?,?,?)',
-    dataOwner, sessionId, segment, value.status, value.cursor, stableStringify(value.data ?? {}), stableStringify(value.checks ?? []), new Date().toISOString()).run();
+/**
+ * Persist one segment page with an expected-state CAS. Concurrent racers or a
+ * retry using a stale cursor fail atomically instead of overwriting newer
+ * progress with INSERT OR REPLACE.
+ */
+async function saveVerify(db, dataOwner, sessionId, segment, value, prior) {
+  const at = new Date().toISOString();
+  const data = stableStringify(value.data ?? {});
+  const checks = stableStringify(value.checks ?? []);
+  const guard = (sql, ...params) => q(db, `INSERT INTO noa_recovery_cas_guard SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END`, ...params);
+  const unguard = () => q(db, 'DELETE FROM noa_recovery_cas_guard');
+  let statements;
+  if (!prior?.exists) {
+    statements = [
+      q(db, 'INSERT INTO noa_recovery_verify VALUES (?,?,?,?,?,?,?,?)', dataOwner, sessionId, segment, value.status, value.cursor, data, checks, at),
+      guard('(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=?)=1', dataOwner, sessionId, segment),
+      unguard()
+    ];
+  } else {
+    const expected = [dataOwner, sessionId, segment, prior.status, prior.cursor, prior.dataText ?? '{}', prior.checksText ?? '[]'];
+    statements = [
+      q(db, 'UPDATE noa_recovery_verify SET status=?,cursor=?,data=?,checks=?,updated_at=? WHERE owner_id=? AND session_id=? AND segment=? AND status=? AND cursor=? AND data=? AND checks=?',
+        value.status, value.cursor, data, checks, at, ...expected),
+      guard('(SELECT count(*) FROM noa_recovery_verify WHERE owner_id=? AND session_id=? AND segment=? AND status=? AND cursor=? AND data=? AND checks=?)=1',
+        dataOwner, sessionId, segment, value.status, value.cursor, data, checks),
+      unguard()
+    ];
+  }
+  try { await db.batch(statements); }
+  catch (error) {
+    if (/constraint failed|UNIQUE constraint failed/i.test(String(error?.message ?? error)))
+      return fail('recovery_verify_conflict', '校验游标已变化，拒绝陈旧写入', { segment });
+    throw error;
+  }
+  return ok({});
 }
 
 async function verificationSummary(db, dataOwner, sessionId, manifest) {
@@ -491,7 +560,16 @@ async function evidenceCountChecks(db, dataOwner, evidence) {
 
 /** Re-hash stored batch payloads against the manifest, one bounded page per call. */
 async function verifyBatchPage(db, dataOwner, session, manifest, cursor, pageSize, checks) {
-  const slice = manifest.batches.slice(cursor, cursor + pageSize);
+  // Count underlying batch rows, not just payload statements: 256 batches of
+  // 40 rows each would otherwise process 10,240 records in a single call.
+  let take = 0, rows = 0;
+  while (cursor + take < manifest.batches.length && take < pageSize
+    && rows + Number(manifest.batches[cursor + take].rows || 0) <= VERIFY_MAX_ROWS_PER_CALL) {
+    rows += Number(manifest.batches[cursor + take].rows || 0);
+    take++;
+  }
+  if (take === 0 && cursor < manifest.batches.length) take = 1;
+  const slice = manifest.batches.slice(cursor, cursor + take);
   for (const expected of slice) {
     const row = await q(db, 'SELECT payload FROM noa_recovery_batch_payload WHERE owner_id=? AND session_id=? AND batch_id=?', dataOwner, session.session_id, expected.batchId).first();
     if (!row) { checks.push(checkRow(`batch:${expected.batchId}`, false, { reason: 'missing_payload' })); continue; }
@@ -526,7 +604,7 @@ async function verifyOrderPage(db, dataOwner, source, segmentState, cursor, page
   }
   const stream = arrayStream(state.stream);
   state.count ??= 0;
-  const entries = state.order.slice(cursor, cursor + pageSize);
+  const entries = state.order.slice(cursor, cursor + (source.hashPageSize ?? pageSize));
   for (const entry of entries) {
     const row = await q(db, source.byKey, ...source.params, entry.key).first();
     if (!row) throw new Error(`verify_order_missing:${entry.ordinal}`);
@@ -576,6 +654,9 @@ async function verifyOrderedCheckpoints(db, dataOwner, segmentState, cursor, pag
     sql: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? ORDER BY c.id',
     byKey: 'SELECT c.rowid AS __noa_rowid,c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? AND c.rowid=?',
     params: [dataOwner],
+    // A checkpoint snapshot can expand into up to 63 chunk rows; hash one
+    // checkpoint at a time so the total stays inside the 256-row budget.
+    hashPageSize: 1,
     total: Number((await q(db, 'SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=?', dataOwner).first())?.n ?? 0)
   };
   return verifyOrderPage(db, dataOwner, source, segmentState, cursor, pageSize, {
@@ -585,53 +666,149 @@ async function verifyOrderedCheckpoints(db, dataOwner, segmentState, cursor, pag
   });
 }
 
-async function streamCampaignsHash(db, dataOwner, evidence) {
-  const revisions = (await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', dataOwner).all()).results;
-  const campaigns = new Map();
-  for (const row of revisions) {
-    if (!campaigns.has(row.campaign_id)) campaigns.set(row.campaign_id, []);
-    campaigns.get(row.campaign_id).push(row.worldline_id);
-  }
-  const stream = new Sha256Stream();
-  pushText(stream, '{');
-  const campaignIds = [...campaigns.keys()].sort();
-  for (const [campaignIndex, campaignId] of campaignIds.entries()) {
-    if (campaignIndex) pushText(stream, ',');
-    const worldlines = [...new Set(campaigns.get(campaignId))].sort();
-    pushText(stream, `${JSON.stringify(campaignId)}:{"lines":{`);
-    for (const [worldlineIndex, worldlineId] of worldlines.entries()) {
-      if (worldlineIndex) pushText(stream, ',');
-      const scope = { campaignId, worldlineId };
-      const [manifest, working, state] = await Promise.all([
-        readDoc(db, dataOwner, wfamily('manifest', campaignId, worldlineId)),
-        readDoc(db, dataOwner, wfamily('working', campaignId, worldlineId)),
-        stateFromComponents(db, dataOwner, scope)
-      ]);
-      if (!manifest || !working || !state) throw new Error('campaign_line_incomplete');
-      const rowsOf = async kind => (await q(db,
-        `SELECT d.body FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq`,
-        campaignId, worldlineId, kind, dataOwner, wfamily(kind, campaignId, worldlineId)).all()).results.map(row => JSON.parse(row.body));
-      pushText(stream, `${JSON.stringify(worldlineId)}:{"entities":`);
-      pushValue(stream, await rowsOf('entity'));
-      pushText(stream, ',"episodes":');
-      pushValue(stream, await rowsOf('episode'));
-      pushText(stream, ',"manifest":');
-      pushValue(stream, manifest);
-      pushText(stream, ',"relations":');
-      pushValue(stream, await rowsOf('relation'));
-      pushText(stream, ',"state":');
-      pushValue(stream, state);
-      pushText(stream, ',"working":');
-      pushValue(stream, working);
-      pushText(stream, '}');
+const campaignLineKey = (campaignId, worldlineId) => `${campaignId}\u0000${worldlineId}`;
+const CAMPAIGN_DOC_KINDS = ['entity', 'episode', 'relation'];
+
+function buildCampaignTasks(state) {
+  const tasks = [{ op: 'text', text: '{', rows: 0 }];
+  const text = value => tasks.push({ op: 'text', text: value, rows: 0 });
+  const docTasks = (campaignId, worldlineId, kind) => {
+    const entries = state.docOrders[`${campaignLineKey(campaignId, worldlineId)}|${kind}`] ?? [];
+    for (const [index, entry] of entries.entries()) {
+      if (index) text(',');
+      tasks.push({ op: 'lineDoc', family: entry.family, slot: entry.slot, rows: 1 });
     }
-    pushText(stream, '},"manifest":');
-    pushValue(stream, await readDoc(db, dataOwner, wfamily('manifest', campaignId, worldlines[0] ?? 'wl-main')));
-    pushText(stream, '}');
+  };
+  for (const [campaignIndex, campaignId] of state.campaignOrder.entries()) {
+    if (campaignIndex) text(',');
+    text(`${JSON.stringify(campaignId)}:{"lines":{`);
+    const worldlines = state.campaigns[campaignId] ?? [];
+    for (const [worldlineIndex, worldlineId] of worldlines.entries()) {
+      if (worldlineIndex) text(',');
+      text(`${JSON.stringify(worldlineId)}:{"entities":[`);
+      docTasks(campaignId, worldlineId, 'entity');
+      text('],"episodes":[');
+      docTasks(campaignId, worldlineId, 'episode');
+      text('],"manifest":');
+      tasks.push({ op: 'lineValue', family: wfamily('manifest', campaignId, worldlineId), rows: 1 });
+      text(',"relations":[');
+      docTasks(campaignId, worldlineId, 'relation');
+      text('],"state":');
+      // stateFromComponents reads components and five collections in one call;
+      // reserve the full 256-row budget so it never shares a call with docs.
+      tasks.push({ op: 'state', campaignId, worldlineId, rows: VERIFY_MAX_ROWS_PER_CALL });
+      text(',"working":');
+      tasks.push({ op: 'lineValue', family: wfamily('working', campaignId, worldlineId), rows: 1 });
+      text('}');
+    }
+    text('},"manifest":');
+    tasks.push({ op: 'lineValue', family: wfamily('manifest', campaignId, worldlines[0] ?? 'wl-main'), rows: 1 });
+    text('}');
   }
-  pushText(stream, '}');
-  const actual = stream.digest();
-  return checkRow('domain:campaigns', actual === evidence.businessSha256, { actual, expected: evidence.businessSha256 });
+  text('}');
+  return tasks;
+}
+
+async function emitCampaignTask(db, dataOwner, task, stream) {
+  if (task.op === 'text') { pushText(stream, task.text); return; }
+  if (task.op === 'lineDoc') {
+    const row = await q(db, 'SELECT body FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', dataOwner, task.family, task.slot).first();
+    if (!row) throw new Error('campaign_doc_missing');
+    pushValue(stream, JSON.parse(row.body));
+    return;
+  }
+  if (task.op === 'lineValue') {
+    const value = await readDoc(db, dataOwner, task.family);
+    if (value === null) throw new Error('campaign_line_incomplete');
+    pushValue(stream, value);
+    return;
+  }
+  if (task.op === 'state') {
+    const value = await stateFromComponents(db, dataOwner, { campaignId: task.campaignId, worldlineId: task.worldlineId });
+    if (!value) throw new Error('campaign_line_incomplete');
+    pushValue(stream, value);
+    return;
+  }
+  throw new Error(`unknown_campaign_task:${task.op}`);
+}
+
+/** Bounded, resumable reproduction of stableStringify(documentV3().campaigns). */
+async function verifyCampaignsPage(db, dataOwner, segmentState, cursor, pageSize, evidence) {
+  const state = { ...segmentState };
+  const newChecks = [];
+  state.phase ??= 'campaigns';
+  if (state.phase === 'campaigns') {
+    state.campaigns ??= {};
+    const total = Number((await q(db, 'SELECT count(*) n FROM noa_v3_revision WHERE owner_id=?', dataOwner).first())?.n ?? 0);
+    const rows = (await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id LIMIT ? OFFSET ?', dataOwner, pageSize, cursor).all()).results;
+    for (const row of rows.results ?? rows) {
+      (state.campaigns[row.campaign_id] ??= []).push(row.worldline_id);
+    }
+    const next = cursor + rows.length;
+    if (rows.length === 0 || next >= total) {
+      state.campaignOrder = Object.keys(state.campaigns).sort();
+      for (const campaignId of state.campaignOrder) state.campaigns[campaignId] = [...new Set(state.campaigns[campaignId])].sort();
+      state.docJobs = [];
+      for (const campaignId of state.campaignOrder) {
+        for (const worldlineId of state.campaigns[campaignId]) {
+          for (const kind of CAMPAIGN_DOC_KINDS) state.docJobs.push({ campaignId, worldlineId, kind });
+        }
+      }
+      state.docJobCursor = 0;
+      state.docCursor = 0;
+      state.docOrders = {};
+      state.phase = 'docs';
+      return { state, cursor: 0, done: false, checks: newChecks };
+    }
+    return { state, cursor: next, done: false, checks: newChecks };
+  }
+  if (state.phase === 'docs') {
+    let budget = pageSize;
+    while (budget > 0 && state.docJobCursor < state.docJobs.length) {
+      const job = state.docJobs[state.docJobCursor];
+      const key = `${campaignLineKey(job.campaignId, job.worldlineId)}|${job.kind}`;
+      state.docOrders[key] ??= [];
+      const family = wfamily(job.kind, job.campaignId, job.worldlineId);
+      const rows = (await q(db, `SELECT d.family,d.slot FROM noa_v3_doc d
+        LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot
+        WHERE d.owner_id=? AND d.family=? ORDER BY o.seq,d.family,d.slot LIMIT ? OFFSET ?`,
+      job.campaignId, job.worldlineId, job.kind, dataOwner, family, Math.min(budget, pageSize), state.docCursor).all()).results;
+      for (const row of rows) state.docOrders[key].push({ family: row.family, slot: row.slot });
+      budget -= rows.length;
+      state.docCursor += rows.length;
+      if (rows.length === 0) { state.docJobCursor++; state.docCursor = 0; }
+    }
+    if (state.docJobCursor >= state.docJobs.length) {
+      state.tasks = buildCampaignTasks(state);
+      // buildCampaignTasks emits the opening and closing braces itself.
+      state.stream = new Sha256Stream().state();
+      state.cursor = 0;
+      state.phase = 'emit';
+      return { state, cursor: 0, done: false, checks: newChecks };
+    }
+    return { state, cursor: state.docCursor, done: false, checks: newChecks };
+  }
+  const stream = new Sha256Stream(state.stream);
+  let budget = pageSize;
+  let processed = 0;
+  while (state.cursor < state.tasks.length && (budget > 0 || processed === 0)) {
+    const task = state.tasks[state.cursor];
+    const cost = task.rows ?? 0;
+    if (processed > 0 && cost > budget) break;
+    await emitCampaignTask(db, dataOwner, task, stream);
+    budget = Math.max(0, budget - cost);
+    processed++;
+    state.cursor++;
+  }
+  state.stream = stream.state();
+  if (state.cursor >= state.tasks.length) {
+    const actual = stream.digest();
+    newChecks.push(checkRow('domain:campaigns', actual === evidence.businessSha256, {
+      actual, expected: evidence.businessSha256, elements: state.cursor
+    }));
+    return { state, cursor: state.cursor, done: true, checks: newChecks };
+  }
+  return { state, cursor: state.cursor, done: false, checks: newChecks };
 }
 
 async function tableHasRowid(db, table) {
@@ -733,7 +910,8 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
   if (!session.ok) return session;
   if (session.data.row.state === 'finalized') return ok({
     sessionId: args.sessionId, state: 'finalized', duplicate: true,
-    complete: true, checks: [], failed: 0, verification: { done: 0, total: 0 }
+    complete: true, checks: [], failed: 0, verification: { done: 0, total: 0 },
+    rowsRead: 0, rowBudget: VERIFY_MAX_ROWS_PER_CALL
   });
   if (session.data.row.state !== 'applying') return fail('recovery_session_invalid', `会话状态 ${session.data.row.state} 不可校验`);
   if (session.data.row.applied_batches !== session.data.row.expected_batches || session.data.row.applied_rows !== session.data.row.expected_rows) {
@@ -746,75 +924,92 @@ export async function recoveryVerify(db, dataOwner, args = {}) {
   const segmentId = args.segment ?? next.segment;
   if (!segmentId) return ok({
     sessionId: args.sessionId, complete: true, checks: [], failed: 0,
-    verification: { done: next.done, total: next.total }, nextSegment: null
+    verification: { done: next.done, total: next.total }, nextSegment: null,
+    rowsRead: 0, rowBudget: VERIFY_MAX_ROWS_PER_CALL
   });
   if (!plan.some(segment => segment.id === segmentId)) return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
   const prior = await loadVerify(db, dataOwner, args.sessionId, segmentId);
+  // Segment helpers mutate nested state; keep the persisted snapshot immutable
+  // so the CAS guard still compares against the value that was actually read.
+  const segmentState = JSON.parse(stableStringify(prior.data ?? {}));
+  const segmentChecks = [...(prior.checks ?? [])];
   if (prior.status === 'done') {
     const current = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
     return ok({
       sessionId: args.sessionId, segment: segmentId, cursor: prior.cursor, done: true,
       duplicate: true, complete: current.complete, checks: [], failed: 0,
-      verification: { done: current.done, total: current.total }, nextSegment: current.segment
+      verification: { done: current.done, total: current.total }, nextSegment: current.segment,
+      rowsRead: 0, rowBudget: VERIFY_MAX_ROWS_PER_CALL
     });
   }
-  const pageSize = Math.max(1, Math.min(256, Number(args.pageSize ?? 64) || 64));
+  // Reserve rows for count/schema probes used by paged segments so a single
+  // call never materializes more than 256 rows in total.
+  const pageSize = Math.max(1, Math.min(VERIFY_MAX_ROWS_PER_CALL - 6, Number(args.pageSize ?? 64) || 64));
   const cursor = prior.cursor ?? 0;
+  const budget = createRowBudget();
+  const computeDb = withRowBudget(db, budget);
   let result;
-  if (segmentId === 'batch') result = await verifyBatchPage(db, dataOwner, session.data.row, manifest, cursor, pageSize, []);
-  else if (segmentId === 'counts') result = { state: {}, cursor: 0, done: true, checks: await evidenceCountChecks(db, dataOwner, evidence) };
-  else if (segmentId === 'domain:persona') {
-    let actual = null;
-    try { actual = sha256(await readDoc(db, dataOwner, 'persona')); } catch {}
-    result = { state: {}, cursor: 0, done: true, checks: [checkRow('domain:persona', actual === evidence.personaSha256, { actual, expected: evidence.personaSha256 })] };
-  }
-  else if (segmentId === 'domain:campaigns') result = { state: {}, cursor: 0, done: true, checks: [await streamCampaignsHash(db, dataOwner, evidence)] };
-  else if (segmentId === 'history:events') result = await verifyOrderedEvents(db, dataOwner, prior.data, cursor, pageSize, evidence);
-  else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(db, dataOwner, prior.data, cursor, pageSize, evidence);
-  else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(db, dataOwner, prior.data, cursor, pageSize, evidence);
-  else if (segmentId === 'business:working') {
-    let actual = null;
-    try { actual = sha256(await readDoc(db, dataOwner, wfamily('working', 'SAVE-481', 'wl-main'))); } catch {}
-    result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:working', actual === evidence.workingSha256, { actual, expected: evidence.workingSha256 })] };
-  }
-  else if (segmentId === 'business:state') {
-    try {
-      const built = await stateFromComponents(db, dataOwner, { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
-      result = { state: {}, cursor: 0, done: true, checks: [
-        checkRow('business:state', sha256(built) === evidence.stateSha256, { actual: sha256(built), expected: evidence.stateSha256, revision: built?.revision }),
-        checkRow('business:rng-cursor', built?.rng?.cursor === evidence.rngCursor, { actual: built?.rng?.cursor, expected: evidence.rngCursor }),
-        checkRow('business:rng-seed', built?.rng?.seed === evidence.rngSeed, { actual: built?.rng?.seed, expected: evidence.rngSeed })
-      ] };
-    } catch (error) {
-      result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:state', false, { reason: error?.message ?? String(error) })] };
+  try {
+    if (segmentId === 'batch') result = await verifyBatchPage(computeDb, dataOwner, session.data.row, manifest, cursor, pageSize, []);
+    else if (segmentId === 'counts') result = { state: {}, cursor: 0, done: true, checks: await evidenceCountChecks(computeDb, dataOwner, evidence) };
+    else if (segmentId === 'domain:persona') {
+      let actual = null;
+      try { actual = sha256(await readDoc(computeDb, dataOwner, 'persona')); } catch {}
+      result = { state: {}, cursor: 0, done: true, checks: [checkRow('domain:persona', actual === evidence.personaSha256, { actual, expected: evidence.personaSha256 })] };
     }
+    else if (segmentId === 'domain:campaigns') result = await verifyCampaignsPage(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:events') result = await verifyOrderedEvents(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:receipts') result = await verifyOrderedReceipts(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'history:checkpoints') result = await verifyOrderedCheckpoints(computeDb, dataOwner, segmentState, cursor, pageSize, evidence);
+    else if (segmentId === 'business:working') {
+      let actual = null;
+      try { actual = sha256(await readDoc(computeDb, dataOwner, wfamily('working', 'SAVE-481', 'wl-main'))); } catch {}
+      result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:working', actual === evidence.workingSha256, { actual, expected: evidence.workingSha256 })] };
+    }
+    else if (segmentId === 'business:state') {
+      try {
+        const built = await stateFromComponents(computeDb, dataOwner, { campaignId: 'SAVE-481', worldlineId: 'wl-main' });
+        result = { state: {}, cursor: 0, done: true, checks: [
+          checkRow('business:state', sha256(built) === evidence.stateSha256, { actual: sha256(built), expected: evidence.stateSha256, revision: built?.revision }),
+          checkRow('business:rng-cursor', built?.rng?.cursor === evidence.rngCursor, { actual: built?.rng?.cursor, expected: evidence.rngCursor }),
+          checkRow('business:rng-seed', built?.rng?.seed === evidence.rngSeed, { actual: built?.rng?.seed, expected: evidence.rngSeed })
+        ] };
+      } catch (error) {
+        result = { state: {}, cursor: 0, done: true, checks: [checkRow('business:state', false, { reason: error?.message ?? String(error) })] };
+      }
+    }
+    else if (segmentId === 'graph:head') {
+      const graph = await q(computeDb, 'SELECT count(*) n FROM noa_v3_adjacency WHERE owner_id=?', dataOwner).first();
+      const head = await q(computeDb, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
+      let migration = {}; try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
+      result = { state: {}, cursor: 0, done: true, checks: [
+        checkRow('graph:adjacency', sha256([graph?.n ?? 0]) === evidence.graphSha256, { actual: [graph?.n ?? 0], expected: evidence.graphSha256, edges: graph?.n }),
+        checkRow('head:complete', migration.status === 'complete', { status: migration.status })
+      ] };
+    }
+    else if (segmentId.startsWith('table:')) {
+      const table = segmentId.slice(6);
+      const expected = (evidence.tableHashes ?? {})[table];
+      if (!expected) return fail('recovery_verify_segment', `清单缺少表哈希 ${table}`);
+      result = await verifyTableHashPage(computeDb, dataOwner, table, expected, segmentState, cursor, pageSize);
+    }
+    else return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
+  } catch (error) {
+    if (error instanceof VerifyRowBudgetError) return fail(error.code, error.message, { segment: segmentId, rowsRead: budget.used, rowBudget: budget.limit });
+    throw error;
   }
-  else if (segmentId === 'graph:head') {
-    const graph = await q(db, 'SELECT count(*) n FROM noa_v3_adjacency WHERE owner_id=?', dataOwner).first();
-    const head = await q(db, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
-    let migration = {}; try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
-    result = { state: {}, cursor: 0, done: true, checks: [
-      checkRow('graph:adjacency', sha256([graph?.n ?? 0]) === evidence.graphSha256, { actual: [graph?.n ?? 0], expected: evidence.graphSha256, edges: graph?.n }),
-      checkRow('head:complete', migration.status === 'complete', { status: migration.status })
-    ] };
-  }
-  else if (segmentId.startsWith('table:')) {
-    const table = segmentId.slice(6);
-    const expected = (evidence.tableHashes ?? {})[table];
-    if (!expected) return fail('recovery_verify_segment', `清单缺少表哈希 ${table}`);
-    result = await verifyTableHashPage(db, dataOwner, table, expected, prior.data, cursor, pageSize);
-  }
-  else return fail('recovery_verify_segment', `未知校验分段 ${segmentId}`);
 
-  const checks = [...prior.checks, ...result.checks];
-  await saveVerify(db, dataOwner, args.sessionId, segmentId, {
+  const checks = [...segmentChecks, ...result.checks];
+  const saved = await saveVerify(db, dataOwner, args.sessionId, segmentId, {
     status: result.done ? 'done' : 'pending', cursor: result.cursor, data: result.state ?? {}, checks
-  });
+  }, prior);
+  if (!saved.ok) return saved;
   const current = await nextVerifySegment(db, dataOwner, args.sessionId, manifest);
   return ok({
     sessionId: args.sessionId, segment: segmentId, cursor: result.cursor, done: result.done,
     complete: current.complete, checks: result.checks, failed: result.checks.filter(row => !row.ok).length,
-    verification: { done: current.done, total: current.total }, nextSegment: current.segment
+    verification: { done: current.done, total: current.total }, nextSegment: current.segment,
+    rowsRead: budget.used, rowBudget: budget.limit
   });
 }
 
