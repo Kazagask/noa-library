@@ -5,6 +5,12 @@ import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, 
 import { readStateSection } from './state-access.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
+import { CHAT_GROUP_FAMILY, cognitionViewersFor, deriveChatGroupExtension, queryObjectTypes } from './world-extension-chat-group.js';
+
+// RPG-03B: compare knownBy against explicitly authorized cognition identities.
+// policy.viewerIdentityMap is the ONLY widening input; it is supplied by an
+// authorized caller and can never contain '*'. No map means old behaviour.
+const cognitionAllows = (knownBy, viewers) => viewers.some(viewer => knownByAllows(knownBy, viewer));
 
 /**
  * V2.2 增量存储内核。
@@ -190,6 +196,47 @@ function memoryIndexStatements(db, owner, campaignId, worldlineId, kind, row) {
   return out;
 }
 
+/**
+ * RPG-03B: materialize World Extension business objects derived from the
+ * authoritative document. All ids are stable and all writes are idempotent;
+ * the Core entity/relation/episode families are never touched.
+ */
+export function extensionBusinessStatements(db, owner, campaignId, worldlineId, derived) {
+  const out = [];
+  const family = wfamily(CHAT_GROUP_FAMILY, campaignId, worldlineId);
+  const index = (name, key, componentKey, kind) => q(db,
+    `INSERT INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(owner_id,campaign_id,worldline_id,index_name,index_key) DO NOTHING`,
+    owner, campaignId, worldlineId, name, key, componentKey, kind, componentKey);
+  for (const object of derived.objects) {
+    out.push(putDocStatement(db, owner, family, object.id, object, 0));
+    out.push(index('memory.tier', `L1:${CHAT_GROUP_FAMILY}:${object.id}`, object.id, CHAT_GROUP_FAMILY));
+    if (object.objectType) {
+      out.push(index('memory.objectType', `${object.objectType}:${object.id}`, object.id, CHAT_GROUP_FAMILY));
+    }
+    for (const viewer of object.knownBy ?? []) {
+      out.push(index('memory.known', `${viewer}:${CHAT_GROUP_FAMILY}:${object.id}`, object.id, CHAT_GROUP_FAMILY));
+    }
+    for (const alias of derived.aliases.filter(item => item.objectId === object.id)) {
+      out.push(index('memory.alias', `${alias.name}:${object.id}`, object.id, CHAT_GROUP_FAMILY));
+    }
+  }
+  for (const relation of derived.relations) {
+    out.push(putDocStatement(db, owner, family, relation.id, relation, 0));
+    out.push(index('memory.tier', `L1:${CHAT_GROUP_FAMILY}:${relation.id}`, relation.id, CHAT_GROUP_FAMILY));
+    out.push(index('memory.edge', relation.subject, relation.object, CHAT_GROUP_FAMILY, relation.id));
+    out.push(index('memory.edge.reverse', relation.object, relation.subject, CHAT_GROUP_FAMILY, relation.id));
+    out.push(q(db, 'INSERT OR IGNORE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)',
+      owner, campaignId, worldlineId, relation.subject, relation.object, relation.id, 'forward'));
+    out.push(q(db, 'INSERT OR IGNORE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)',
+      owner, campaignId, worldlineId, relation.object, relation.subject, relation.id, 'reverse'));
+    for (const viewer of relation.knownBy ?? []) {
+      out.push(index('memory.known', `${viewer}:${CHAT_GROUP_FAMILY}:${relation.id}`, relation.id, CHAT_GROUP_FAMILY));
+    }
+  }
+  return out;
+}
+
 async function mergeTodoOverrides(db, owner, family, value) {
   if (!family.startsWith('working:') || !value?.pendingEvents) return value;
   const [, campaignId, worldlineId] = family.split(':');
@@ -215,6 +262,29 @@ async function readDoc(db, owner, family, slot = '') {
 async function readIndex(db, owner, kind, key) {
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, kind, key).first();
   return row ? decode(row.value) : null;
+}
+
+/**
+ * RPG-03B: resolve a relation endpoint to a canonical object id. Core entities
+ * win; otherwise a sourced World Extension alias may resolve a display name to
+ * a derived business object. Returns null when no canonical object exists.
+ */
+async function resolveCognitionEndpoint(db, owner, campaignId, worldlineId, id) {
+  if (!id) return null;
+  const entity = await readDoc(db, owner, wfamily('entity', campaignId, worldlineId), id);
+  if (entity) return { id, doc: entity, kind: 'entity' };
+  const extension = await readDoc(db, owner, wfamily(CHAT_GROUP_FAMILY, campaignId, worldlineId), id);
+  if (extension) return { id, doc: extension, kind: CHAT_GROUP_FAMILY };
+  const aliasRows = await q(db, `SELECT component_key,component_type FROM noa_v3_component_index
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND index_name='memory.alias'
+      AND index_key>=? AND index_key<? ORDER BY index_key LIMIT 5`,
+    owner, campaignId, worldlineId, `${id}:`, `${id}:\uffff`).all();
+  for (const row of aliasRows.results) {
+    const kind = String(row.component_type ?? 'entity');
+    const doc = await readDoc(db, owner, wfamily(kind, campaignId, worldlineId), row.component_key);
+    if (doc && doc.id === row.component_key) return { id: row.component_key, doc, kind };
+  }
+  return null;
 }
 
 export async function hasV3(db, owner) {
@@ -366,6 +436,10 @@ export async function promoteV3(db, owner, document, opts = {}) {
           }
         }
       }
+      const derived = deriveChatGroupExtension(document, scope);
+      stats.extensionObjects = (stats.extensionObjects ?? 0) + derived.objects.length;
+      stats.extensionRelations = (stats.extensionRelations ?? 0) + derived.relations.length;
+      statements.push(...extensionBusinessStatements(db, owner, campaignId, worldlineId, derived));
     }
   }
 
@@ -1114,6 +1188,7 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
   if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   const { campaignId, worldlineId } = scope;
   const viewer = args.viewer ?? 'person.player';
+  const cognitionViewers = cognitionViewersFor(viewer, policy);
   const audit = policy.allowGM === true && (args.includeL3 === true || args.viewer === 'gm');
   const tiers = audit ? ['L1', 'L2', 'L3'] : ['L1', 'L2'];
   const maxBytes = resolveMaxBytes('recall', args.maxBytes);
@@ -1134,10 +1209,11 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
   const visibleEntity = async id => {
     if (!id) return false;
     if (entityCache.has(id)) return entityCache.get(id);
-    const entity = await readDoc(db, owner, wfamily('entity', campaignId, worldlineId), id);
+    const resolved = await resolveCognitionEndpoint(db, owner, campaignId, worldlineId, id);
+    const entity = resolved?.doc ?? null;
     let visible = Boolean(entity);
     if (visible) {
-      visible = audit ? Array.isArray(entity.knownBy) && entity.knownBy.length > 0 : knownByAllows(entity.knownBy, viewer);
+      visible = audit ? Array.isArray(entity.knownBy) && entity.knownBy.length > 0 : cognitionAllows(entity.knownBy, cognitionViewers);
       if (visible && entity.createdAt && Date.parse(entity.createdAt) > asOfMs) visible = false;
       if (visible && entity.status && entity.status !== 'active') visible = false;
       if (visible && entity.worldlineId && entity.worldlineId !== worldlineId) visible = false;
@@ -1146,7 +1222,7 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
     return visible;
   };
   const cognitionVisible = async value => {
-    const allowed = audit ? Array.isArray(value.knownBy) && value.knownBy.length > 0 : knownByAllows(value.knownBy, viewer);
+    const allowed = audit ? Array.isArray(value.knownBy) && value.knownBy.length > 0 : cognitionAllows(value.knownBy, cognitionViewers);
     if (!allowed) return false;
     if (value.status && value.status !== 'active') return false;
     if (value.createdAt && Date.parse(value.createdAt) > asOfMs) return false;
@@ -1183,7 +1259,7 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
     });
   };
   if (queryText) {
-    for (const [kind, family] of [['entity', wfamily('entity', campaignId, worldlineId)], ['relation', wfamily('relation', campaignId, worldlineId)], ['episode', wfamily('episode', campaignId, worldlineId)]]) {
+    for (const [kind, family] of [['entity', wfamily('entity', campaignId, worldlineId)], ['relation', wfamily('relation', campaignId, worldlineId)], ['episode', wfamily('episode', campaignId, worldlineId)], [CHAT_GROUP_FAMILY, wfamily(CHAT_GROUP_FAMILY, campaignId, worldlineId)]]) {
       const exact = await readDoc(db, owner, family, queryText);
       rowsRead++;
       if (exact) await addResolved(kind, queryText, exact, 'exact-id', family);
@@ -1194,9 +1270,11 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
       owner, campaignId, worldlineId, `${queryText}:`, `${queryText}:\uffff`).all();
     rowsRead += aliasRows.results.length;
     for (const row of aliasRows.results) {
-      const value = await readDoc(db, owner, wfamily('entity', campaignId, worldlineId), row.component_key);
+      const kind = String(row.component_type ?? 'entity');
+      const family = wfamily(kind, campaignId, worldlineId);
+      const value = await readDoc(db, owner, family, row.component_key);
       rowsRead++;
-      await addResolved('entity', row.component_key, value, 'alias', wfamily('entity', campaignId, worldlineId));
+      await addResolved(kind, row.component_key, value, 'alias', family);
     }
     const eventRows = await q(db, `SELECT component_key,component_type FROM noa_v3_component_index
       WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND index_name='memory.event'
@@ -1208,6 +1286,23 @@ export async function memoryRecallV3(db, owner, args = {}, policy = {}) {
       const value = await readDoc(db, owner, family, row.component_key);
       rowsRead++;
       await addResolved(row.component_type, row.component_key, value, 'event', family);
+    }
+  }
+  // Bounded query-side keyword mapping (RPG-03B RC-3). This selects candidate
+  // object types only; canonical aliases are untouched and every candidate
+  // still passes cognitionVisible below.
+  const keywordTypes = queryObjectTypes(queryText);
+  for (const objectType of keywordTypes) {
+    const candidates = await q(db, `SELECT component_key FROM noa_v3_component_index
+      WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND index_name='memory.objectType'
+        AND index_key>=? AND index_key<? ORDER BY index_key LIMIT 20`,
+      owner, campaignId, worldlineId, `${objectType}:`, `${objectType}:\uffff`).all();
+    rowsRead += candidates.results.length;
+    for (const candidate of candidates.results) {
+      const family = wfamily(CHAT_GROUP_FAMILY, campaignId, worldlineId);
+      const value = await readDoc(db, owner, family, candidate.component_key);
+      rowsRead++;
+      await addResolved(CHAT_GROUP_FAMILY, candidate.component_key, value, 'keyword-map', family);
     }
   }
   // Text matching through `body LIKE` is the bounded compatibility path; alias
@@ -1296,6 +1391,7 @@ export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
   if (args.viewer === 'gm' && !gmAccess) return fail('permission_denied', '未提供 GM 叙事访问权限');
   const { campaignId, worldlineId } = scope;
   const viewer = args.viewer ?? 'person.player';
+  const cognitionViewers = cognitionViewersFor(viewer, policy);
   const asOf = args.asOf ? Date.parse(args.asOf) : Date.now();
   if (args.asOf && !Number.isFinite(asOf)) return fail('invalid_arguments', 'asOf 必须为有效时间');
   const start = String(args.start ?? '');
@@ -1310,19 +1406,22 @@ export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
     truncated: nodes.length >= nodeCap || edges.length >= edgeCap,
     source: 'v3-index'
   }, { tool: 'traverse', maxBytes, listKey: 'edges', includeBudget: args.maxBytes !== undefined, mandatory: { nodes: [], edges: [], hops, viewer, scope: scopeOut }, rowsRead });
-  const entityFamily = wfamily('entity', campaignId, worldlineId);
   const entityVisibility = new Map();
-  // A relation is never a discovery channel for an entity the viewer cannot
-  // see. Missing entity evidence fails closed; only recorded visibility counts.
+  const canonicalEndpoint = new Map();
+  // A relation is never a discovery channel for an object the viewer cannot
+  // see. Missing evidence fails closed; sourced extension objects may resolve
+  // a display-name endpoint to a canonical business id.
   const entityVisibleToViewer = async id => {
     if (!id) return false;
     if (entityVisibility.has(id)) return entityVisibility.get(id);
-    const entity = await readDoc(db, owner, entityFamily, id);
+    const resolved = await resolveCognitionEndpoint(db, owner, campaignId, worldlineId, id);
+    const entity = resolved?.doc ?? null;
     let visible = false;
     if (entity) {
+      canonicalEndpoint.set(id, resolved.id);
       visible = gmAccess
         ? Array.isArray(entity.knownBy) && entity.knownBy.length > 0
-        : knownByAllows(entity.knownBy, viewer);
+        : cognitionAllows(entity.knownBy, cognitionViewers);
       if (visible && entity.createdAt && Date.parse(entity.createdAt) > asOf) visible = false;
       if (visible && entity.status && entity.status !== 'active') visible = false;
       if (visible && entity.worldlineId && entity.worldlineId !== worldlineId) visible = false;
@@ -1338,14 +1437,24 @@ export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
   const addEdge = async (from, to, hop, relationId) => {
     if (!to || to === from || edges.length >= edgeCap || nodes.length >= nodeCap) return null;
     if (!(await entityVisibleToViewer(to))) return null;
-    const edgeKey = `${from}->${to}:${relationId ?? ''}`;
-    if (!edges.some(e => e.key === edgeKey)) edges.push({ key: edgeKey, from, to, hop, relationId });
-    if (!seen.has(to)) { seen.add(to); nodes.push({ id: to }); return to; }
+    const canonicalTo = canonicalEndpoint.get(to) ?? to;
+    if (!canonicalTo || canonicalTo === from) return null;
+    const edgeKey = `${from}->${canonicalTo}:${relationId ?? ''}`;
+    if (!edges.some(e => e.key === edgeKey)) {
+      const relation = visible.get(relationId);
+      edges.push({
+        key: edgeKey, from, to: canonicalTo, hop, relationId,
+        derived: Boolean(relation?.derived), sourceRef: relation?.sourceRef ?? null
+      });
+    }
+    if (!seen.has(canonicalTo)) { seen.add(canonicalTo); nodes.push({ id: canonicalTo }); return canonicalTo; }
     return null;
   };
   // Visibility is enforced before traversal: superseded/revoked, expired,
   // gm-only, non-visible and belief-only relations never become edges.
-  const relationDocs = await q(db, 'SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family=? ORDER BY slot LIMIT ?', owner, relationFamily, Math.max(50, Math.min(5000, edgeCap * 20))).all();
+  const extensionFamily = wfamily(CHAT_GROUP_FAMILY, campaignId, worldlineId);
+  const relationDocs = await q(db, 'SELECT slot,body FROM noa_v3_doc WHERE owner_id=? AND family IN (?,?) ORDER BY family,slot LIMIT ?',
+    owner, relationFamily, extensionFamily, Math.max(100, Math.min(10000, edgeCap * 40))).all();
   rowsRead += relationDocs.results.length;
   const visible = new Map();
   for (const row of relationDocs.results) {
@@ -1355,7 +1464,7 @@ export async function memoryTraverseV3(db, owner, args = {}, policy = {}) {
     if (rel.validUntil && Date.parse(rel.validUntil) < asOf) continue;
     if (gmAccess) {
       if (!Array.isArray(rel.knownBy) || !rel.knownBy.length) continue;
-    } else if (!knownByAllows(rel.knownBy, viewer)) continue;
+    } else if (!cognitionAllows(rel.knownBy, cognitionViewers)) continue;
     if (rel.epistemic === 'belief' && !gmAccess) continue;
     if (rel.campaignId && rel.campaignId !== campaignId) continue;
     if (rel.worldlineId && rel.worldlineId !== worldlineId) continue;
