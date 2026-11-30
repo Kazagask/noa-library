@@ -313,6 +313,39 @@ function receiptIdentity(value, key) {
     worldlineId: String(receipt?.worldlineId ?? parts[1] ?? '')
   };
 }
+function deriveReceiptSource(value, key, expected) {
+  const receipt = value && typeof value === 'object' ? (value.receipt ?? value) : null;
+  const candidates = [];
+  const fields = receipt && typeof receipt === 'object' ? receipt : null;
+  if (fields && typeof fields.campaignId === 'string' && typeof fields.worldlineId === 'string') {
+    candidates.push({
+      method: 'receipt.campaignId+receipt.worldlineId',
+      scope: { campaignId: fields.campaignId, worldlineId: fields.worldlineId }
+    });
+  }
+  const parts = String(key).split(':');
+  if (parts.length >= 3) {
+    candidates.push({
+      method: 'originalKey',
+      scope: { campaignId: parts[0], worldlineId: parts[1] }
+    });
+  }
+  const uniqueScopes = [];
+  for (const candidate of candidates) {
+    if (!uniqueScopes.some(item => stableStringify(item.scope) === stableStringify(candidate.scope))) {
+      uniqueScopes.push(candidate);
+    }
+  }
+  const matchesExpected = uniqueScopes.length > 0 && uniqueScopes.every(candidate =>
+    candidate.scope.campaignId === expected.campaignId &&
+    candidate.scope.worldlineId === expected.worldlineId);
+  return {
+    proven: matchesExpected,
+    scope: matchesExpected ? { campaignId: expected.campaignId, worldlineId: expected.worldlineId } : null,
+    method: matchesExpected ? [...new Set(candidates.map(candidate => candidate.method))].join('+') : null,
+    candidates
+  };
+}
 function expectedTransformedKey(key, from, to) {
   const prefix = `${from.campaignId}:${from.worldlineId}:`;
   return key.startsWith(prefix)
@@ -353,12 +386,17 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
   }
   doc.events = (doc.events ?? []).map(event => ({ ...event, historicalSourceScope: from }));
   const receipts = {};
+  const receiptSourceProofs = {};
   for (const [key, value] of Object.entries(doc.receipts ?? {})) {
     const newKey = key.startsWith(`${from.campaignId}:${from.worldlineId}:`)
       ? key.replace(`${from.campaignId}:${from.worldlineId}:`, `${to.campaignId}:${to.worldlineId}:`)
       : key;
+    const sourceProof = deriveReceiptSource(value, key, from);
+    receiptSourceProofs[key] = sourceProof;
     receipts[newKey] = value && typeof value === 'object'
-      ? { ...value, historicalSourceScope: from }
+      ? sourceProof.proven
+        ? { ...value, historicalSourceScope: sourceProof.scope }
+        : { ...value }
       : value;
   }
   doc.receipts = receipts;
@@ -366,7 +404,6 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
   const transformed = rewriteScopeDeep(doc, from, to);
   const originalReceipts = backup.document.receipts ?? {};
   const transformedReceipts = transformed.receipts ?? {};
-  const receiptValues = Object.values(transformedReceipts);
 
   const originalKeys = Object.keys(originalReceipts);
   const transformedKeys = Object.keys(transformedReceipts);
@@ -382,13 +419,16 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
     const expectedKey = expectedKeys[index];
     const transformedValue = transformedReceipts[expectedKey];
     const original = receiptIdentity(originalValue, originalKey);
+    const sourceProof = receiptSourceProofs[originalKey];
     const issues = [];
     if (!transformedValue) {
       issues.push('missing_transformed_receipt');
+      if (!sourceProof.proven) issues.push('original_scope_not_proven');
       return {
         index, originalKey, expectedTransformedKey: expectedKey, transformedKey: null,
         originalId: original.id, transformedId: null,
         originalScope: { campaignId: original.campaignId, worldlineId: original.worldlineId },
+        sourceDerivation: sourceProof,
         expectedSourceScope: null, actualSourceScope: null,
         originalContentSha256: canonicalHash(originalValue), reversedContentSha256: null,
         sourceRefValuesUnchanged: false, sourceEventIdValuesUnchanged: false,
@@ -401,8 +441,7 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
       Object.fromEntries(Object.entries(transformedValue).filter(([key]) => key !== 'historicalSourceScope')),
       to, from, new WeakSet()
     );
-    const sourceProven = original.campaignId === from.campaignId && original.worldlineId === from.worldlineId;
-    const expectedScope = sourceProven ? from : null;
+    const expectedScope = sourceProof.proven ? sourceProof.scope : null;
     const actualScope = transformedValue.historicalSourceScope ?? null;
     const originalDigest = canonicalHash(originalValue);
     const reversedDigest = canonicalHash(reversed);
@@ -415,16 +454,20 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
     const keyMappedCorrectly = transformedKeys.includes(expectedKey);
     const idUnchanged = original.id === transformed.id;
     const contentUnchanged = originalDigest === reversedDigest;
-    const scopeCorrect = Boolean(sourceProven && actualScope &&
-      actualScope.campaignId === from.campaignId && actualScope.worldlineId === from.worldlineId);
+    const scopeCorrect = sourceProof.proven
+      ? Boolean(actualScope && actualScope.campaignId === expectedScope.campaignId &&
+          actualScope.worldlineId === expectedScope.worldlineId)
+      : actualScope === null;
 
     if (!keyMappedCorrectly) issues.push('key_mapping_mismatch');
     if (!idUnchanged) issues.push('receipt_id_changed');
     if (!contentUnchanged) issues.push('content_changed_beyond_scope_mapping');
     if (!sourceRefUnchanged) issues.push('sourceRef_changed');
     if (!sourceEventIdUnchanged) issues.push('sourceEventId_changed');
-    if (!sourceProven) issues.push('original_scope_not_proven');
+    if (!sourceProof.proven) issues.push('original_scope_not_proven');
     else if (!scopeCorrect) issues.push('source_scope_mismatch');
+    if (!sourceProof.proven && actualScope !== null) issues.push('unproven_source_scope_added');
+
     if (originalIds.filter(id => id === original.id).length > 1) issues.push('duplicate_original_id');
     if (transformedIds.filter(id => id === transformed.id).length > 1) issues.push('duplicate_transformed_id');
     if (expectedKeys.filter(key => key === expectedKey).length > 1) issues.push('duplicate_transformed_key');
@@ -434,6 +477,7 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
       transformedKey: transformedKeys.includes(expectedKey) ? expectedKey : null,
       originalId: original.id, transformedId: transformed.id,
       originalScope: { campaignId: original.campaignId, worldlineId: original.worldlineId },
+      sourceDerivation: sourceProof,
       expectedSourceScope: expectedScope,
       actualSourceScope: actualScope,
       originalContentSha256: originalDigest,
@@ -465,11 +509,15 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
     extraTransformedKeys: extraTransformedKeys.length,
     digest: sha256(stableStringify(receiptChecks))
   };
+  receiptValidationSummary.verdict = receiptValidationSummary.totalOriginal > 0 &&
+    receiptValidationSummary.verified === receiptValidationSummary.totalOriginal &&
+    receiptValidationSummary.missing === 0 && receiptValidationSummary.errors === 0 &&
+    receiptValidationSummary.unverified === 0 &&
+    receiptValidationSummary.duplicateOriginalIds === 0 &&
+    receiptValidationSummary.duplicateTransformedIds === 0 &&
+    receiptValidationSummary.duplicateTransformedKeys === 0 &&
+    receiptValidationSummary.extraTransformedKeys === 0 ? 'PASS' : 'UNVERIFIED';
   assert(receiptValidationSummary.totalOriginal > 0, 'no receipts found in R1550 backup');
-  assert(receiptValues.length > 0 && receiptValues.every(value =>
-    value?.historicalSourceScope?.campaignId === from.campaignId &&
-    value?.historicalSourceScope?.worldlineId === from.worldlineId),
-  'every historical receipt must carry historicalSourceScope');
   const receiptValidation = { summary: receiptValidationSummary, results: receiptChecks };
   for (const child of Object.values(transformed.campaigns ?? {})) {
     for (const worldline of Object.values(child.lines ?? {})) {
@@ -491,9 +539,11 @@ function buildHistoricalQaDocument(backupPath, backupSha256) {
       worldline: `${from.worldlineId} -> ${to.worldlineId}`,
       altWorldline: QA.altWorldline,
       preserved: ['episode/relation/event/receipt IDs', 'sourceEventId', 'sourceRef strings', 'all document bodies except scope fields'],
-      addedField: 'historicalSourceScope on events/receipts/memory docs',
-      receiptScopesAdded: receiptValues.length,
-      note: 'Namespace remap only; no fact or sourceRef content was rewritten. This is a derived QA copy, not the formal archive.'
+      addedField: 'historicalSourceScope on events/proven-source receipts/memory docs only',
+      receiptScopesAdded: Object.values(receiptSourceProofs).filter(proof => proof.proven).length,
+      receiptScopesUnverified: Object.values(receiptSourceProofs).filter(proof => !proof.proven).length,
+      receiptFixtureFile: 'qa-fixture-receipts.json',
+      note: 'Namespace remap only; no fact or sourceRef content was rewritten. historicalSourceScope on receipts is derived per original receipt from its fields and original key; unprovable sources are left unset and reported UNVERIFIED. This is a derived QA copy, not the formal archive.'
     },
     sourceVersion: String(backup.manifest?.sourceVersion ?? '99'),
     receiptValidation,
@@ -974,6 +1024,23 @@ async function main() {
     }
     const historical = buildHistoricalQaDocument(args.backupPath, args.backupSha256);
     const receiptSummary = historical.receiptValidation.summary;
+    writeJson('receipt-source-validation.json', historical.receiptValidation);
+    writeJson('qa-fixture-receipts.json', {
+      generatedAt: new Date().toISOString(),
+      sourceFile: historical.sourceFile,
+      sourceSha256: historical.sourceSha256,
+      fixtureCampaignId: QA.r1550Campaign,
+      fixtureWorldlineId: QA.worldline,
+      receiptCount: Object.keys(historical.document.receipts ?? {}).length,
+      receipts: structuredClone(historical.document.receipts ?? {})
+    });
+    writeJson('phase-d-source-mapping.json', {
+      sourceFile: historical.sourceFile, sourceSha256: historical.sourceSha256,
+      sourceDocumentSha256: historical.sourceDocumentSha256,
+      transformedDocumentSha256: historical.transformedDocumentSha256,
+      mapping: historical.mapping, sourceVersion: historical.sourceVersion,
+      receiptValidationSummary: receiptSummary
+    });
     assert(receiptSummary.totalOriginal === receiptSummary.traversed &&
       receiptSummary.totalOriginal === receiptSummary.totalTransformed &&
       receiptSummary.verified === receiptSummary.totalOriginal &&
@@ -982,16 +1049,9 @@ async function main() {
       receiptSummary.duplicateOriginalIds === 0 &&
       receiptSummary.duplicateTransformedIds === 0 &&
       receiptSummary.duplicateTransformedKeys === 0 &&
-      receiptSummary.extraTransformedKeys === 0,
+      receiptSummary.extraTransformedKeys === 0 &&
+      receiptSummary.verdict === 'PASS',
     `receipt source validation failed: ${JSON.stringify(receiptSummary)}`);
-    writeJson('receipt-source-validation.json', historical.receiptValidation);
-    writeJson('phase-d-source-mapping.json', {
-      sourceFile: historical.sourceFile, sourceSha256: historical.sourceSha256,
-      sourceDocumentSha256: historical.sourceDocumentSha256,
-      transformedDocumentSha256: historical.transformedDocumentSha256,
-      mapping: historical.mapping, sourceVersion: historical.sourceVersion,
-      receiptValidationSummary: receiptSummary
-    });
 
     const engDb = makeDb('eng', QA.engOwner, QA.engCampaign, null); checkpointHash(engDb);
     if (args.initFailureProbe) throw new Error('injected initialization failure probe after first DB creation');

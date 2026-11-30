@@ -1,0 +1,39 @@
+{
+  "sourceFile": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+  "sourceSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+  "sourceDocumentSha256": "15a342d16ab53c4ac572f7881a239e778fc235d73bed39e200eebb4ec0b6a51e",
+  "transformedDocumentSha256": "a0042d6f2a512e7a4124267cf298c0f46e683ecba3048893396248fa1cf9e637",
+  "mapping": {
+    "owner": "QA-ADAPT-002-R1550",
+    "campaign": "SAVE-481 -> QA-R1550",
+    "worldline": "wl-main -> wl-qa",
+    "altWorldline": "wl-qa-alt",
+    "preserved": [
+      "episode/relation/event/receipt IDs",
+      "sourceEventId",
+      "sourceRef strings",
+      "all document bodies except scope fields"
+    ],
+    "addedField": "historicalSourceScope on events/proven-source receipts/memory docs only",
+    "receiptScopesAdded": 1559,
+    "receiptScopesUnverified": 0,
+    "receiptFixtureFile": "qa-fixture-receipts.json",
+    "note": "Namespace remap only; no fact or sourceRef content was rewritten. historicalSourceScope on receipts is derived per original receipt from its fields and original key; unprovable sources are left unset and reported UNVERIFIED. This is a derived QA copy, not the formal archive."
+  },
+  "sourceVersion": "99",
+  "receiptValidationSummary": {
+    "totalOriginal": 1559,
+    "totalTransformed": 1559,
+    "traversed": 1559,
+    "verified": 1559,
+    "missing": 0,
+    "errors": 0,
+    "unverified": 0,
+    "duplicateOriginalIds": 0,
+    "duplicateTransformedIds": 0,
+    "duplicateTransformedKeys": 0,
+    "extraTransformedKeys": 0,
+    "digest": "f979dd84f5c327b918277b0a3bea1d305042fab1de7ed1a7d0497215318240a4",
+    "verdict": "PASS"
+  }
+}

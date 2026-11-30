@@ -128,7 +128,8 @@ async function main() {
     const expectedNewNames = [
       ...Object.keys(ORIGINAL_EVIDENCE_SHA256),
       'run-manifest.json',
-      'receipt-source-validation.json'
+      'receipt-source-validation.json',
+      'qa-fixture-receipts.json'
     ];
     assert.deepEqual(Object.keys(run1Map).sort(), expectedNewNames.sort());
     const run1Summary = JSON.parse(readFileSync(join(run1.evidenceDir, 'phase-d-summary.json'), 'utf8'));
@@ -139,6 +140,14 @@ async function main() {
     const run1ReceiptValidation = JSON.parse(readFileSync(join(run1.evidenceDir, 'receipt-source-validation.json'), 'utf8'));
     assert.equal(run1ReceiptValidation.summary.verified, 1559);
     assert.equal(run1ReceiptValidation.summary.errors, 0);
+    assert.equal(run1ReceiptValidation.summary.unverified, 0);
+    assert.equal(run1ReceiptValidation.summary.verdict, 'PASS');
+    const run1Fixture = JSON.parse(readFileSync(join(run1.evidenceDir, 'qa-fixture-receipts.json'), 'utf8'));
+    assert.equal(run1Fixture.receiptCount, 1559);
+    assert.equal(Object.keys(run1Fixture.receipts).length, 1559);
+    assert(Object.values(run1Fixture.receipts).every(value =>
+      value?.historicalSourceScope?.campaignId === 'SAVE-481' &&
+      value?.historicalSourceScope?.worldlineId === 'wl-main'), 'derived fixture receipt scope missing');
 
     const run2 = runHarness(backupPath, childTemp);
     const run2Map = hashMap(run2.evidenceDir);
@@ -188,7 +197,7 @@ async function main() {
         ['old fixed temp root canary survived', 'PASS'],
         ['unrelated temp/repo sentinel dirs untouched', 'PASS'],
         ['both QA temp roots removed from redirected temp root', 'PASS'],
-        ['receipt historicalSourceScope present on 1559 receipts', 'PASS'],
+        ['receipt historicalSourceScope derived per record on 1559 receipts', 'PASS'],
         ['RPG-03B verdict remains FAIL; no case verdict was repaired', 'PASS']
       ],
       sentinelPaths,
