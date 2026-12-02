@@ -2,6 +2,8 @@
 
 Scope: local engineering only. No deployment, Hosted QA, formal INFRA-001/V2 writes, V3 unfreeze, migration, reimport, or switchover was performed.
 
+> NOA-ADAPT-003A supersedes the bounded-core-only loading contract below. `persona_load()` now returns the complete current effective profile in one response, and an explicit `campaignId` returns the complete campaign binding in a separate authority domain. See `docs/noa-adapt-003a-persona-lifecycle.md`.
+
 ## 1. Files and key code positions
 
 | File | Change |

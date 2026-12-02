@@ -39,7 +39,7 @@ test('Task 3: server caps and caller shrink semantics', () => {
   assert.equal(SITE_READ_BUDGETS.bootstrap, 5000);
   assert.equal(SITE_READ_BUDGETS.recover, 2000);
   assert.equal(SITE_READ_BUDGETS.state, 4000);
-  assert.equal(SITE_READ_BUDGETS.persona, 4000);
+  assert.equal(SITE_READ_BUDGETS.persona, 16000);
   assert.equal(SITE_READ_BUDGETS.batch, 8000);
   assert.equal(SITE_READ_BUDGETS.recall, 4000);
   assert.equal(resolveMaxBytes('state', 1000), 1000);

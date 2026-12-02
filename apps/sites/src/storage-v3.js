@@ -3,7 +3,7 @@ import { sha256, hashText, deterministicRoll, stableStringify, ok, fail } from '
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats, readCollection } from './state-core.js';
 import { readStateSection } from './state-access.js';
-import { finalizeBudget, earlyLimit, resolveMaxBytes } from './response-budget.js';
+import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
 
@@ -1970,11 +1970,49 @@ function personaPartValue(persona, part) {
 }
 
 /**
- * Persona Domain read:
- * - core is bounded and mandatory; history lives only in collections.
- * - `part` is an exact subcomponent or one index-range history page, never the
- *   whole profile and never a slice of an inline legacy document.
- * - campaign persona docs are bindings, never merged into persona authority.
+ * Persona profile and campaign binding are bounded runtime configuration.
+ * Growth belongs in Persona History collections, not in these documents.
+ */
+function personaDocumentLimitError(document, kind) {
+  const limit = PERSONA_DOCUMENT_LIMITS[kind];
+  const bytes = byteLengthOf(document);
+  if (bytes <= limit) return null;
+  return fail('persona_document_too_large', `${kind} 文档超过有界上限`, {
+    domain: kind, bytes, limit,
+    remedy: 'structured-update-and-consolidation-to-history; no automatic summary, rewrite or silent deletion'
+  });
+}
+
+/** Full current campaign binding; never merged into the global persona authority. */
+function personaBindingView(binding, campaignId, personaId) {
+  return {
+    domain: 'persona_binding', campaignId,
+    id: binding.id ?? personaId,
+    personaId,
+    revision: Number(binding.revision ?? binding.version ?? 0),
+    version: binding.version ?? binding.revision ?? 0,
+    status: binding.status ?? null,
+    namespace: binding.namespace ?? null,
+    persistentAcrossWorldlines: binding.persistentAcrossWorldlines !== false,
+    parts: binding.parts ?? {},
+    memory: binding.memory ?? null,
+    additions: binding.additions ?? {},
+    pending: binding.pending ?? [],
+    hash: binding.hash ?? null,
+    source: binding.source ?? null,
+    note: 'campaign-scoped binding; authority remains separate from the global Persona document'
+  };
+}
+
+/**
+ * Persona Domain read (NOA-ADAPT-003A):
+ * - default call returns the complete current effective profile (identity,
+ *   protocol, boundaries, bond, preferences, summary) in one response;
+ * - explicit campaignId returns the complete current campaign binding in a
+ *   separate authority domain, never merged into the global profile;
+ * - `part` remains available for exact reads but is not a cold-start step;
+ * - Persona History lives in collections and is reached by h1.* paged refs;
+ * - profile/binding documents are hard-capped and never silently trimmed.
  */
 export async function personaLoadV3(db, owner, args = {}) {
   const persona = await readDoc(db, owner, 'persona');
@@ -1988,6 +2026,9 @@ export async function personaLoadV3(db, owner, args = {}) {
   }
   const personaId = String(persona.id ?? 'noa');
   const revision = Number(persona.revision ?? persona.version ?? 1);
+  const personaLimit = personaDocumentLimitError(persona, 'profile');
+  if (personaLimit) return personaLimit;
+  const active = await readDoc(db, owner, 'active');
   const maxBytes = resolveMaxBytes('persona', args.maxBytes);
   const legacyInline = personaLegacyInlineKinds(persona);
   const historyMode = legacyInline.length ? 'legacy-inline' : 'collection';
@@ -2002,6 +2043,26 @@ export async function personaLoadV3(db, owner, args = {}) {
 
   if (args.part) {
     const part = String(args.part);
+    if (part === 'binding') {
+      const campaignId = args.campaignId ?? active?.campaignId ?? null;
+      if (!campaignId) return fail('invalid_arguments', 'part=binding 必须提供 campaignId');
+      const binding = await readDoc(db, owner, `persona:${campaignId}`);
+      if (!binding) return fail('persona_binding_not_found', 'Campaign 人格绑定不存在', { campaignId });
+      const bindingLimit = personaDocumentLimitError(binding, 'binding');
+      if (bindingLimit) return bindingLimit;
+      const view = personaBindingView(binding, String(campaignId), personaId);
+      const payload = {
+        domain: 'persona_binding', campaignId: String(campaignId), personaId,
+        globalRevision: revision, binding: view,
+        read: { mode: 'document', documentReads: 1, sqlRows: 0, bounded: true }
+      };
+      return finalizeBudget(payload, {
+        tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
+        protectedKeys: ['binding', 'read'],
+        mandatory: { domain: 'persona_binding', campaignId: String(campaignId), personaId, binding: {} },
+        minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: 0
+      });
+    }
     const ledgerPart = part === 'inventory' || part === 'ledger';
     const episodePart = part === 'episode' || part === 'episodes';
     const artifactPart = part === 'artifact' || part === 'artifacts';
@@ -2042,21 +2103,16 @@ export async function personaLoadV3(db, owner, args = {}) {
         source: `collection:persona/${kind}`, history: historyContract,
         read: personaReadMeta('index-range-limit+1', items.length, page.rows.length)
       };
-      const finalized = finalizeBudget(payload, {
-        tool: 'persona', maxBytes: args.maxBytes, listKey: 'items', cursorBase: 0,
+      return finalizeBudget(payload, {
+        tool: 'persona', maxBytes: args.maxBytes, listKey: 'items',
         includeBudget: args.maxBytes !== undefined,
+        protectedKeys: ['read'],
+        failOnEmptyPage: true,
+        cursorAt: kept => kept === 0 ? null : encodePersonaCursor(personaId, kind, items[kept - 1].key),
+        onListTrim: (trimmed, kept) => { if (trimmed.read && typeof trimmed.read === 'object') trimmed.read.returned = kept; },
         mandatory: { personaId, revision, part: payload.part, items: [] },
-        rowsRead: page.rows.length
+        minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: page.rows.length
       });
-      if (finalized.ok && finalized.data.budget?.truncated && finalized.data.items.length) {
-        const kept = finalized.data.items.length;
-        finalized.data.nextCursor = kept < items.length
-          ? encodePersonaCursor(personaId, kind, finalized.data.items[kept - 1].key)
-          : null;
-        finalized.data.hasMore = Boolean(finalized.data.nextCursor) || hasMore;
-        finalized.data.read.returned = kept;
-      }
-      return finalized;
     }
     const found = personaPartValue(persona, part);
     if (!found) return fail('unsupported_section', `不支持的人格分片 ${part}`, { supported: Object.keys(PERSONA_PART_ALIASES) });
@@ -2080,29 +2136,33 @@ export async function personaLoadV3(db, owner, args = {}) {
     ...(probes[kind].rows[0] ? { firstCursor: encodePersonaCursor(personaId, kind, probes[kind].rows[0].key) } : {})
   });
   const core = {
-    identity: persona.parts?.identity ?? null,
-    protocol: persona.parts?.voice ?? persona.parts?.protocol ?? null,
-    boundaries: persona.parts?.boundaries ?? null,
-    bond: persona.parts?.relationship ?? null
+    identity: persona.parts?.identity ?? persona.identity ?? null,
+    protocol: persona.parts?.voice ?? persona.parts?.protocol ?? persona.voice ?? persona.protocol ?? null,
+    boundaries: persona.parts?.boundaries ?? persona.boundaries ?? null,
+    bond: persona.parts?.relationship ?? persona.parts?.bond ?? persona.relationship ?? null,
+    preferences: persona.parts?.preferences ?? persona.preferences ?? null,
+    summary: persona.parts?.summary ?? persona.summary ?? null
   };
-  const optional = {
-    preferences: persona.parts?.preferences ?? null,
-    summary: persona.parts?.summary ?? null
-  };
+  const optional = { preferences: core.preferences, summary: core.summary };
   const partRef = (part, present) => ({ tool: 'persona_load', part, present });
-  const active = await readDoc(db, owner, 'active');
-  const campaignId = args.campaignId ?? active?.campaignId ?? null;
+  const explicitCampaign = args.campaignId !== undefined && args.campaignId !== null && String(args.campaignId) !== '';
+  const campaignId = explicitCampaign ? String(args.campaignId) : active?.campaignId ?? null;
   const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
-  // Campaign persona documents are bindings, never merged into the global core.
-  // Expose only a bounded reference: the full SAVE-481 binding is ~5.8 KB and
-  // otherwise crowds out the mandatory core at the 4 KB response cap.
+  let bindingView = null;
+  if (binding && explicitCampaign) {
+    const bindingLimit = personaDocumentLimitError(binding, 'binding');
+    if (bindingLimit) return bindingLimit;
+    bindingView = personaBindingView(binding, String(campaignId), personaId);
+  }
   const bindingRef = binding ? {
-    campaignId, tool: 'persona_load', id: binding.id ?? null,
+    campaignId: String(campaignId), tool: 'persona_load', part: 'binding',
+    id: binding.id ?? null,
     revision: Number(binding.revision ?? binding.version ?? 0),
-    note: 'campaign-scoped binding; not merged into global persona core'
+    full: Boolean(bindingView),
+    note: 'campaign-scoped binding; authority remains separate from the global Persona document'
   } : null;
   const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
-  return finalizeBudget({
+  const payload = {
     id: persona.id ?? personaId, personaId, domain: 'persona', revision,
     version: persona.version ?? revision, status: persona.status ?? null,
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
@@ -2112,14 +2172,14 @@ export async function personaLoadV3(db, owner, args = {}) {
       protocol: partRef('protocol', Boolean(core.protocol)),
       boundaries: partRef('boundaries', Boolean(core.boundaries)),
       bond: partRef('bond', Boolean(core.bond)),
-      preferences: partRef('preferences', Boolean(optional.preferences)),
-      summary: partRef('summary', Boolean(optional.summary)),
+      preferences: partRef('preferences', Boolean(core.preferences)),
+      summary: partRef('summary', Boolean(core.summary)),
       ledger: refFor('ledger', 'inventory'),
       episodes: refFor('episodes', 'episodes'),
       artifacts: refFor('artifacts', 'artifacts'),
       binding: bindingRef
     },
-    binding: bindingRef,
+    binding: bindingView ?? bindingRef,
     history: historyContract,
     read: {
       mode: 'bounded-probe',
@@ -2128,10 +2188,12 @@ export async function personaLoadV3(db, owner, args = {}) {
       documentReads: 2 + (binding ? 1 : 0),
       scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
     }
-  }, {
+  };
+  return finalizeBudget(payload, {
     tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
-    mandatory: { personaId, domain: 'persona', revision, core },
-    rowsRead: probeRows
+    protectedKeys: ['core', 'optional', 'binding', 'refs', 'history', 'read'],
+    mandatory: { personaId, domain: 'persona', revision, core, ...(bindingView ? { binding: {} } : {}) },
+    minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: probeRows
   });
 }
 
@@ -2173,6 +2235,8 @@ export async function personaUpdateV3(db, owner, input = {}) {
     revision: nextRevision, version: persona.version ?? nextRevision,
     persistentAcrossWorldlines: true, updatedAt: at
   };
+  const nextLimit = personaDocumentLimitError(next, 'profile');
+  if (nextLimit) return nextLimit;
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const version = head.version + 1;

@@ -54,24 +54,26 @@ async function seedLedger(db: D1Sqlite, owner: string, count: number) {
   }
 }
 
-test('Task 9: persona load returns a bounded core, not the full history', async () => {
+test('Task 9: persona load returns the complete profile, not the full history', async () => {
   const s = await setup();
   try {
     await seedLedger(s.db, s.owner, 10_000);
-    const result = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: 4000 });
+    const result = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: 16000 });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.data.domain, 'persona');
     assert.equal(result.data.id, 'noa');
     assert.ok(result.data.core.identity);
     assert.ok(result.data.core.protocol);
+    assert.ok(result.data.core.preferences !== undefined);
+    assert.ok(result.data.core.summary !== undefined);
     assert.equal(result.data.memory, undefined);
-    assert.ok(bytes(result.data) <= 4000, `${bytes(result.data)}`);
+    assert.ok(bytes(result.data) <= 16000, `${bytes(result.data)}`);
     assert.equal(result.data.refs.ledger.nonEmpty, true);
     assert.equal(result.data.refs.ledger.total, null);
     assert.equal(result.data.history.mode, 'collection');
     assert.equal(result.data.history.bounded, true);
     assert.equal(result.data.binding.campaignId, 'demo');
-    assert.ok(result.data.budget.bytes <= 4000);
+    assert.ok(result.data.budget.bytes <= 16000);
   } finally { s.close(); }
 });
 

@@ -17,6 +17,8 @@ export const ERROR_CODES = [
   'invalid_cursor',
   'stale_cursor',
   'legacy_inline_history',
+  'persona_document_too_large',
+  'persona_binding_not_found',
   'budget_too_small',
   'authority_frozen',
   'recovery_in_progress'

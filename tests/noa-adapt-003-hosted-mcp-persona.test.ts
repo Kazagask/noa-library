@@ -53,48 +53,52 @@ async function setup(withR1550Fixture = false) {
   return { dir, db, owner, call, list, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
-async function seedLedger(db: D1Sqlite, owner: string, count: number) {
+async function seedLedger(db: D1Sqlite, owner: string, count: number, personaId = 'noa') {
   const at = '2026-12-02T00:00:00.000Z';
   for (let i = 0; i < count; i++) {
-    const body = JSON.stringify({ id: `ledger-${i}`, quantity: i, source: 'r1550-persona-regression' });
+    const body = JSON.stringify({ id: `ledger-${i}`, quantity: i, source: 'synthetic-persona-regression' });
     await db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)')
-      .bind(owner, 'persona', 'noa', 'ledger', String(i).padStart(16, '0'), body, hashText(body), 0, at).run();
+      .bind(owner, 'persona', personaId, 'ledger', String(i).padStart(16, '0'), body, hashText(body), 0, at).run();
   }
 }
 
-test('ADAPT-003 P0: real R1550-scale persona core loads within the 4 KB cap', async () => {
+test('ADAPT-003 P0: R1550-scale persona and binding load completely in one call', async () => {
   const s = await setup(true);
   try {
     assert.equal(bytes(FIXTURE.persona), 2750);
     assert.equal(bytes(FIXTURE.binding), 5793);
-    const result = await personaLoadV3(s.db, s.owner, { campaignId: 'SAVE-481', maxBytes: 16000 });
+    const result = await personaLoadV3(s.db, s.owner, { campaignId: FIXTURE.campaignId, maxBytes: 16000 });
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.ok(bytes(result.data) <= 4000, `payload ${bytes(result.data)} bytes`);
-    assert.deepEqual(Object.keys(result.data.core), ['identity', 'protocol', 'boundaries', 'bond']);
-    assert.equal(result.data.core.identity.name, '诺娅');
-    assert.ok(result.data.core.bond.confirmedFacts.includes('常用玩家称呼：大人'));
-    assert.equal(result.data.budget.maxBytes, 4000);
+    assert.ok(bytes(result.data) <= 16000, `payload ${bytes(result.data)} bytes`);
+    assert.deepEqual(Object.keys(result.data.core), ['identity', 'protocol', 'boundaries', 'bond', 'preferences', 'summary']);
+    assert.equal(result.data.core.identity.name, '测试人格');
+    assert.ok(result.data.core.bond.confirmedFacts.includes('常用玩家称呼：测试用户'));
+    assert.equal(result.data.budget.maxBytes, 16000);
     assert.equal(result.data.budget.requestedMaxBytes, 16000);
-    assert.equal(result.data.budget.capped, true);
+    assert.equal(result.data.budget.capped, false);
     assert.equal(result.data.budget.truncated, false);
 
-    // Extended profile, bond, items and history are references, not inline blobs.
+    // Global profile and campaign binding are complete but authority-separate.
+    assert.equal(result.data.domain, 'persona');
+    assert.equal(result.data.binding.domain, 'persona_binding');
+    assert.equal(result.data.binding.campaignId, FIXTURE.campaignId);
+    assert.equal(result.data.binding.parts.importedProfile.inventory[0].id, 'SYNTHETIC_ITEM_01');
+    assert.equal(result.data.core.persistentAcrossWorldlines, undefined);
+
     for (const part of ['identity', 'protocol', 'boundaries', 'bond', 'preferences', 'summary', 'ledger', 'episodes', 'artifacts', 'binding']) {
       assert.ok(result.data.refs[part], `missing ref ${part}`);
     }
+    assert.equal(result.data.refs.binding.part, 'binding');
     assert.equal(result.data.refs.ledger.mode, 'collection');
     assert.equal(result.data.refs.ledger.total, null);
     assert.equal(result.data.history.bounded, true);
-    const bindingText = JSON.stringify(result.data.binding);
-    assert.ok(!bindingText.includes('importedProfile'));
-    assert.ok(!bindingText.includes('NOA_BLUEBERRY_NECTAR_01'));
   } finally { s.close(); }
 });
 
 test('ADAPT-003 P0: bond/preferences and paged history are reachable by explicit refs', async () => {
   const s = await setup(true);
   try {
-    await seedLedger(s.db, s.owner, 3);
+    await seedLedger(s.db, s.owner, 3, FIXTURE.persona.id);
     const bond = await personaLoadV3(s.db, s.owner, { part: 'bond', maxBytes: 16000 });
     assert.equal(bond.ok, true, JSON.stringify(bond));
     assert.ok(bond.data.value);

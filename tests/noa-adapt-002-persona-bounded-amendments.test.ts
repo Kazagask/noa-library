@@ -140,9 +140,9 @@ test('P1 artifact: exact read, continuation and unsupported operations are expli
 test('P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker', async () => {
   const s = await setup('legacy');
   try {
-    const legacyEpisodes = Array.from({ length: 2000 }, (_, i) => ({ id: `inline-episode-${i}`, summary: 'legacy' }));
-    const legacyLedger = Array.from({ length: 2000 }, (_, i) => ({ id: `inline-ledger-${i}` }));
-    const legacyArtifacts = Array.from({ length: 2000 }, (_, i) => ({ artifactId: `inline-artifact-${i}`, content: 'x'.repeat(64) }));
+    const legacyEpisodes = Array.from({ length: 12 }, (_, i) => ({ id: `inline-episode-${i}`, summary: 'legacy' }));
+    const legacyLedger = Array.from({ length: 12 }, (_, i) => ({ id: `inline-ledger-${i}` }));
+    const legacyArtifacts = Array.from({ length: 12 }, (_, i) => ({ artifactId: `inline-artifact-${i}`, content: 'x'.repeat(16) }));
     const row = await s.db.prepare('SELECT body FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
       .bind(s.owner, 'persona', '').first();
     const persona = JSON.parse(row.body);
@@ -153,7 +153,7 @@ test('P1 legacy inline fixture: no full-history-read-then-truncate, explicit com
     await s.db.prepare('UPDATE noa_v3_doc SET body=?,digest=? WHERE owner_id=? AND family=? AND slot=?')
       .bind(body, hashText(body), s.owner, 'persona', '').run();
 
-    const core = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: 4000 });
+    const core = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: 16000 });
     assert.equal(core.ok, true, JSON.stringify(core));
     assert.equal(core.data.history.mode, 'legacy-inline');
     assert.equal(core.data.history.bounded, false);
