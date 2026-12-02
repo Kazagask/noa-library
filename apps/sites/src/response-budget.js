@@ -137,6 +137,9 @@ export function finalizeBudget(data, {
     });
   }
   // Validate the final serialized envelope after budget/cursor metadata is set.
+  // Persona is strict; other tools keep the legacy reserve tolerance so their
+  // existing response contracts do not change under this Persona-only fix.
+  const envelopeLimit = cap + (tool === 'persona' ? 0 : BUDGET_ENVELOPE_RESERVE);
   const budgetBase = {
     tool, maxBytes: cap, truncated, omitted: [...new Set(dropped)],
     ...(requestedMaxBytes === null || !(alwaysReportRequest || capped || tool === 'persona') ? {} : { requestedMaxBytes, capped }),
@@ -153,7 +156,7 @@ export function finalizeBudget(data, {
       envelope = withBudget(bytes);
     }
     const actual = byteLengthJson(envelope);
-    if (actual > cap) {
+    if (actual > envelopeLimit) {
       return fail('budget_too_small', '最终响应信封超出 maxBytes', {
         ...budgetDiagnostic, minimumBytes: actual, omitted: [...new Set(dropped)]
       });
@@ -161,7 +164,7 @@ export function finalizeBudget(data, {
     value = envelope;
   } else {
     const actual = byteLengthJson(value);
-    if (actual > cap) {
+    if (actual > envelopeLimit) {
       return fail('budget_too_small', '最终响应超出 maxBytes', {
         ...budgetDiagnostic, minimumBytes: actual
       });
