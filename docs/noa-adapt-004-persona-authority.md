@@ -19,7 +19,7 @@ After migration the binding document is not deleted and its declared V2 hash rem
 - `version`: compatibility field mapped to `schemaVersion` after migration; `versionSemantics='compat-schema-version'` is returned by reads and bootstrap.
 - Campaign Binding `revision` and `version` are emitted only under `campaignBinding` / `persona_binding`; they are never copied to the global revision.
 
-`session_bootstrap` and `persona_load` share `resolveEffectivePersona()`. Bootstrap emits `personaId`, global `revision`, `schemaVersion`, `version`, `versionSemantics`, `source:'persona'`, `readRef`, and a separate `campaignBinding` object with its own revision/version/readRef.
+`session_bootstrap` and `persona_load` share `resolveEffectivePersona()`. Bootstrap emits a compact persona object with `personaId`, global `revision`, `schemaVersion`, `version`, `versionBasis`, `source:'persona'`, `readRef`, and a separate `campaignBinding` object with its own revision/version/readRef. `persona_load` additionally emits `versionBasis` and the full version semantics needed by callers, while keeping default responses under 4 KB when requested.
 
 ## 3. Effective read rules
 

@@ -193,11 +193,11 @@ test('ADAPT-004 P05: bootstrap and persona_load share the same Resolver version 
     assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-BOOT'), POLICY)).ok, true);
     const boot = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WORLDLINE, viewer: 'gm' });
     assert.equal(boot.ok, true, JSON.stringify(boot));
-    assert.equal(boot.data.persona.domain, 'persona');
     assert.equal(boot.data.persona.personaId, 'noa');
     assert.equal(boot.data.persona.revision, 2);
     assert.equal(boot.data.persona.schemaVersion, 2);
     assert.equal(boot.data.persona.version, 2);
+    assert.equal(boot.data.persona.versionBasis, 'compat-schema-version');
     assert.equal(boot.data.persona.source, 'persona');
     assert.deepEqual(boot.data.persona.readRef, { tool: 'persona_load' });
     assert.equal(boot.data.persona.campaignBinding.campaignId, CAMPAIGN);
@@ -350,7 +350,7 @@ test('ADAPT-004 P15: hard budgets and ordinary write whitelist remain effective'
     assert.equal(tooSmall.code, 'budget_too_small');
     const boot = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WORLDLINE, viewer: 'gm', maxBytes: 5000 });
     assert.equal(boot.ok, true, JSON.stringify(boot));
-    const tinyBoot = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WORLDLINE, viewer: 'gm', maxBytes: 1000 });
+    const tinyBoot = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WORLDLINE, viewer: 'gm', maxBytes: 200 });
     assert.equal(tinyBoot.ok, false);
     assert.equal(tinyBoot.code, 'budget_too_small');
     const forbidden = await personaUpdateV3(s.db, s.owner, {

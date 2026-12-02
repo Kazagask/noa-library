@@ -1061,11 +1061,10 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   const payload = {
     mode: 'sites-mcp', campaignId, worldlineId, viewer: args.viewer ?? (privileged ? 'gm' : 'person.player'), state: summary,
     persona: privileged ? {
-      domain: 'persona', personaId: effective.personaId, id: effective.personaId,
+      personaId: effective.personaId,
       revision: effective.revision, schemaVersion: effective.schemaVersion,
-      version: effective.version, versionSemantics: effective.versionSemantics,
-      status: effective.persona.status ?? null,
-      source: 'persona', readRef: { tool: 'persona_load' }, tool: 'persona_load',
+      version: effective.version, versionBasis: effective.versionSemantics.version,
+      source: 'persona', readRef: { tool: 'persona_load' },
       campaignBinding: effective.binding ? {
         campaignId: String(campaignId),
         revision: Number(effective.binding.revision ?? effective.binding.version ?? 0),
@@ -2144,7 +2143,7 @@ export async function personaLoadV3(db, owner, args = {}) {
     if (bindingLimit) return bindingLimit;
     const payload = {
       domain: 'persona_binding', campaignId: String(resolved.campaignId), personaId,
-      globalRevision: revision, globalSchemaVersion: schemaVersion, versionSemantics,
+      globalRevision: revision, globalSchemaVersion: schemaVersion, versionBasis: versionSemantics.version,
       binding: bindingView,
       read: { mode: 'document', documentReads: resolved.documentReads, sqlRows: 0, bounded: true }
     };
@@ -2251,13 +2250,12 @@ export async function personaLoadV3(db, owner, args = {}) {
     campaignId: String(resolved.campaignId), tool: 'persona_load', part: 'binding',
     id: binding.id ?? null,
     revision: Number(binding.revision ?? binding.version ?? 0),
-    version: binding.version ?? binding.revision ?? 0,
     full: Boolean(explicitCampaign && bindingView),
     note: 'campaign-scoped binding; authority remains separate from the global Persona document'
   } : null;
   const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
   const payload = {
-    id: persona.id ?? personaId, personaId, domain: 'persona', revision, schemaVersion, version, versionSemantics,
+    personaId, domain: 'persona', revision, schemaVersion, version,
     status: persona.status ?? null,
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
     core, optional,
@@ -2268,7 +2266,6 @@ export async function personaLoadV3(db, owner, args = {}) {
       bond: partRef('bond', Boolean(core.bond)),
       preferences: partRef('preferences', Boolean(core.preferences)),
       summary: partRef('summary', Boolean(core.summary)),
-      bonds: { tool: 'persona_load', part: 'bonds', mode: 'collection', present: Boolean(core.bond?.bondRefs?.length) },
       ledger: refFor('ledger', 'inventory'),
       episodes: refFor('episodes', 'episodes'),
       artifacts: refFor('artifacts', 'artifacts'),
