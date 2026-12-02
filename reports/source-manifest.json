@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "6a7fb238be516af70857b4ae9df11b14453951785b9fd6d10db916edf165e01f",
+  "rootSha256": "6a327a2c68f2fa6027a7d9421d000101879f83e569ab7f3344bb047fa76b49c0",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -92,8 +92,8 @@
     },
     {
       "path": "apps/sites/src/response-budget.js",
-      "sha256": "532fc56a865db25d82c074ab723f68cbd81b8315978240211ab97aedd9dae73d",
-      "bytes": 4724
+      "sha256": "bb24bc6a83c4da69166963b566519469edb1ed8076987972d6cbfcc39d4c0de0",
+      "bytes": 7665
     },
     {
       "path": "apps/sites/src/schemas/entity.schema.json",
@@ -152,8 +152,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "260fe5cb0802377311b532d6c3016df33449d11229da62cf0a05272f92d6ccf8",
-      "bytes": 177419
+      "sha256": "859fd17f598682d0f8959c5e609569f072d92dd4312aaa5c4de7055fe3746dd7",
+      "bytes": 181132
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -232,8 +232,8 @@
     },
     {
       "path": "packages/core/error-vocabulary.ts",
-      "sha256": "8ab1b1224be5dde80aa207d10a13b5aba448645cb4080649c2ad1500516869b1",
-      "bytes": 1943
+      "sha256": "25fc3dc24a811d01ba547a62e0438a852e539aa799478f1331a23f7846bd35bd",
+      "bytes": 2006
     },
     {
       "path": "packages/core/mcp-registry.ts",
@@ -467,8 +467,8 @@
     },
     {
       "path": "packages/server/read-budget.ts",
-      "sha256": "94777de26e5d9854a8700c2d4636c58f9494c9555df10a87729772475185a998",
-      "bytes": 5536
+      "sha256": "9426ef509452012cf410971b16072534757bd7979f828295815da1b1a55d7c2b",
+      "bytes": 5533
     },
     {
       "path": "packages/server/sqlite-store.ts",
@@ -672,8 +672,8 @@
     },
     {
       "path": "tests/fixtures/r1550-persona.json",
-      "sha256": "9940a67a59a9f44c06102e6b0cebda51024ad224e2aeefea23edb316a8d53cb7",
-      "bytes": 11609
+      "sha256": "e7271884ec7d1624e65ba0cbb692f276bbdee983b8c2b538ab6a9362b6bffe42",
+      "bytes": 11877
     },
     {
       "path": "tests/local-d1-contract.test.ts",
@@ -697,8 +697,8 @@
     },
     {
       "path": "tests/noa-adapt-002-persona-bounded-amendments.test.ts",
-      "sha256": "34a3c2336fd7fe29e560254e88cf06d9355d79bee86496008970b4b09507c170",
-      "bytes": 12157
+      "sha256": "71c42db743c7e2aef4645b0ee1cf632e16cf6660102ccf5f2ef460f827c62765",
+      "bytes": 12152
     },
     {
       "path": "tests/noa-adapt-002-phase-b-rework.test.ts",
@@ -727,8 +727,8 @@
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task3-budget.test.ts",
-      "sha256": "68108499ce6581a7327a7adedcebdd7cc940a5ebb17bbad928ddd3b3da6785f7",
-      "bytes": 5548
+      "sha256": "7d744968bdba20b25b7c3f57bbf7cdf8638258984c08ca4b6f9fa7cbec103742",
+      "bytes": 5549
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task4-scope.test.ts",
@@ -757,8 +757,8 @@
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task9-persona.test.ts",
-      "sha256": "e534cde5cf6cd941e3eb8d56f9967f0644638379fc97b1f77e3b2a8168e91e0f",
-      "bytes": 9639
+      "sha256": "476d9a09bc0272b27b77f6aa94b54dedec56c39cf695d94a61669757b84dc15b",
+      "bytes": 9762
     },
     {
       "path": "tests/noa-adapt-002-rpg-03b-chat-group.test.ts",
@@ -772,8 +772,13 @@
     },
     {
       "path": "tests/noa-adapt-003-hosted-mcp-persona.test.ts",
-      "sha256": "12c06b78a31a550eb558c2a52b43249859ca647fcf17316c12d7f06954b28130",
-      "bytes": 9202
+      "sha256": "a349d015cc4f7d5d96e431385a73bb883693bad4ed13c94f5215d7e6efd6671a",
+      "bytes": 9533
+    },
+    {
+      "path": "tests/noa-adapt-003a-persona-lifecycle.test.ts",
+      "sha256": "4dfd57ef7d65d5cbf8a6a23758f24503ce9f9b8a40dc1b2e15c45d9c53dc3184",
+      "bytes": 16894
     },
     {
       "path": "tests/noa-infra-003.test.ts",
