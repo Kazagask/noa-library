@@ -1,0 +1,85 @@
+{
+  "group": "诸天万界聊天群",
+  "businessRestoredMembers": [
+    "韩立",
+    "方源",
+    "叶凡",
+    "五条悟",
+    "两面宿傩",
+    "澪",
+    "灶门炭治郎"
+  ],
+  "sourceStateRestoredMembers": [
+    "韩立",
+    "方源",
+    "叶凡",
+    "五条悟",
+    "两面宿傩",
+    "澪"
+  ],
+  "businessCount": 7,
+  "sourceStateCount": 6,
+  "extraInBusiness": [
+    "灶门炭治郎"
+  ],
+  "missingFromBusiness": [],
+  "businessCompleteFlag": false,
+  "sourceCompleteFlag": false,
+  "businessGroupAlias": "一群",
+  "relatedPendingEvents": [
+    {
+      "index": 66,
+      "id": "LI-FEIYU-MANUAL-COMBAT-V1",
+      "status": "returned-xiao-realm",
+      "action": "结束中州阶段旅程，六人回萧界，药尘留阁，候敌结束，情报队列保留。",
+      "sourceEventId": "CENTRAL-EXPEDITION-HOME-SETTLE-01",
+      "planGroupRestoredMembers": null,
+      "planMember": null
+    },
+    {
+      "index": 68,
+      "id": "MULTIVERSE-GROUP-1-TANJIRO-01",
+      "status": "joined",
+      "action": "灶门炭治郎自主接受一群邀请，仅信息交流；更新群成员投影。",
+      "sourceEventId": "LI-FEIYU-TANJIRO-COUNCIL-01",
+      "planGroupRestoredMembers": [
+        "韩立",
+        "方源",
+        "叶凡",
+        "五条悟",
+        "两面宿傩",
+        "澪",
+        "灶门炭治郎"
+      ],
+      "planMember": "灶门炭治郎"
+    },
+    {
+      "index": 69,
+      "id": "PURGATORY-V2",
+      "status": "deferred-until-flame",
+      "action": "诸天研讨后候选方案，净莲妖火实际炼化及可控性验收后再评审；不立项不扣费。",
+      "sourceEventId": "LI-FEIYU-OLD-FEUD-LOCK-01",
+      "planGroupRestoredMembers": null,
+      "planMember": null
+    },
+    {
+      "index": 115,
+      "id": "DEMON-FLAME-EXPEDITION-V1",
+      "status": "completed",
+      "action": "净莲妖火副本已完成；最终小队与莲生安全返回萧界，历史回合保留不加载。",
+      "sourceEventId": "EDEN-LIANSHENG-HOMECOMING-V1",
+      "planGroupRestoredMembers": null,
+      "planMember": null
+    },
+    {
+      "index": 123,
+      "id": "DEMON-L5-R11-VOW-LOCK-V1",
+      "status": "settled",
+      "action": "R11真实骰与结算已归档",
+      "sourceEventId": "DEMON-L5-R11-VOW-SETTLE-V1",
+      "planGroupRestoredMembers": null,
+      "planMember": null
+    }
+  ],
+  "conclusion": "7 vs 6 is a source-data projection divergence: pending event MULTIVERSE-GROUP-1-TANJIRO-01 (status joined) appears in business projection but not sourceState; neither projection claims completeness."
+}

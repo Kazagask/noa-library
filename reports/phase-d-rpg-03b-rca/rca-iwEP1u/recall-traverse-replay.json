@@ -1,0 +1,333 @@
+{
+  "verdict": "ROOT_CAUSE_REPLAY_COMPLETE",
+  "originalEvidence": {
+    "requiredQuestions": [
+      "有几个群聊？",
+      "诸天万界聊天群有几个人？",
+      "诸天万界聊天群有哪些成员？",
+      "诺娅在群里是什么身份？",
+      "萧炎和五条悟是否属于同一个群聊？"
+    ],
+    "zeroHitQuestions": [
+      "有几个群聊？",
+      "诸天万界聊天群有几个人？",
+      "诸天万界聊天群有哪些成员？",
+      "诺娅在群里是什么身份？",
+      "萧炎和五条悟是否属于同一个群聊？"
+    ],
+    "traverseEdges": 0,
+    "adjacencyRows": 9,
+    "groupRelationRowFound": true
+  },
+  "latestRun": {
+    "requiredQuestions": [
+      "有几个群聊？",
+      "诸天万界聊天群有几个人？",
+      "诸天万界聊天群有哪些成员？",
+      "诺娅在群里是什么身份？",
+      "萧炎和五条悟是否属于同一个群聊？"
+    ],
+    "zeroHitQuestions": [
+      "有几个群聊？",
+      "诸天万界聊天群有几个人？",
+      "诸天万界聊天群有哪些成员？",
+      "诺娅在群里是什么身份？",
+      "萧炎和五条悟是否属于同一个群聊？"
+    ],
+    "traverseEdges": 0,
+    "adjacencyRows": 9,
+    "groupRelationRowFound": true
+  },
+  "queryReplay": [
+    {
+      "query": "有几个群聊？",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "诸天万界聊天群有几个人？",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "诸天万界聊天群有哪些成员？",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "诺娅在群里是什么身份？",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "萧炎和五条悟是否属于同一个群聊？",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "聊天群",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [
+        "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+        "episode:ep-GROUP-RESEARCH-SHARE-01",
+        "episode:ep-GROUP-MIO-DAILY-WISH-01",
+        "episode:ep-OPHION-COUNCIL-REVIEW-01",
+        "episode:ep-MIO-ORIGINAL-IDENTITY-CORRECTION-V1"
+      ],
+      "rawMatchCount": 5,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "cognition_knownBy_filter"
+    },
+    {
+      "query": "群聊",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    },
+    {
+      "query": "群成员",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [
+        "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+        "relation:rel-GROUP-RESEARCH-SHARE-01-1",
+        "relation:rel-GROUP-RESEARCH-SHARE-01-2",
+        "relation:rel-GROUP-RESEARCH-SHARE-01-3",
+        "relation:rel-GROUP-RESEARCH-SHARE-01-4",
+        "relation:rel-GROUP-RESEARCH-SHARE-01-5"
+      ],
+      "rawMatchCount": 6,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "cognition_knownBy_filter"
+    },
+    {
+      "query": "诸天万界",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [
+        "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+        "episode:ep-GROUP-RESEARCH-SHARE-01",
+        "episode:ep-GROUP-LAW-ARCHITECTURE-01",
+        "episode:ep-GROUP-SPRING-DREAMS-RELAY-V1"
+      ],
+      "rawMatchCount": 4,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "cognition_knownBy_filter"
+    },
+    {
+      "query": "群员",
+      "originalEvidenceHits": 0,
+      "latestRunHits": 0,
+      "rawExactSubstringMatches": [],
+      "rawMatchCount": 0,
+      "knownByVisibleMatches": [],
+      "endpointResolvedMatches": [],
+      "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+    }
+  ],
+  "traverseTrace": [
+    {
+      "relationId": "rel-DOMAIN-OPEN-UV-01-0",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "五条悟",
+      "knownBy": [
+        "xiao_yan",
+        "五条悟",
+        "两面宿傩"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [
+        "五条悟"
+      ],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-GROUP-RESEARCH-SHARE-01-0",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "诸天万界聊天群",
+      "knownBy": [
+        "xiao_yan",
+        "五条悟",
+        "两面宿傩",
+        "韩立",
+        "方源",
+        "叶凡",
+        "澪"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [
+        "诸天万界聊天群"
+      ],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": true
+    },
+    {
+      "relationId": "rel-QINGLIN-RESEARCH-DELEGATION-01-0",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "青鳞",
+      "knownBy": [
+        "xiao_yan",
+        "青鳞"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [
+        "青鳞"
+      ],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-QINGLIN-RESEARCH-DELEGATION-01-1",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "青鳞",
+      "knownBy": [
+        "xiao_yan",
+        "青鳞"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [
+        "青鳞"
+      ],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-SAVE-481-MEDUSA-01-1",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "MEDUSA",
+      "knownBy": [
+        "xiao_yan",
+        "MEDUSA"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-SAVE-481-MEDUSA-01-10",
+      "existsInBackup": true,
+      "subject": "MEDUSA",
+      "object": "xiao_yan",
+      "knownBy": [
+        "xiao_yan",
+        "MEDUSA"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-SAVE-481-MEDUSA-01-3",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "HOMELAND",
+      "knownBy": [
+        "xiao_yan",
+        "MEDUSA"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-SAVE-481-MEDUSA-01-5",
+      "existsInBackup": true,
+      "subject": "MEDUSA",
+      "object": "xiao_yan",
+      "knownBy": [
+        "xiao_yan",
+        "MEDUSA"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    },
+    {
+      "relationId": "rel-SAVE-481-MEDUSA-01-9",
+      "existsInBackup": true,
+      "subject": "xiao_yan",
+      "object": "literal:rel-SAVE-481-MEDUSA-01-9",
+      "knownBy": [
+        "xiao_yan",
+        "MEDUSA"
+      ],
+      "viewerAllowed": false,
+      "missingEndpoints": [
+        "literal:rel-SAVE-481-MEDUSA-01-9"
+      ],
+      "firstBlock": "relation_knownBy_denies_player",
+      "isGroupRelation": false
+    }
+  ],
+  "groupSpecific": {
+    "relationId": "rel-GROUP-RESEARCH-SHARE-01-0",
+    "relationFound": true,
+    "relationKnownBy": [
+      "xiao_yan",
+      "五条悟",
+      "两面宿傩",
+      "韩立",
+      "方源",
+      "叶凡",
+      "澪"
+    ],
+    "playerAllowedByKnownBy": false,
+    "objectEntityFound": false,
+    "firstBlockForPlayerTraverse": "relation_knownBy_denies_player",
+    "secondBlockForPlayerTraverse": "group_endpoint_has_no_first_class_entity",
+    "aliasIndexKeysForGroup": [],
+    "eventIndexKeysForGroup": [
+      {
+        "row": "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+        "memoryEventIndexKey": "GROUP-RESEARCH-SHARE-01:rel-GROUP-RESEARCH-SHARE-01-0"
+      },
+      {
+        "row": "episode:ep-GROUP-RESEARCH-SHARE-01",
+        "memoryEventIndexKey": "GROUP-RESEARCH-SHARE-01:ep-GROUP-RESEARCH-SHARE-01"
+      }
+    ]
+  }
+}
