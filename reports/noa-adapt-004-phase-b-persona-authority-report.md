@@ -6,7 +6,7 @@
 
 - Phase A 报告与 NOA 裁决提交：`524f14bed4dcaa169ddaa7ecd0cdf329e1b7226c`
 - 部署源码基线：`47320c73aa07edb6712de3dbefdfd1e5c61a495c`
-- Phase B 候选提交：见 `reports/local-gate.json` 的 `commit` / `localCommit`
+- Phase B 候选提交：`8d60e2f1f9ee1d3eefc2d46fd6866aa9d3f63928`
 - 远端 HEAD 在 Phase B 实现期间未改动；本轮无推送。
 
 ## 2. 变更范围
@@ -122,4 +122,6 @@ Dry run 不写任何表，返回当前源 revision/fingerprint、目标 revision
 
 ## 9. 门禁证据
 
-完整门禁结果写入 `reports/local-gate.json`。本轮判定：本地工程 PASS，托管部署仍 HOLD；不部署、不解冻、不切流。
+完整门禁：`NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=8d60e2f1f9ee1d3eefc2d46fd6866aa9d3f63928 node scripts/test-gate.mjs` → `ok=true`，8/8 检查通过，234/234 tests、0 failed、0 skipped，smoke=true，build=true，boundary=true，typecheck=true，worktreeDirty=false。结果写入 `reports/local-gate.json`。
+
+本轮判定：本地工程 PASS，托管部署仍 HOLD；不部署、不解冻、不切流。

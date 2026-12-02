@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "6a327a2c68f2fa6027a7d9421d000101879f83e569ab7f3344bb047fa76b49c0",
+  "rootSha256": "27ade19ec9f4f7dcf3b0c6349ffbafe07c9d1e56088a3e2479103ba7247e61cf",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -32,8 +32,8 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "5c318cda4d7df5da18b78466a4d13eb6f2c2059f7edca8e1916d27abc9ad0c22",
-      "bytes": 6303
+      "sha256": "c5ca8f5d9841a04f58e98ba00d39cbfe51b10dbb8508cdbede3a6a4b5cbd7025",
+      "bytes": 6437
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -69,6 +69,11 @@
       "path": "apps/sites/src/page.js",
       "sha256": "eed0a065767d2a0dedb3ba9e7b15a1976ec6112bd827a7fca83aaa9b1ea2a2a5",
       "bytes": 18765
+    },
+    {
+      "path": "apps/sites/src/persona-migration.js",
+      "sha256": "07623c6d6c23bac5d2d712e1f881f8b23e4199579e0f98940dc55f6d893938b9",
+      "bytes": 26741
     },
     {
       "path": "apps/sites/src/projections-v2.js",
@@ -152,8 +157,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "859fd17f598682d0f8959c5e609569f072d92dd4312aaa5c4de7055fe3746dd7",
-      "bytes": 181132
+      "sha256": "d2196a9bbeea0360fb3f9a01130c913956c4c86d116dfccfd3e5d40b47388d8c",
+      "bytes": 186179
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -192,8 +197,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "550627b0fbe4d76c7de8df39ad19320883ad9e5b1134af29b396d1c35ad1c89f",
-      "bytes": 22213
+      "sha256": "4526a7ae1a3b6490eb3d9f1f6665eb13c4e49f9c942331c0e41a38f13a1359d4",
+      "bytes": 23390
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -779,6 +784,11 @@
       "path": "tests/noa-adapt-003a-persona-lifecycle.test.ts",
       "sha256": "4dfd57ef7d65d5cbf8a6a23758f24503ce9f9b8a40dc1b2e15c45d9c53dc3184",
       "bytes": 16894
+    },
+    {
+      "path": "tests/noa-adapt-004-persona-authority.test.ts",
+      "sha256": "cfe0f28dddd5be3f77c4587107dc52eb56163c1e14486e7454c47363c9e9c0e8",
+      "bytes": 27626
     },
     {
       "path": "tests/noa-infra-003.test.ts",
