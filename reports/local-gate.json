@@ -1,9 +1,9 @@
 {
-  "commit": "37d666018b1ddbd93ccc58dde47a7072eb4aa5c0",
-  "declaredCommit": "37d666018b1ddbd93ccc58dde47a7072eb4aa5c0",
+  "commit": "49835f7a2a78d3082683c853508ecc53146d32fa",
+  "declaredCommit": "49835f7a2a78d3082683c853508ecc53146d32fa",
   "commitMatch": true,
-  "localCommit": "37d666018b1ddbd93ccc58dde47a7072eb4aa5c0",
-  "testedTree": "032abb5c32f128d4600c1af5646dc76205150e69",
+  "localCommit": "49835f7a2a78d3082683c853508ecc53146d32fa",
+  "testedTree": "05b19cb55a0790e3c07b56541e8c1412f5650aa9",
   "release": "2.2.4-storage-reliability",
   "environment": {
     "node": "v22.22.2",
@@ -20,11 +20,12 @@
     "boundary": true,
     "typecheck": true
   },
+  "commandsTimeoutMs": 900000,
   "tests": {
-    "pass": 204,
+    "pass": 209,
     "fail": 0,
     "skipped": 0,
-    "ms": 401572
+    "ms": 676441
   },
   "worktreeDirty": false,
   "worktreeStatus": "",
@@ -135,7 +136,6 @@
               "type": "person",
               "name": "萧炎",
               "aliases": [],
-              "worldlineId": "wl-main",
               "scope": "world",
               "knownBy": [
                 "*"
@@ -143,8 +143,9 @@
               "attributes": {
                 "title": "九星斗圣"
               },
-              "createdAt": "2026-12-02T07:48:27.620Z",
-              "updatedAt": "2026-12-02T07:48:27.620Z"
+              "createdAt": "2026-12-02T12:39:01.497Z",
+              "updatedAt": "2026-12-02T12:39:01.497Z",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 1
           }
@@ -165,7 +166,6 @@
               "type": "person",
               "name": "萧炎分身",
               "aliases": [],
-              "worldlineId": "wl-main",
               "scope": "world",
               "knownBy": [
                 "*"
@@ -173,8 +173,9 @@
               "attributes": {
                 "title": "九星斗圣"
               },
-              "createdAt": "2026-12-02T07:48:27.622Z",
-              "updatedAt": "2026-12-02T07:48:27.622Z"
+              "createdAt": "2026-12-02T12:39:01.499Z",
+              "updatedAt": "2026-12-02T12:39:01.499Z",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 2
           }
@@ -195,7 +196,6 @@
               "type": "person",
               "name": "萧炎密档",
               "aliases": [],
-              "worldlineId": "wl-main",
               "scope": "world",
               "knownBy": [
                 "gm"
@@ -203,8 +203,9 @@
               "attributes": {
                 "title": "九星斗圣"
               },
-              "createdAt": "2026-12-02T07:48:27.624Z",
-              "updatedAt": "2026-12-02T07:48:27.624Z"
+              "createdAt": "2026-12-02T12:39:01.501Z",
+              "updatedAt": "2026-12-02T12:39:01.501Z",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 3
           }
@@ -221,12 +222,10 @@
             "id": "ep-summary-chinese-0",
             "deduplicated": false,
             "episode": {
-              "id": "ep-summary-chinese-0",
-              "at": "2026-12-02T07:48:27.625Z",
+              "at": "2026-12-02T12:39:01.503Z",
               "turn": 0,
               "title": "章节摘要",
               "summary": "九星斗圣；萧炎事件0；萧炎",
-              "worldlineId": "wl-main",
               "entities": [],
               "relationIds": [],
               "knownBy": [
@@ -237,7 +236,9 @@
               "tags": [
                 "summary"
               ],
-              "confidence": 1
+              "confidence": 1,
+              "id": "ep-summary-chinese-0",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 4
           }
@@ -254,12 +255,10 @@
             "id": "ep-summary-chinese-1",
             "deduplicated": false,
             "episode": {
-              "id": "ep-summary-chinese-1",
-              "at": "2026-12-02T07:48:27.627Z",
+              "at": "2026-12-02T12:39:01.504Z",
               "turn": 0,
               "title": "章节摘要",
               "summary": "九星斗圣；萧炎事件1；萧炎",
-              "worldlineId": "wl-main",
               "entities": [],
               "relationIds": [],
               "knownBy": [
@@ -270,7 +269,9 @@
               "tags": [
                 "summary"
               ],
-              "confidence": 1
+              "confidence": 1,
+              "id": "ep-summary-chinese-1",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 5
           }
@@ -287,12 +288,10 @@
             "id": "ep-summary-chinese-2",
             "deduplicated": false,
             "episode": {
-              "id": "ep-summary-chinese-2",
-              "at": "2026-12-02T07:48:27.629Z",
+              "at": "2026-12-02T12:39:01.506Z",
               "turn": 0,
               "title": "章节摘要",
               "summary": "九星斗圣；萧炎事件2；萧炎",
-              "worldlineId": "wl-main",
               "entities": [],
               "relationIds": [],
               "knownBy": [
@@ -303,7 +302,9 @@
               "tags": [
                 "summary"
               ],
-              "confidence": 1
+              "confidence": 1,
+              "id": "ep-summary-chinese-2",
+              "worldlineId": "wl-main"
             },
             "memoryRevision": 6
           }
@@ -995,7 +996,7 @@
               "id": "cpreq-02fa866ce38e",
               "op": "save_checkpoint",
               "status": "applied",
-              "at": "2026-12-02T07:48:27.649Z",
+              "at": "2026-12-02T12:39:01.527Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-CP",
@@ -1037,7 +1038,7 @@
               "eventId": "SMOKE-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:27.653Z",
+              "at": "2026-12-02T12:39:01.530Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-EVENT-K",
@@ -1072,7 +1073,7 @@
                 "id": "roll-3fcd0b666340",
                 "op": "runtime_execute",
                 "status": "applied",
-                "at": "2026-12-02T07:48:27.658Z",
+                "at": "2026-12-02T12:39:01.535Z",
                 "campaignId": "demo",
                 "worldlineId": "wl-main",
                 "idempotencyKey": "SMOKE-RNG",
@@ -1100,7 +1101,7 @@
               "eventId": "SMOKE-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:27.653Z",
+              "at": "2026-12-02T12:39:01.530Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-EVENT-K",
@@ -1123,7 +1124,7 @@
                 "eventId": "SMOKE-EVENT",
                 "op": "event_commit",
                 "status": "applied",
-                "at": "2026-12-02T07:48:27.653Z",
+                "at": "2026-12-02T12:39:01.530Z",
                 "campaignId": "demo",
                 "worldlineId": "wl-main",
                 "idempotencyKey": "SMOKE-EVENT-K",
@@ -1157,7 +1158,7 @@
               "eventId": "SMOKE-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:27.653Z",
+              "at": "2026-12-02T12:39:01.530Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-EVENT-K",
@@ -1193,7 +1194,7 @@
                 "id": "roll-3fcd0b666340",
                 "op": "runtime_execute",
                 "status": "applied",
-                "at": "2026-12-02T07:48:27.658Z",
+                "at": "2026-12-02T12:39:01.535Z",
                 "campaignId": "demo",
                 "worldlineId": "wl-main",
                 "idempotencyKey": "SMOKE-RNG",
@@ -1295,7 +1296,7 @@
           "data": {
             "release": "2.2.4-storage-reliability",
             "version": 0,
-            "generation": "2cc5a968-be1a-4a4d-ad16-3b026e7a3778",
+            "generation": "0aba9d9b-082c-40da-bf1f-c555340e1782",
             "sourceVersion": null,
             "status": "active",
             "campaigns": 1,
@@ -1311,7 +1312,7 @@
             "extensionObjects": 0,
             "extensionRelations": 0,
             "frozen": 1,
-            "activationId": "act-f0dee414-e243-465d-9b3a-cf41e71a3958"
+            "activationId": "act-1d1e72fa-27cc-40b6-bca3-362d26c6f7ee"
           }
         }
       },
@@ -1804,6 +1805,36 @@
               "summary": null
             },
             "refs": {
+              "identity": {
+                "tool": "persona_load",
+                "part": "identity",
+                "present": true
+              },
+              "protocol": {
+                "tool": "persona_load",
+                "part": "protocol",
+                "present": true
+              },
+              "boundaries": {
+                "tool": "persona_load",
+                "part": "boundaries",
+                "present": true
+              },
+              "bond": {
+                "tool": "persona_load",
+                "part": "bond",
+                "present": true
+              },
+              "preferences": {
+                "tool": "persona_load",
+                "part": "preferences",
+                "present": true
+              },
+              "summary": {
+                "tool": "persona_load",
+                "part": "summary",
+                "present": false
+              },
               "ledger": {
                 "tool": "persona_load",
                 "part": "inventory",
@@ -1855,8 +1886,8 @@
         "name": "imported archive domains",
         "ok": true,
         "detail": {
-          "source": "e8615868601e7fc8941ea44ac92e55b83fb672d7f6e7bd905550eb712e89e40e",
-          "imported": "e8615868601e7fc8941ea44ac92e55b83fb672d7f6e7bd905550eb712e89e40e"
+          "source": "d5599e3d92224c7bc9a267dc6d8e58d8ce4f7b432623529d824ce544d61d8c4c",
+          "imported": "d5599e3d92224c7bc9a267dc6d8e58d8ce4f7b432623529d824ce544d61d8c4c"
         }
       },
       {
@@ -1868,7 +1899,7 @@
             "target": "v3",
             "frozen": false,
             "phase": "smoke",
-            "startedAt": "2026-12-02T07:48:28.763Z"
+            "startedAt": "2026-12-02T12:39:02.516Z"
           }
         }
       },
@@ -1895,7 +1926,7 @@
                 "id": "roll-af7faf841921",
                 "op": "runtime_execute",
                 "status": "applied",
-                "at": "2026-12-02T07:48:28.965Z",
+                "at": "2026-12-02T12:39:02.694Z",
                 "campaignId": "demo",
                 "worldlineId": "wl-main",
                 "idempotencyKey": "POST-IMPORT-RNG",
@@ -1931,7 +1962,7 @@
               "eventId": "POST-IMPORT-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:28.977Z",
+              "at": "2026-12-02T12:39:02.705Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "POST-IMPORT-EVENT-K",
@@ -1955,7 +1986,7 @@
               "eventId": "POST-IMPORT-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:28.977Z",
+              "at": "2026-12-02T12:39:02.705Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "POST-IMPORT-EVENT-K",
@@ -1978,7 +2009,7 @@
                 "eventId": "POST-IMPORT-EVENT",
                 "op": "event_commit",
                 "status": "applied",
-                "at": "2026-12-02T07:48:28.977Z",
+                "at": "2026-12-02T12:39:02.705Z",
                 "campaignId": "demo",
                 "worldlineId": "wl-main",
                 "idempotencyKey": "POST-IMPORT-EVENT-K",
@@ -2012,7 +2043,7 @@
               "eventId": "POST-IMPORT-EVENT",
               "op": "event_commit",
               "status": "applied",
-              "at": "2026-12-02T07:48:28.977Z",
+              "at": "2026-12-02T12:39:02.705Z",
               "campaignId": "demo",
               "worldlineId": "wl-main",
               "idempotencyKey": "POST-IMPORT-EVENT-K",
@@ -2026,19 +2057,19 @@
         }
       }
     ],
-    "ms": 2083
+    "ms": 1909
   },
   "build": {
     "ok": true,
-    "ms": 462
+    "ms": 291
   },
   "boundary": {
     "ok": true,
-    "ms": 59
+    "ms": 56
   },
   "typecheck": {
     "ok": true,
-    "ms": 1841,
+    "ms": 1774,
     "output": "{\"ok\":true,\"localErrors\":0,\"baselineErrors\":6,\"report\":\"reports/local-typecheck.json\"}\n"
   },
   "commands": [
@@ -2049,9 +2080,9 @@
     "node scripts/typecheck.mjs"
   ],
   "logs": {
-    "tests": " - 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执\n  ---\n  duration_ms: 136.8582\n  type: 'test'\n  ...\n# (node:76828) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 通用组件 Schema、精确读取、CAS 与集合独立增长\nok 178 - 通用组件 Schema、精确读取、CAS 与集合独立增长\n  ---\n  duration_ms: 312.622\n  type: 'test'\n  ...\n# Subtest: V3 写入对所有 V3 读取接口立即可见\nok 179 - V3 写入对所有 V3 读取接口立即可见\n  ---\n  duration_ms: 181.0071\n  type: 'test'\n  ...\n# Subtest: 统计分别报告 V2 与 V3 数据\nok 180 - 统计分别报告 V2 与 V3 数据\n  ---\n  duration_ms: 179.4157\n  type: 'test'\n  ...\n# Subtest: 契约版本存在且不暴露执行器\nok 181 - 契约版本存在且不暴露执行器\n  ---\n  duration_ms: 0.2488\n  type: 'test'\n  ...\n# (node:62212) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\nok 182 - V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\n  ---\n  duration_ms: 307.5752\n  type: 'test'\n  ...\n# Subtest: 迁移保持数组顺序与空集合\nok 183 - 迁移保持数组顺序与空集合\n  ---\n  duration_ms: 216.4797\n  type: 'test'\n  ...\n# Subtest: checkpoint 恢复不倒退 revision，且幂等\nok 184 - checkpoint 恢复不倒退 revision，且幂等\n  ---\n  duration_ms: 340.7183\n  type: 'test'\n  ...\n# Subtest: P1 协议：clock 分片、工具注册、冷启动与 GM 召回\nok 185 - P1 协议：clock 分片、工具注册、冷启动与 GM 召回\n  ---\n  duration_ms: 313.3066\n  type: 'test'\n  ...\n# (node:73432) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\nok 186 - 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\n  ---\n  duration_ms: 1.6061\n  type: 'test'\n  ...\n# Subtest: V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\nok 187 - V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\n  ---\n  duration_ms: 363.8437\n  type: 'test'\n  ...\n# Subtest: 已适配写入 V3 后所有 V3 读取立即可见\nok 188 - 已适配写入 V3 后所有 V3 读取立即可见\n  ---\n  duration_ms: 303.6025\n  type: 'test'\n  ...\n# Subtest: Checkpoint 元数据完整且恢复 revision 不倒退\nok 189 - Checkpoint 元数据完整且恢复 revision 不倒退\n  ---\n  duration_ms: 197.6751\n  type: 'test'\n  ...\n# Subtest: Bootstrap 显式 scope 优先且不存在时拒绝\nok 190 - Bootstrap 显式 scope 优先且不存在时拒绝\n  ---\n  duration_ms: 373.7213\n  type: 'test'\n  ...\n# Subtest: 归档完整分页、哈希、结束标记与往返导入\nok 191 - 归档完整分页、哈希、结束标记与往返导入\n  ---\n  duration_ms: 629.2167\n  type: 'test'\n  ...\n# Subtest: 迁移中途故障后可恢复且不重复\nok 192 - 迁移中途故障后可恢复且不重复\n  ---\n  duration_ms: 196.9902\n  type: 'test'\n  ...\n# Subtest: 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\nok 193 - 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\n  ---\n  duration_ms: 477.7061\n  type: 'test'\n  ...\n# Subtest: Recall 按稳定身份去重，不误删不同来源\nok 194 - Recall 按稳定身份去重，不误删不同来源\n  ---\n  duration_ms: 527.3996\n  type: 'test'\n  ...\n# Subtest: state_read fields/limit 生效且 traverse 返回多跳边\nok 195 - state_read fields/limit 生效且 traverse 返回多跳边\n  ---\n  duration_ms: 565.9771\n  type: 'test'\n  ...\n# Subtest: 旧库无邻接表时仍返回全部同向关系\nok 196 - 旧库无邻接表时仍返回全部同向关系\n  ---\n  duration_ms: 462.3566\n  type: 'test'\n  ...\n# Subtest: 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\nok 197 - 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\n  ---\n  duration_ms: 407.8736\n  type: 'test'\n  ...\n# Subtest: 大型 checkpoint 自动分片且可恢复\nok 198 - 大型 checkpoint 自动分片且可恢复\n  ---\n  duration_ms: 7177.6583\n  type: 'test'\n  ...\n# Subtest: 事件历史与回执同步增长，归档缓存随权威写入失效\nok 199 - 事件历史与回执同步增长，归档缓存随权威写入失效\n  ---\n  duration_ms: 1337.8233\n  type: 'test'\n  ...\n# Subtest: 归档分片缺失或损坏必须拒绝分页\nok 200 - 归档分片缺失或损坏必须拒绝分页\n  ---\n  duration_ms: 580.9231\n  type: 'test'\n  ...\n# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切\nok 201 - 发布状态机 build→verify→activate 与 V2 指针回切\n  ---\n  duration_ms: 339.9443\n  type: 'test'\n  ...\n# Subtest: checkpoint 缺片时归档必须 fail-closed\nok 202 - checkpoint 缺片时归档必须 fail-closed\n  ---\n  duration_ms: 1416.0176\n  type: 'test'\n  ...\n# Subtest: 冻结阶段回切 V2，原库保留且可写\nok 203 - 冻结阶段回切 V2，原库保留且可写\n  ---\n  duration_ms: 406.0388\n  type: 'test'\n  ...\n# Subtest: Recall 全量扫描可命中后部实体与属性文本\nok 204 - Recall 全量扫描可命中后部实体与属性文本\n  ---\n  duration_ms: 828.7759\n  type: 'test'\n  ...\n1..204\n# tests 204\n# suites 0\n# pass 204\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 401496.6734\n",
-    "smoke": "l-main\",\n              \"idempotencyKey\": \"POST-IMPORT-RNG\",\n              \"appliedRevision\": 11,\n              \"value\": 8,\n              \"threshold\": 90,\n              \"success\": true,\n              \"hash\": \"dec4022a8dd2d1b9d952b549495cb67e2d1ff755921b615da9dd347e58994cca\"\n            },\n            \"revision\": 11\n          }\n        },\n        \"cursor\": 5\n      }\n    },\n    {\n      \"name\": \"post-import cross-module event\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"eventId\": \"POST-IMPORT-EVENT\",\n          \"revision\": 12,\n          \"counts\": {\n            \"episodes\": 1,\n            \"entities\": 1,\n            \"relations\": 1,\n            \"pendingEvents\": 0\n          },\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T07:48:28.977Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null\n          }\n        }\n      }\n    },\n    {\n      \"name\": \"post-import receipt\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T07:48:28.977Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null\n          },\n          \"result\": {\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"revision\": 12,\n            \"counts\": {\n              \"episodes\": 1,\n              \"entities\": 1,\n              \"relations\": 1,\n              \"pendingEvents\": 0\n            },\n            \"receipt\": {\n              \"id\": \"req-e9e26705f49f\",\n              \"eventId\": \"POST-IMPORT-EVENT\",\n              \"op\": \"event_commit\",\n              \"status\": \"applied\",\n              \"at\": \"2026-12-02T07:48:28.977Z\",\n              \"campaignId\": \"demo\",\n              \"worldlineId\": \"wl-main\",\n              \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n              \"appliedRevision\": 12,\n              \"memoryRevision\": 3,\n              \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n              \"runtimeReceipt\": null\n            }\n          },\n          \"fingerprint\": \"def83c153b2e00fd95368367769b5ef2840773ce727de750d4378637188920e6\"\n        }\n      }\n    },\n    {\n      \"name\": \"post-import replay\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"eventId\": \"POST-IMPORT-EVENT\",\n          \"revision\": 12,\n          \"counts\": {\n            \"episodes\": 1,\n            \"entities\": 1,\n            \"relations\": 1,\n            \"pendingEvents\": 0\n          },\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T07:48:28.977Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null,\n            \"duplicate\": true\n          }\n        }\n      }\n    }\n  ]\n}\n",
-    "build": "{\"ok\":true,\"entry\":\"apps/sites/src/worker.js\",\"files\":165,\"sha256\":\"8004300df8e7c14a805e4ebcf303fdcf305d2b7c92b4b0b1a0f8fb183672137b\"}\n",
+    "tests": "82 - 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执\n  ---\n  duration_ms: 138.4594\n  type: 'test'\n  ...\n# (node:71992) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 通用组件 Schema、精确读取、CAS 与集合独立增长\nok 183 - 通用组件 Schema、精确读取、CAS 与集合独立增长\n  ---\n  duration_ms: 297.1683\n  type: 'test'\n  ...\n# Subtest: V3 写入对所有 V3 读取接口立即可见\nok 184 - V3 写入对所有 V3 读取接口立即可见\n  ---\n  duration_ms: 382.5769\n  type: 'test'\n  ...\n# Subtest: 统计分别报告 V2 与 V3 数据\nok 185 - 统计分别报告 V2 与 V3 数据\n  ---\n  duration_ms: 258.4205\n  type: 'test'\n  ...\n# Subtest: 契约版本存在且不暴露执行器\nok 186 - 契约版本存在且不暴露执行器\n  ---\n  duration_ms: 0.2668\n  type: 'test'\n  ...\n# (node:33660) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\nok 187 - V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\n  ---\n  duration_ms: 402.3629\n  type: 'test'\n  ...\n# Subtest: 迁移保持数组顺序与空集合\nok 188 - 迁移保持数组顺序与空集合\n  ---\n  duration_ms: 348.4979\n  type: 'test'\n  ...\n# Subtest: checkpoint 恢复不倒退 revision，且幂等\nok 189 - checkpoint 恢复不倒退 revision，且幂等\n  ---\n  duration_ms: 375.2504\n  type: 'test'\n  ...\n# Subtest: P1 协议：clock 分片、工具注册、冷启动与 GM 召回\nok 190 - P1 协议：clock 分片、工具注册、冷启动与 GM 召回\n  ---\n  duration_ms: 211.267\n  type: 'test'\n  ...\n# (node:81652) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\nok 191 - 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\n  ---\n  duration_ms: 1.2575\n  type: 'test'\n  ...\n# Subtest: V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\nok 192 - V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\n  ---\n  duration_ms: 365.505\n  type: 'test'\n  ...\n# Subtest: 已适配写入 V3 后所有 V3 读取立即可见\nok 193 - 已适配写入 V3 后所有 V3 读取立即可见\n  ---\n  duration_ms: 321.5044\n  type: 'test'\n  ...\n# Subtest: Checkpoint 元数据完整且恢复 revision 不倒退\nok 194 - Checkpoint 元数据完整且恢复 revision 不倒退\n  ---\n  duration_ms: 239.6077\n  type: 'test'\n  ...\n# Subtest: Bootstrap 显式 scope 优先且不存在时拒绝\nok 195 - Bootstrap 显式 scope 优先且不存在时拒绝\n  ---\n  duration_ms: 291.5911\n  type: 'test'\n  ...\n# Subtest: 归档完整分页、哈希、结束标记与往返导入\nok 196 - 归档完整分页、哈希、结束标记与往返导入\n  ---\n  duration_ms: 578.8593\n  type: 'test'\n  ...\n# Subtest: 迁移中途故障后可恢复且不重复\nok 197 - 迁移中途故障后可恢复且不重复\n  ---\n  duration_ms: 352.5573\n  type: 'test'\n  ...\n# Subtest: 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\nok 198 - 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\n  ---\n  duration_ms: 328.3251\n  type: 'test'\n  ...\n# Subtest: Recall 按稳定身份去重，不误删不同来源\nok 199 - Recall 按稳定身份去重，不误删不同来源\n  ---\n  duration_ms: 348.3935\n  type: 'test'\n  ...\n# Subtest: state_read fields/limit 生效且 traverse 返回多跳边\nok 200 - state_read fields/limit 生效且 traverse 返回多跳边\n  ---\n  duration_ms: 594.0276\n  type: 'test'\n  ...\n# Subtest: 旧库无邻接表时仍返回全部同向关系\nok 201 - 旧库无邻接表时仍返回全部同向关系\n  ---\n  duration_ms: 535.5023\n  type: 'test'\n  ...\n# Subtest: 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\nok 202 - 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\n  ---\n  duration_ms: 514.0033\n  type: 'test'\n  ...\n# Subtest: 大型 checkpoint 自动分片且可恢复\nok 203 - 大型 checkpoint 自动分片且可恢复\n  ---\n  duration_ms: 5749.0889\n  type: 'test'\n  ...\n# Subtest: 事件历史与回执同步增长，归档缓存随权威写入失效\nok 204 - 事件历史与回执同步增长，归档缓存随权威写入失效\n  ---\n  duration_ms: 1058.3991\n  type: 'test'\n  ...\n# Subtest: 归档分片缺失或损坏必须拒绝分页\nok 205 - 归档分片缺失或损坏必须拒绝分页\n  ---\n  duration_ms: 412.196\n  type: 'test'\n  ...\n# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切\nok 206 - 发布状态机 build→verify→activate 与 V2 指针回切\n  ---\n  duration_ms: 304.0527\n  type: 'test'\n  ...\n# Subtest: checkpoint 缺片时归档必须 fail-closed\nok 207 - checkpoint 缺片时归档必须 fail-closed\n  ---\n  duration_ms: 1333.6956\n  type: 'test'\n  ...\n# Subtest: 冻结阶段回切 V2，原库保留且可写\nok 208 - 冻结阶段回切 V2，原库保留且可写\n  ---\n  duration_ms: 332.5899\n  type: 'test'\n  ...\n# Subtest: Recall 全量扫描可命中后部实体与属性文本\nok 209 - Recall 全量扫描可命中后部实体与属性文本\n  ---\n  duration_ms: 577.6324\n  type: 'test'\n  ...\n1..209\n# tests 209\n# suites 0\n# pass 209\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 676362.0281\n",
+    "smoke": "l-main\",\n              \"idempotencyKey\": \"POST-IMPORT-RNG\",\n              \"appliedRevision\": 11,\n              \"value\": 8,\n              \"threshold\": 90,\n              \"success\": true,\n              \"hash\": \"dec4022a8dd2d1b9d952b549495cb67e2d1ff755921b615da9dd347e58994cca\"\n            },\n            \"revision\": 11\n          }\n        },\n        \"cursor\": 5\n      }\n    },\n    {\n      \"name\": \"post-import cross-module event\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"eventId\": \"POST-IMPORT-EVENT\",\n          \"revision\": 12,\n          \"counts\": {\n            \"episodes\": 1,\n            \"entities\": 1,\n            \"relations\": 1,\n            \"pendingEvents\": 0\n          },\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T12:39:02.705Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null\n          }\n        }\n      }\n    },\n    {\n      \"name\": \"post-import receipt\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T12:39:02.705Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null\n          },\n          \"result\": {\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"revision\": 12,\n            \"counts\": {\n              \"episodes\": 1,\n              \"entities\": 1,\n              \"relations\": 1,\n              \"pendingEvents\": 0\n            },\n            \"receipt\": {\n              \"id\": \"req-e9e26705f49f\",\n              \"eventId\": \"POST-IMPORT-EVENT\",\n              \"op\": \"event_commit\",\n              \"status\": \"applied\",\n              \"at\": \"2026-12-02T12:39:02.705Z\",\n              \"campaignId\": \"demo\",\n              \"worldlineId\": \"wl-main\",\n              \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n              \"appliedRevision\": 12,\n              \"memoryRevision\": 3,\n              \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n              \"runtimeReceipt\": null\n            }\n          },\n          \"fingerprint\": \"def83c153b2e00fd95368367769b5ef2840773ce727de750d4378637188920e6\"\n        }\n      }\n    },\n    {\n      \"name\": \"post-import replay\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"data\": {\n          \"release\": \"2.2.4-storage-reliability\",\n          \"eventId\": \"POST-IMPORT-EVENT\",\n          \"revision\": 12,\n          \"counts\": {\n            \"episodes\": 1,\n            \"entities\": 1,\n            \"relations\": 1,\n            \"pendingEvents\": 0\n          },\n          \"receipt\": {\n            \"id\": \"req-e9e26705f49f\",\n            \"eventId\": \"POST-IMPORT-EVENT\",\n            \"op\": \"event_commit\",\n            \"status\": \"applied\",\n            \"at\": \"2026-12-02T12:39:02.705Z\",\n            \"campaignId\": \"demo\",\n            \"worldlineId\": \"wl-main\",\n            \"idempotencyKey\": \"POST-IMPORT-EVENT-K\",\n            \"appliedRevision\": 12,\n            \"memoryRevision\": 3,\n            \"hash\": \"def6f84e211f6f2d52873fb6cc52be1fc2413bb3ccc0528e36dbcf5e5c0c708f\",\n            \"runtimeReceipt\": null,\n            \"duplicate\": true\n          }\n        }\n      }\n    }\n  ]\n}\n",
+    "build": "{\"ok\":true,\"entry\":\"apps/sites/src/worker.js\",\"files\":167,\"sha256\":\"6a7fb238be516af70857b4ae9df11b14453951785b9fd6d10db916edf165e01f\"}\n",
     "boundary": "{\"ok\":true,\"checked\":4}\n",
     "typecheck": "{\"ok\":true,\"localErrors\":0,\"baselineErrors\":6,\"report\":\"reports/local-typecheck.json\"}\n"
   }
