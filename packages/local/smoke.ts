@@ -3,7 +3,13 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { sha256 } from '../core/shared.ts';
+import { openLocalDb } from './d1-sqlite.ts';
+import { LOCAL_OWNER } from './host.ts';
+import { unfreezeAuthority } from '../../apps/sites/src/storage-v3.js';
+
+const SITES_DIR = resolve(import.meta.dirname, '../../apps/sites');
 
 class MCPClient {
   private child: ChildProcessWithoutNullStreams;
@@ -68,6 +74,29 @@ const stripMetadata = (value: any, path = ''): any => {
   return out;
 };
 
+/**
+ * 只读域快照：从已发布的 V3 权威读出可比较的领域数据。
+ * 冻结实例禁止 archive_export 物化；因此导入后不用重新导出归档做域比较。
+ */
+async function readDomainSnapshot(client: MCPClient) {
+  const state = await client.call('state_read', { campaignId: 'demo', worldlineId: 'wl-main' });
+  const boot = await client.call('session_bootstrap', { campaignId: 'demo', worldlineId: 'wl-main' });
+  const campaigns = await client.call('campaign_list', {});
+  const persona = await client.call('persona_load', { campaignId: 'demo' });
+  const recover = await client.call('session_recover', { campaignId: 'demo', worldlineId: 'wl-main' });
+  const okAll = state.ok && boot.ok && campaigns.ok && persona.ok && recover.ok;
+  return {
+    ok: okAll,
+    hash: okAll ? sha256(stripMetadata({
+      state: state.data.state,
+      memory: boot.data.memory,
+      campaigns: campaigns.data,
+      persona: persona.data,
+      receipts: recover.data.recentReceipts
+    })) : null
+  };
+}
+
 async function archive(client: MCPClient) {
   const header = await client.call('archive_export', { pageBytes: 12000 });
   const chunks: Buffer[] = [];
@@ -117,9 +146,14 @@ export async function runSmoke(opts: { dbPath: string }) {
     check('recall entity id/content', recallEntity.ok === true && recallEntity.data.hits.some((h: any) => h.id === 'entity.qa-xiaoyan' && h.title === '萧炎'), recallEntity);
     const recallSource = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '九星斗圣', limit: 1 });
     check('recall episode source', recallSource.ok === true && recallSource.data.hits.some((h: any) => h.meta?.sourceEventId === 'ep-qa-0' && h.text.includes('九星斗圣')), recallSource);
+    // memory_recall 游标是不透明游标（v1:...），不得假设数字 offset；用上一页返回的 nextCursor 续页。
     const pageOne = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '九星斗圣', limit: 1, cursor: 0 });
-    const pageTwo = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '九星斗圣', limit: 1, cursor: 1 });
-    check('recall pagination', pageOne.data.hits.length === 1 && pageTwo.data.hits.length === 1 && pageOne.data.hits[0].id !== pageTwo.data.hits[0].id && pageOne.data.nextCursor === 1, { pageOne: pageOne.data, pageTwo: pageTwo.data });
+    const pageTwo = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '九星斗圣', limit: 1, cursor: pageOne.data.nextCursor });
+    check('recall pagination', pageOne.ok === true && pageTwo.ok === true
+      && pageOne.data.hits.length === 1 && pageTwo.data.hits.length === 1
+      && pageOne.data.hits[0].id !== pageTwo.data.hits[0].id
+      && typeof pageOne.data.nextCursor === 'string' && pageOne.data.nextCursor.length > 0,
+    { pageOne: pageOne.data, pageTwo: pageTwo.data });
     const hidden = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'person.other', query: '萧炎密档', limit: 10 });
     check('recall visibility', hidden.ok === true && hidden.data.hits.length === 0, hidden);
     const visible = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎密档', limit: 10 });
@@ -164,12 +198,20 @@ export async function runSmoke(opts: { dbPath: string }) {
     const sourceArchive = await archive(client);
     check('archive pages', sourceArchive.ok === true, { pages: sourceArchive.header?.data?.pages, failure: sourceArchive.failure });
     check('archive integrity', sourceArchive.header?.data?.integrity?.valid === true, sourceArchive.header?.data?.integrity);
-    const sourceDomain = stripMetadata(sourceArchive.archive.document);
+    // 归档导入后权威冻结，禁止再次物化 archive_export；用相同只读工具比较域快照。
+    const sourceDomainSnapshot = await readDomainSnapshot(client);
     client.close(); await wait(150);
     const importedPath = `${opts.dbPath}.imported`;
     client = new MCPClient({ NOA_DB_PATH: importedPath, NOA_LOCAL_SEED: '0' });
     await client.request('initialize', {});
-    const imported = await client.call('archive_import', { ...sourceArchive.archive, sha256: sourceArchive.header.data.sha256, idempotencyKey: 'SMOKE-IMPORT' });
+    // archive_import 走严格注册表：必须显式 campaignId/worldlineId，revision 参与归档哈希必须保留。
+    const imported = await client.call('archive_import', {
+      ...sourceArchive.archive,
+      campaignId: sourceArchive.header.data.campaignId ?? 'demo',
+      worldlineId: sourceArchive.header.data.worldlineId ?? 'wl-main',
+      sha256: sourceArchive.header.data.sha256,
+      idempotencyKey: 'SMOKE-IMPORT'
+    });
     check('archive import', imported.ok === true, imported);
     const importedRead = await client.call('state_read', { campaignId: 'demo', worldlineId: 'wl-main' });
     check('imported state', sha256(stripMetadata(importedRead.data.state)) === sha256(stripMetadata(before.data.state)), {});
@@ -177,10 +219,22 @@ export async function runSmoke(opts: { dbPath: string }) {
     check('imported memory', importedRecall.ok === true && importedRecall.data.hits.some((h: any) => h.meta?.sourceEventId === 'ep-qa-0'), importedRecall);
     const importedTraverse = await client.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 2 });
     check('imported graph', importedTraverse.ok === true && importedTraverse.data.nodes.length === traverse.data.nodes.length, importedTraverse);
-    const importedPersona = await client.call('persona_load', { campaignId: 'demo', worldlineId: 'wl-main' });
+    // persona_load 是跨 Campaign/Worldline 的全局人格对象，不接受 worldlineId。
+    const importedPersona = await client.call('persona_load', { campaignId: 'demo' });
     check('imported persona', importedPersona.ok === true, importedPersona);
-    const importedArchive = await archive(client);
-    check('imported archive domains', importedArchive.ok === true && sha256(stripMetadata(importedArchive.archive.document)) === sha256(sourceDomain), {});
+    const importedDomainSnapshot = await readDomainSnapshot(client);
+    check('imported archive domains', sourceDomainSnapshot.ok === true && importedDomainSnapshot.ok === true
+      && sourceDomainSnapshot.hash === importedDomainSnapshot.hash,
+    { source: sourceDomainSnapshot.hash, imported: importedDomainSnapshot.hash });
+    // archive_import 按安全契约发布 frozen=1；本地导入后写入链需要先显式解冻本地夹具。
+    // 这只是可销毁的 smoke DB，与任何远端/正式 Authority Pointer 无关。
+    client.close(); await wait(150);
+    const thawDb = openLocalDb(importedPath, SITES_DIR);
+    const thaw = await unfreezeAuthority(thawDb, LOCAL_OWNER);
+    thawDb.close();
+    check('imported fixture thaw', thaw.ok === true, thaw);
+    client = new MCPClient({ NOA_DB_PATH: importedPath, NOA_LOCAL_SEED: '0' });
+    await client.request('initialize', {});
     const recovery = await client.call('session_recover', { campaignId: 'demo', worldlineId: 'wl-main' });
     const postRng = await client.call('runtime_execute', { campaignId: 'demo', worldlineId: 'wl-main', skill: 6, difficulty: 2, expectedRevision: importedRead.data.state.revision, idempotencyKey: 'POST-IMPORT-RNG' });
     const afterPostRng = await client.call('state_read', { campaignId: 'demo', worldlineId: 'wl-main' });

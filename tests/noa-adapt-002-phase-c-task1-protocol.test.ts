@@ -54,6 +54,14 @@ test('Task 1: registry rejects unknown parameters and declares fields/asOf alias
   assert.equal(validateRegistryArgs('state_read', { campaignId: 'demo', worldlineId: 'wl-main', paths: ['clock'] }).ok, true);
   assert.equal(validateRegistryArgs('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'x', asOf: '2026-01-01T00:00:00.000Z' }).ok, true);
 
+  // archive_import 的哈希覆盖 {format, revision, document}；revision 必须属于声明参数，
+  // 否则 export → import 往返在严格 schema 下无法保持原归档哈希。
+  const archiveArgs = { campaignId: 'demo', worldlineId: 'wl-main', format: 'noa-archive-v3', revision: 7, sha256: 'abc', document: { active: {} }, idempotencyKey: 'SMOKE-IMPORT' };
+  assert.equal(validateRegistryArgs('archive_import', archiveArgs).ok, true);
+  assert.equal(validateRegistryArgs('archive_import', { ...archiveArgs, bogus: true }).ok, false);
+  assert.equal(validateRegistryArgs('persona_load', { campaignId: 'demo' }).ok, true);
+  assert.equal(validateRegistryArgs('persona_load', { campaignId: 'demo', worldlineId: 'wl-main' }).ok, false);
+
   const sites = registryFor('sites');
   assert.ok(sites.length >= 20);
   assert.ok(MCP_REGISTRY.every(tool => tool.canonical && tool.aliases.length && tool.scope && tool.backends.length));
