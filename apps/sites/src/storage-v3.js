@@ -1041,12 +1041,13 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   if (args.asOf && !Number.isFinite(Date.parse(args.asOf))) return fail('invalid_arguments', 'asOf 必须为有效时间');
   const { campaignId, worldlineId } = scope;
-  const [state, working, persona, revisionRow] = await Promise.all([
+  const [state, working, effective, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
     readDoc(db, owner, wfamily('working', campaignId, worldlineId)),
-    readDoc(db, owner, `persona:${campaignId}`) ?? readDoc(db, owner, 'persona'),
+    resolveEffectivePersona(db, owner, { campaignId }, { campaignId, includeBinding: true }),
     q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()
   ]);
+  if (effective.error) return effective.error;
   if (!state?.revision || !working) return fail('bootstrap_unavailable', '局部状态缺失');
   const maxBytes = resolveMaxBytes('bootstrap', args.maxBytes ?? args.maxChars);
   const limit = earlyLimit(maxBytes, Math.min(8, Number(args.limit ?? 3)), 3, 240);
@@ -1059,7 +1060,20 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   };
   const payload = {
     mode: 'sites-mcp', campaignId, worldlineId, viewer: args.viewer ?? (privileged ? 'gm' : 'person.player'), state: summary,
-    persona: privileged && persona ? { id: persona.id, version: persona.version ?? 1, tool: 'persona_load' } : undefined,
+    persona: privileged ? {
+      domain: 'persona', personaId: effective.personaId, id: effective.personaId,
+      revision: effective.revision, schemaVersion: effective.schemaVersion,
+      version: effective.version, versionSemantics: effective.versionSemantics,
+      status: effective.persona.status ?? null,
+      source: 'persona', readRef: { tool: 'persona_load' }, tool: 'persona_load',
+      campaignBinding: effective.binding ? {
+        campaignId: String(campaignId),
+        revision: Number(effective.binding.revision ?? effective.binding.version ?? 0),
+        version: effective.binding.version ?? effective.binding.revision ?? 0,
+        source: `persona:${campaignId}`,
+        readRef: { tool: 'persona_load', part: 'binding', campaignId: String(campaignId) }
+      } : null
+    } : undefined,
     persistenceProtocol: privileged ? { version: 2, tool: 'session_recover' } : undefined,
     memory: episodes.results.map(r => {
       const ep = decode(r.body);
@@ -1827,6 +1841,15 @@ const PERSONA_PART_ALIASES = {
 // Identity/domain/revision/version/persistence remain protected fields.
 const PERSONA_UPDATABLE_TOP_LEVEL = new Set(['parts']);
 const PERSONA_UPDATABLE_PART_KEYS = new Set(['identity', 'voice', 'boundaries', 'relationship', 'preferences', 'summary']);
+// ADAPT-004: migrated authority facts are not ordinary free-form patch targets.
+// They change only through the explicit maintenance migration/rollback path.
+const PERSONA_PROTECTED_PART_FIELDS = new Set([
+  'formalId', 'englishName', 'grade', 'identityLabel', 'layer', 'realm', 'narrativeAuthority',
+  'formalDescription', 'representativeDialogue', 'fairness',
+  'affinityDisplay', 'confirmedBonds', 'bondRefs', 'commemorativeFlags',
+  'narrativeIdentity', 'personalItemSummary', 'artifactRefs', 'inventory',
+  'sourceRef', 'provenance', 'schemaVersion', 'revision', 'version'
+]);
 const PERSONA_PATCH_PART_ALIASES = {
   identity: 'identity', voice: 'voice', protocol: 'voice',
   boundaries: 'boundaries', boundary: 'boundaries',
@@ -1864,6 +1887,10 @@ function validatePersonaPatch(patch) {
       return { error: fail('invalid_arguments', '不支持更新的人格分片', { field: key, allowed: [...PERSONA_UPDATABLE_PART_KEYS] }) };
     }
     if (Object.hasOwn(parts, canonical)) return { error: fail('invalid_arguments', '人格分片别名与规范字段冲突', { field: canonical }) };
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const protectedFields = Object.keys(value).filter(field => PERSONA_PROTECTED_PART_FIELDS.has(field));
+      if (protectedFields.length) return { error: fail('invalid_arguments', 'Persona patch 包含受保护的业务事实字段', { part: canonical, rejected: protectedFields }) };
+    }
     parts[canonical] = value;
   }
   return { parts };
@@ -1884,6 +1911,14 @@ function validatePersonaCore(parts) {
 // it never issues COUNT(*) and never sorts the whole collection.
 const PERSONA_HISTORY_COLLECTION = Object.freeze({ ledger: 'ledger', episodes: 'episodes', artifacts: 'artifacts' });
 const PERSONA_HISTORY_KINDS = Object.freeze(Object.values(PERSONA_HISTORY_COLLECTION));
+// bonds is an indexed persona collection but is not part of the default LIMIT 1
+// probe set, so large bond history cannot inflate the default response.
+const PERSONA_INDEXED_KINDS = Object.freeze([...PERSONA_HISTORY_KINDS, 'bonds']);
+const PERSONA_VERSION_SEMANTICS = Object.freeze({
+  schemaVersion: 'schema-version',
+  revision: 'authority-cas-version',
+  compatibilityVersion: 'compat-schema-version'
+});
 const PERSONA_KEY_WIDTH = 16;
 const personaHistoryKey = value => {
   const key = String(value ?? '');
@@ -1983,8 +2018,31 @@ function personaDocumentLimitError(document, kind) {
   });
 }
 
+/**
+ * After authority migration the binding remains historical evidence. Cross-world
+ * persona fields still physically exist in the original document as evidence,
+ * but are removed from the effective binding view and can never enter core.
+ */
+function bindingEvidenceParts(binding) {
+  const profile = binding?.parts?.importedProfile ?? {};
+  const excluded = ['id', 'name', 'english_name', 'grade', 'identity', 'layer', 'realm',
+    'authority', 'appearance', 'affinity', 'affinity_display', 'persona', 'bonds',
+    'inventory', 'original_profile_asset', 'reward_flags', 'group_role'];
+  return {
+    ...(binding.parts ?? {}),
+    importedProfile: {
+      evidenceOnly: true,
+      excludedFromEffectivePersona: excluded.filter(key => Object.hasOwn(profile, key)),
+      world_access: profile.world_access ?? null,
+      migrationSource: profile.migrationSource ?? null,
+      source: profile.source ?? null
+    }
+  };
+}
+
 /** Full current campaign binding; never merged into the global persona authority. */
-function personaBindingView(binding, campaignId, personaId) {
+function personaBindingView(binding, campaignId, personaId, globalPersona = null) {
+  const migrated = globalPersona?.provenance?.migration?.status === 'applied';
   return {
     domain: 'persona_binding', campaignId,
     id: binding.id ?? personaId,
@@ -1994,13 +2052,47 @@ function personaBindingView(binding, campaignId, personaId) {
     status: binding.status ?? null,
     namespace: binding.namespace ?? null,
     persistentAcrossWorldlines: binding.persistentAcrossWorldlines !== false,
-    parts: binding.parts ?? {},
+    parts: migrated ? bindingEvidenceParts(binding) : (binding.parts ?? {}),
     memory: binding.memory ?? null,
     additions: binding.additions ?? {},
     pending: binding.pending ?? [],
     hash: binding.hash ?? null,
     source: binding.source ?? null,
+    ...(migrated ? { authorityBoundary: 'historical evidence only; cross-world persona fields are excluded from effective resolution' } : {}),
     note: 'campaign-scoped binding; authority remains separate from the global Persona document'
+  };
+}
+
+/**
+ * Single Effective Persona resolver shared by persona_load and session_bootstrap.
+ * Global Persona is the only source of cross-world identity, protocol, bonds,
+ * inventory and memory. Campaign Binding contributes only campaign context.
+ */
+export async function resolveEffectivePersona(db, owner, args = {}, options = {}) {
+  const persona = await readDoc(db, owner, 'persona');
+  if (!persona) return { error: fail('persona_not_found', '人格档案不存在') };
+  const personaId = String(persona.id ?? 'noa');
+  const revision = Number(persona.revision ?? persona.version ?? 1);
+  const schemaVersion = Number(persona.schemaVersion ?? persona.version ?? 1);
+  const version = persona.version ?? schemaVersion;
+  const explicitCampaign = args.campaignId !== undefined && args.campaignId !== null && String(args.campaignId) !== '';
+  const campaignId = explicitCampaign ? String(args.campaignId) : options.campaignId ? String(options.campaignId) : null;
+  let binding = null;
+  let bindingView = null;
+  if (campaignId && options.includeBinding !== false) {
+    binding = await readDoc(db, owner, `persona:${campaignId}`);
+    if (binding) bindingView = personaBindingView(binding, campaignId, personaId, persona);
+  }
+  return {
+    persona, personaId, revision, schemaVersion, version,
+    versionSemantics: {
+      revision: PERSONA_VERSION_SEMANTICS.revision,
+      schemaVersion: PERSONA_VERSION_SEMANTICS.schemaVersion,
+      version: persona.versionSemantics ?? PERSONA_VERSION_SEMANTICS.compatibilityVersion
+    },
+    migrated: persona.provenance?.migration?.status === 'applied',
+    campaignId, explicitCampaign, binding, bindingView,
+    documentReads: 1 + (binding ? 1 : 0)
   };
 }
 
@@ -2015,20 +2107,25 @@ function personaBindingView(binding, campaignId, personaId) {
  * - profile/binding documents are hard-capped and never silently trimmed.
  */
 export async function personaLoadV3(db, owner, args = {}) {
-  const persona = await readDoc(db, owner, 'persona');
-  if (!persona) return fail('persona_not_found', '人格档案不存在');
-  if (args.personaId !== undefined && String(args.personaId) !== String(persona.id)) {
-    return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
-  }
+  const part = args.part ? String(args.part) : null;
+  const explicitCampaign = args.campaignId !== undefined && args.campaignId !== null && String(args.campaignId) !== '';
   if (args.includeContent === true) return fail('unsupported_operation', 'persona_load 不返回展开的资产内容');
   if (args.op !== undefined && !['get', 'list', 'page'].includes(String(args.op))) {
     return fail('unsupported_operation', `不支持的 persona_load 操作 ${args.op}`);
   }
-  const personaId = String(persona.id ?? 'noa');
-  const revision = Number(persona.revision ?? persona.version ?? 1);
+  const active = part === 'binding' || part !== null ? null : await readDoc(db, owner, 'active');
+  const resolved = await resolveEffectivePersona(db, owner, args, {
+    campaignId: part === 'binding' || part !== null ? null : active?.campaignId ?? null,
+    includeBinding: part === 'binding' || part === null,
+    fullBinding: part === 'binding' || (part === null && explicitCampaign)
+  });
+  if (resolved.error) return resolved.error;
+  const { persona, personaId, revision, schemaVersion, version, versionSemantics, binding, bindingView } = resolved;
+  if (args.personaId !== undefined && String(args.personaId) !== personaId) {
+    return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: personaId });
+  }
   const personaLimit = personaDocumentLimitError(persona, 'profile');
   if (personaLimit) return personaLimit;
-  const active = await readDoc(db, owner, 'active');
   const maxBytes = resolveMaxBytes('persona', args.maxBytes);
   const legacyInline = personaLegacyInlineKinds(persona);
   const historyMode = legacyInline.length ? 'legacy-inline' : 'collection';
@@ -2041,32 +2138,30 @@ export async function personaLoadV3(db, owner, args = {}) {
       : 'Legacy inline history is not a bounded read; migrate it to collections before paging.'
   };
 
-  if (args.part) {
-    const part = String(args.part);
-    if (part === 'binding') {
-      const campaignId = args.campaignId ?? active?.campaignId ?? null;
-      if (!campaignId) return fail('invalid_arguments', 'part=binding 必须提供 campaignId');
-      const binding = await readDoc(db, owner, `persona:${campaignId}`);
-      if (!binding) return fail('persona_binding_not_found', 'Campaign 人格绑定不存在', { campaignId });
-      const bindingLimit = personaDocumentLimitError(binding, 'binding');
-      if (bindingLimit) return bindingLimit;
-      const view = personaBindingView(binding, String(campaignId), personaId);
-      const payload = {
-        domain: 'persona_binding', campaignId: String(campaignId), personaId,
-        globalRevision: revision, binding: view,
-        read: { mode: 'document', documentReads: 1, sqlRows: 0, bounded: true }
-      };
-      return finalizeBudget(payload, {
-        tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
-        protectedKeys: ['binding', 'read'],
-        mandatory: { domain: 'persona_binding', campaignId: String(campaignId), personaId, binding: {} },
-        minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: 0
-      });
-    }
+  if (part === 'binding') {
+    if (!binding) return fail('persona_binding_not_found', 'Campaign 人格绑定不存在', { campaignId: resolved.campaignId });
+    const bindingLimit = personaDocumentLimitError(binding, 'binding');
+    if (bindingLimit) return bindingLimit;
+    const payload = {
+      domain: 'persona_binding', campaignId: String(resolved.campaignId), personaId,
+      globalRevision: revision, globalSchemaVersion: schemaVersion, versionSemantics,
+      binding: bindingView,
+      read: { mode: 'document', documentReads: resolved.documentReads, sqlRows: 0, bounded: true }
+    };
+    return finalizeBudget(payload, {
+      tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
+      protectedKeys: ['binding', 'read'],
+      mandatory: { domain: 'persona_binding', campaignId: String(resolved.campaignId), personaId, binding: {} },
+      minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: 0
+    });
+  }
+
+  if (part) {
     const ledgerPart = part === 'inventory' || part === 'ledger';
     const episodePart = part === 'episode' || part === 'episodes';
     const artifactPart = part === 'artifact' || part === 'artifacts';
-    const kind = ledgerPart ? 'ledger' : episodePart ? 'episodes' : artifactPart ? 'artifacts' : null;
+    const bondsPart = part === 'bonds';
+    const kind = ledgerPart ? 'ledger' : episodePart ? 'episodes' : artifactPart ? 'artifacts' : bondsPart ? 'bonds' : null;
     if (kind) {
       if (legacyInline.includes(kind)) {
         return fail('legacy_inline_history', `${part} 仍是 Persona 文档中的 inline 历史，未迁移前不提供有界分页`, {
@@ -2074,18 +2169,20 @@ export async function personaLoadV3(db, owner, args = {}) {
         });
       }
       const exactKey = args.artifactId ?? args.itemKey;
-      if (artifactPart && exactKey !== undefined) {
-        if (args.op === 'list' || args.op === 'page') return fail('unsupported_operation', '精确 artifact 读取不能使用 list/page 操作');
-        const exact = await personaCollectionExact(db, owner, personaId, 'artifacts', exactKey);
-        if (!exact) return fail('unsupported_section', 'artifact 不存在', { artifactId: String(exactKey) });
+      if ((artifactPart || bondsPart) && exactKey !== undefined) {
+        if (args.op === 'list' || args.op === 'page') return fail('unsupported_operation', '精确读取不能使用 list/page 操作');
+        const exact = await personaCollectionExact(db, owner, personaId, kind, exactKey);
+        if (!exact) return fail('unsupported_section', `${kind} 项不存在`, { key: String(exactKey) });
+        const artifact = artifactPart ? personaArtifactReference(exact) : { key: exact.key, ...exact.value };
         const payload = {
-          personaId, revision, part: 'artifact', artifact: personaArtifactReference(exact),
-          source: 'collection:persona/artifacts', history: historyContract,
+          personaId, revision, part: artifactPart ? 'artifact' : 'bonds',
+          ...(artifactPart ? { artifact } : { item: artifact }),
+          source: `collection:persona/${kind}`, history: historyContract,
           read: personaReadMeta('primary-key-lookup', 1, 1)
         };
         return finalizeBudget(payload, {
           tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
-          mandatory: { personaId, revision, part: 'artifact', artifact: {} }, rowsRead: 1
+          mandatory: { personaId, revision, part: payload.part, ...(artifactPart ? { artifact: {} } : { item: {} }) }, rowsRead: 1
         });
       }
       if (part === 'artifact' && exactKey === undefined) return fail('invalid_arguments', 'part=artifact 必须提供 artifactId');
@@ -2097,7 +2194,8 @@ export async function personaLoadV3(db, owner, args = {}) {
       const nextCursor = hasMore ? encodePersonaCursor(personaId, kind, rows[rows.length - 1].key) : null;
       const items = artifactPart ? rows.map(personaArtifactReference) : rows.map(row => ({ key: row.key, ...row.value }));
       const payload = {
-        personaId, revision, part: artifactPart ? 'artifacts' : ledgerPart ? 'inventory' : 'episodes',
+        personaId, revision,
+        part: artifactPart ? 'artifacts' : ledgerPart ? 'inventory' : bondsPart ? 'bonds' : 'episodes',
         items, nextCursor, hasMore, total: null,
         totalPolicy: 'exact total not queried; requires a transactional O(1) counter',
         source: `collection:persona/${kind}`, history: historyContract,
@@ -2145,26 +2243,22 @@ export async function personaLoadV3(db, owner, args = {}) {
   };
   const optional = { preferences: core.preferences, summary: core.summary };
   const partRef = (part, present) => ({ tool: 'persona_load', part, present });
-  const explicitCampaign = args.campaignId !== undefined && args.campaignId !== null && String(args.campaignId) !== '';
-  const campaignId = explicitCampaign ? String(args.campaignId) : active?.campaignId ?? null;
-  const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
-  let bindingView = null;
   if (binding && explicitCampaign) {
     const bindingLimit = personaDocumentLimitError(binding, 'binding');
     if (bindingLimit) return bindingLimit;
-    bindingView = personaBindingView(binding, String(campaignId), personaId);
   }
   const bindingRef = binding ? {
-    campaignId: String(campaignId), tool: 'persona_load', part: 'binding',
+    campaignId: String(resolved.campaignId), tool: 'persona_load', part: 'binding',
     id: binding.id ?? null,
     revision: Number(binding.revision ?? binding.version ?? 0),
-    full: Boolean(bindingView),
+    version: binding.version ?? binding.revision ?? 0,
+    full: Boolean(explicitCampaign && bindingView),
     note: 'campaign-scoped binding; authority remains separate from the global Persona document'
   } : null;
   const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
   const payload = {
-    id: persona.id ?? personaId, personaId, domain: 'persona', revision,
-    version: persona.version ?? revision, status: persona.status ?? null,
+    id: persona.id ?? personaId, personaId, domain: 'persona', revision, schemaVersion, version, versionSemantics,
+    status: persona.status ?? null,
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
     core, optional,
     refs: {
@@ -2174,25 +2268,26 @@ export async function personaLoadV3(db, owner, args = {}) {
       bond: partRef('bond', Boolean(core.bond)),
       preferences: partRef('preferences', Boolean(core.preferences)),
       summary: partRef('summary', Boolean(core.summary)),
+      bonds: { tool: 'persona_load', part: 'bonds', mode: 'collection', present: Boolean(core.bond?.bondRefs?.length) },
       ledger: refFor('ledger', 'inventory'),
       episodes: refFor('episodes', 'episodes'),
       artifacts: refFor('artifacts', 'artifacts'),
       binding: bindingRef
     },
-    binding: bindingView ?? bindingRef,
+    binding: explicitCampaign && bindingView ? bindingView : bindingRef,
     history: historyContract,
     read: {
       mode: 'bounded-probe',
       sqlStrategy: 'index-range LIMIT 1 per history collection; no COUNT(*)',
       returnedRows: probeRows, sqlRows: probeRows,
-      documentReads: 2 + (binding ? 1 : 0),
+      documentReads: resolved.documentReads + (active ? 1 : 0),
       scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
     }
   };
   return finalizeBudget(payload, {
     tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
     protectedKeys: ['core', 'optional', 'binding', 'refs', 'history', 'read'],
-    mandatory: { personaId, domain: 'persona', revision, core, ...(bindingView ? { binding: {} } : {}) },
+    mandatory: { personaId, domain: 'persona', revision, core, ...(explicitCampaign && bindingView ? { binding: {} } : {}) },
     minimumBytes: byteLengthOf(payload) + BUDGET_ENVELOPE_RESERVE, rowsRead: probeRows
   });
 }

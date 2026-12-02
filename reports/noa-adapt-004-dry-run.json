@@ -1,0 +1,76 @@
+{
+  "generatedAt": "2026-12-02T15:52:16.009Z",
+  "evidenceSource": "deploy/data/private/r1550-persona.json (ignored)",
+  "declaredSourceHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+  "result": {
+    "domain": "persona_migration",
+    "op": "dry-run",
+    "applied": false,
+    "campaignId": "demo",
+    "migrationId": "personamig-ae9e6d13dd6d",
+    "source": {
+      "version": 2,
+      "declaredHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+      "revision": 2,
+      "fingerprint": "d96d436d40dd7a9adfdd2e6cc1f268c43ba98bd5cee44cdd22d1bf2ddd190072"
+    },
+    "target": {
+      "personaId": "noa",
+      "previousRevision": 1,
+      "revision": 2,
+      "schemaVersion": 2,
+      "version": 2,
+      "status": "正式人格；独立于 Campaign 与 Worldline 持久化",
+      "hash": "d766c21587ee07e7e47454847c27510ac0d9539dd3cf9affe8cbc4141b57a572",
+      "bytes": 7171
+    },
+    "records": [
+      {
+        "kind": "bonds",
+        "key": "bond-d19cdceae8228d3f",
+        "digest": "5e119635cc91e10c51d5ecdbcd671c9c56822fa28e0fbfa66aa9ca973041a5f3",
+        "bytes": 243
+      },
+      {
+        "kind": "bonds",
+        "key": "bond-9268ab3284449ebb",
+        "digest": "bc06a293b763a065cd76425793165aca9589debc36d73205c8b3e383576d3a21",
+        "bytes": 355
+      },
+      {
+        "kind": "ledger",
+        "key": "NOA_BLUEBERRY_NECTAR_01",
+        "digest": "69ca6e86c314e3e38a4b26706e503952ec5911374637fe9e52e607a58c0c2824",
+        "bytes": 537
+      },
+      {
+        "kind": "artifacts",
+        "key": "c5f20cf9d541a374dc59d0949f21ed222a403638fec8b082f41f498215fc5f3a",
+        "digest": "5f1bd79a0dbf94a29a39f9cf0cbdb14f16c18c8eb902ecf4cc9eb5e59af8a160",
+        "bytes": 542
+      }
+    ],
+    "insertedKeys": [
+      {
+        "kind": "bonds",
+        "key": "bond-d19cdceae8228d3f",
+        "digest": "5e119635cc91e10c51d5ecdbcd671c9c56822fa28e0fbfa66aa9ca973041a5f3"
+      },
+      {
+        "kind": "bonds",
+        "key": "bond-9268ab3284449ebb",
+        "digest": "bc06a293b763a065cd76425793165aca9589debc36d73205c8b3e383576d3a21"
+      },
+      {
+        "kind": "ledger",
+        "key": "NOA_BLUEBERRY_NECTAR_01",
+        "digest": "69ca6e86c314e3e38a4b26706e503952ec5911374637fe9e52e607a58c0c2824"
+      },
+      {
+        "kind": "artifacts",
+        "key": "c5f20cf9d541a374dc59d0949f21ed222a403638fec8b082f41f498215fc5f3a",
+        "digest": "5f1bd79a0dbf94a29a39f9cf0cbdb14f16c18c8eb902ecf4cc9eb5e59af8a160"
+      }
+    ]
+  }
+}

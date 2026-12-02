@@ -14,6 +14,7 @@ import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
 import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
+import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
 
 const release='2.2.4-storage-reliability';
@@ -227,6 +228,18 @@ export default {
         if (input.action==='apply') return json(await repairSave(env.DB,env.NOA_REPAIR_OWNER));
         if (input.action==='verify') return json(await verifyRepair(env.DB,env.NOA_REPAIR_OWNER));
         return json({error:'未知操作'},400);
+      }
+      // Maintenance-only Persona authority migration. Reuses the existing
+      // repair secret/owner and the isolated-recovery gate; it is never an MCP
+      // tool and never changes the ordinary persona_update whitelist.
+      if (url.pathname==='/api/persona-migrate' && request.method==='POST') {
+        if (!env.NOA_REPAIR_SECRET || request.headers.get('x-noa-repair-secret')!==env.NOA_REPAIR_SECRET
+          || !env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER)) return json({error:'禁止访问',code:'forbidden'},403);
+        if (env.NOA_RECOVERY_MODE!=='isolated') return json({error:'Persona 迁移仅允许隔离恢复环境执行',code:'persona_migration_not_allowed'},403);
+        const input=await payload(request);
+        if (!PERSONA_MIGRATION_STATUS.OPS.includes(String(input?.op ?? 'apply'))) return json({error:'不支持的 Persona 迁移操作',code:'unsupported_operation'},400);
+        const result=await personaMigrateV3(env.DB,env.NOA_REPAIR_OWNER,input,{maintenance:true,isolated:true});
+        return json(result,result.ok?200:400);
       }
       // Independent machine route for the isolated recovery owner. The Sites
       // Service Access gateway consumes and validates the service token before

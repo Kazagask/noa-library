@@ -57,6 +57,7 @@ export const ADMIN_API_MATRIX = {
   },
   '/api/migrate-save-481': { access: 'write', status: 'reject', reason: 'campaign import 未适配 V3' },
   '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' },
+  '/api/persona-migrate': { access: 'write', status: 'adapted', reason: '隔离维护：Persona 权威迁移，独立授权路径' },
   '/api/maintenance': { access: 'write', status: 'adapted', reason: '隔离恢复机器接口，仅状态/校验/最终化' }
 };
 
