@@ -107,7 +107,8 @@ export function finalizeBudget(data, {
     value = {
       ...value,
       budget: {
-        tool, maxBytes: cap, requestedMaxBytes, capped, bytes, truncated, omitted: [...new Set(dropped)],
+        tool, maxBytes: cap, bytes, truncated, omitted: [...new Set(dropped)],
+        ...(capped ? { requestedMaxBytes, capped: true } : {}),
         ...(rowsRead === null ? {} : { rowsRead, rowsReadBasis: 'adapter-materialized-rows (not database scan cost)' })
       }
     };
