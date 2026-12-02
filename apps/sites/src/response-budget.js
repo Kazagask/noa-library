@@ -21,7 +21,7 @@ export const SITE_READ_BUDGETS = Object.freeze({
 });
 
 export const BUDGET_ENVELOPE_RESERVE = 128;
-const OPTIONAL_KEYS = ['memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary'];
+const OPTIONAL_KEYS = ['memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary', 'optional', 'binding', 'note', 'sourceRefs', 'read'];
 
 const byteLengthJson = value => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -52,8 +52,14 @@ export function finalizeBudget(data, {
   includeBudget = false, omitted = [], rowsRead = null
 } = {}) {
   const cap = resolveMaxBytes(tool, maxBytes);
+  const requestedValue = Number(maxBytes);
+  const requestedMaxBytes = Number.isFinite(requestedValue) && requestedValue > 0 ? Math.floor(requestedValue) : null;
+  const capped = requestedMaxBytes !== null && requestedMaxBytes > cap;
+  const budgetDiagnostic = { maxBytes: cap, requestedMaxBytes, capped, tool };
   if (cap <= BUDGET_ENVELOPE_RESERVE) {
-    return fail('budget_too_small', 'maxBytes 小于最小响应信封预算', { maxBytes: cap, minimumBytes: BUDGET_ENVELOPE_RESERVE + 1 });
+    return fail('budget_too_small', 'maxBytes 小于最小响应信封预算', {
+      ...budgetDiagnostic, minimumBytes: BUDGET_ENVELOPE_RESERVE + 1
+    });
   }
   const target = cap - BUDGET_ENVELOPE_RESERVE;
   const base = data && typeof data === 'object' ? data : { value: data };
@@ -90,14 +96,18 @@ export function finalizeBudget(data, {
   if (!fit()) {
     const minimum = mandatory ?? { ok: false, message: 'result cannot fit' };
     const minimumBytes = byteLengthJson(minimum);
-    return fail('budget_too_small', '最小合法结果无法装入 maxBytes', { maxBytes: cap, minimumBytes, tool });
+    return fail('budget_too_small', '最小合法结果无法装入 maxBytes', {
+      ...budgetDiagnostic, minimumBytes,
+      remainingBytes: byteLengthJson(value),
+      omitted: [...new Set(dropped)]
+    });
   }
   const bytes = byteLengthJson(value);
   if (includeBudget || truncated) {
     value = {
       ...value,
       budget: {
-        tool, maxBytes: cap, bytes, truncated, omitted: [...new Set(dropped)],
+        tool, maxBytes: cap, requestedMaxBytes, capped, bytes, truncated, omitted: [...new Set(dropped)],
         ...(rowsRead === null ? {} : { rowsRead, rowsReadBasis: 'adapter-materialized-rows (not database scan cost)' })
       }
     };

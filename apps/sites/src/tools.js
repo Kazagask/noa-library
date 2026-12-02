@@ -73,8 +73,12 @@ for (const reg of registryFor('sites')) {
   }
 }
 
+// Registry-backed tools advertise exactly the schema used by validation.
+// Legacy `common` fields are only injected into platform-specific tools that
+// the registry does not own; otherwise tools/list and tools/call diverge.
+const registryNames = new Set(registryFor('sites').flatMap(tool => [...tool.aliases, tool.canonical]));
 export const tools = Object.entries(definitions).map(([name,[description,properties,required,execute]]) => ({
-  name,description,inputSchema:{type:'object',properties:{...common,...properties},required,additionalProperties:false},
+  name,description,inputSchema:{type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false},
   annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['campaign_import','event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
 }));
 const toolByName = new Map(tools.map(tool => [tool.name,tool]));

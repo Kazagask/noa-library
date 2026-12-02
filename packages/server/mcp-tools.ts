@@ -47,7 +47,8 @@ export const MCP_TOOLS = [
   ...registered.map(t => ({
     name: t.canonical.replace(/\./g, '_'),
     description: t.description,
-    inputSchema: { type: 'object', properties: { ...COMMON, ...t.schema }, required: t.required ?? [], additionalProperties: false }
+    // Registry-backed tools advertise and validate the same authoritative schema.
+    inputSchema: { type: 'object', properties: t.schema, required: t.required ?? [], additionalProperties: false }
   })),
   ...TOOLS.filter(name => !registeredDot.has(name)).map(name => ({
     name: name.replace(/\./g, '_'),

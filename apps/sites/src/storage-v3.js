@@ -2023,7 +2023,7 @@ export async function personaLoadV3(db, owner, args = {}) {
           read: personaReadMeta('primary-key-lookup', 1, 1)
         };
         return finalizeBudget(payload, {
-          tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+          tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
           mandatory: { personaId, revision, part: 'artifact', artifact: {} }, rowsRead: 1
         });
       }
@@ -2043,7 +2043,7 @@ export async function personaLoadV3(db, owner, args = {}) {
         read: personaReadMeta('index-range-limit+1', items.length, page.rows.length)
       };
       const finalized = finalizeBudget(payload, {
-        tool: 'persona', maxBytes, listKey: 'items', cursorBase: 0,
+        tool: 'persona', maxBytes: args.maxBytes, listKey: 'items', cursorBase: 0,
         includeBudget: args.maxBytes !== undefined,
         mandatory: { personaId, revision, part: payload.part, items: [] },
         rowsRead: page.rows.length
@@ -2061,7 +2061,7 @@ export async function personaLoadV3(db, owner, args = {}) {
     const found = personaPartValue(persona, part);
     if (!found) return fail('unsupported_section', `不支持的人格分片 ${part}`, { supported: Object.keys(PERSONA_PART_ALIASES) });
     return finalizeBudget({ personaId, revision, part, key: found.key, value: found.value, history: historyContract }, {
-      tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+      tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
       mandatory: { personaId, revision, part }, rowsRead: 1
     });
   }
@@ -2089,9 +2089,18 @@ export async function personaLoadV3(db, owner, args = {}) {
     preferences: persona.parts?.preferences ?? null,
     summary: persona.parts?.summary ?? null
   };
+  const partRef = (part, present) => ({ tool: 'persona_load', part, present });
   const active = await readDoc(db, owner, 'active');
   const campaignId = args.campaignId ?? active?.campaignId ?? null;
   const binding = campaignId ? await readDoc(db, owner, `persona:${campaignId}`) : null;
+  // Campaign persona documents are bindings, never merged into the global core.
+  // Expose only a bounded reference: the full SAVE-481 binding is ~5.8 KB and
+  // otherwise crowds out the mandatory core at the 4 KB response cap.
+  const bindingRef = binding ? {
+    campaignId, tool: 'persona_load', id: binding.id ?? null,
+    revision: Number(binding.revision ?? binding.version ?? 0),
+    note: 'campaign-scoped binding; not merged into global persona core'
+  } : null;
   const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
   return finalizeBudget({
     id: persona.id ?? personaId, personaId, domain: 'persona', revision,
@@ -2099,12 +2108,18 @@ export async function personaLoadV3(db, owner, args = {}) {
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
     core, optional,
     refs: {
+      identity: partRef('identity', Boolean(core.identity)),
+      protocol: partRef('protocol', Boolean(core.protocol)),
+      boundaries: partRef('boundaries', Boolean(core.boundaries)),
+      bond: partRef('bond', Boolean(core.bond)),
+      preferences: partRef('preferences', Boolean(optional.preferences)),
+      summary: partRef('summary', Boolean(optional.summary)),
       ledger: refFor('ledger', 'inventory'),
       episodes: refFor('episodes', 'episodes'),
       artifacts: refFor('artifacts', 'artifacts'),
-      binding: binding ? { campaignId, tool: 'persona_load' } : null
+      binding: bindingRef
     },
-    binding: binding ? { campaignId, ...binding } : null,
+    binding: bindingRef,
     history: historyContract,
     read: {
       mode: 'bounded-probe',
@@ -2114,7 +2129,7 @@ export async function personaLoadV3(db, owner, args = {}) {
       scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
     }
   }, {
-    tool: 'persona', maxBytes, includeBudget: args.maxBytes !== undefined,
+    tool: 'persona', maxBytes: args.maxBytes, includeBudget: args.maxBytes !== undefined,
     mandatory: { personaId, domain: 'persona', revision, core },
     rowsRead: probeRows
   });
@@ -2363,11 +2378,11 @@ async function memoryWriteV3(db, owner, input) {
   const data = structuredClone(input.data ?? {});
   let row;
   if (kind === 'entity') {
-    row = { id: data.id, type: data.type ?? 'generic', name: data.name ?? data.id, aliases: data.aliases ?? [], worldlineId, scope: data.scope ?? 'world', knownBy: data.knownBy ?? ['*'], attributes: data.attributes ?? {}, createdAt: data.createdAt ?? at, updatedAt: at, ...data, worldlineId };
+    row = { id: data.id, type: data.type ?? 'generic', name: data.name ?? data.id, aliases: data.aliases ?? [], scope: data.scope ?? 'world', knownBy: data.knownBy ?? ['*'], attributes: data.attributes ?? {}, createdAt: data.createdAt ?? at, updatedAt: at, ...data, worldlineId };
   } else if (kind === 'relation') {
-    row = { id: data.id, subject: data.subject, predicate: data.predicate, object: data.object, description: data.description ?? '', worldlineId, validFrom: data.validFrom ?? at, validUntil: data.validUntil ?? null, recordedAt: data.recordedAt ?? at, scope: data.scope ?? 'world', knownBy: data.knownBy ?? ['*'], confidence: data.confidence ?? 1, sourceEventId: data.sourceEventId ?? eventId, epistemic: data.epistemic ?? 'fact', holder: data.epistemic === 'belief' ? data.holder : null, status: 'active', revision: 1, supersedes: null, idempotencyKey: input.idempotencyKey, ...data, worldlineId, id: data.id ?? `rel-${hashText(encode(data)).slice(0, 12)}` };
+    row = { subject: data.subject, predicate: data.predicate, object: data.object, description: data.description ?? '', validFrom: data.validFrom ?? at, validUntil: data.validUntil ?? null, recordedAt: data.recordedAt ?? at, scope: data.scope ?? 'world', knownBy: data.knownBy ?? ['*'], confidence: data.confidence ?? 1, sourceEventId: data.sourceEventId ?? eventId, epistemic: data.epistemic ?? 'fact', holder: data.epistemic === 'belief' ? data.holder : null, status: 'active', revision: 1, supersedes: null, idempotencyKey: input.idempotencyKey, ...data, worldlineId, id: data.id ?? `rel-${hashText(encode(data)).slice(0, 12)}` };
   } else {
-    row = { id: data.id, at: data.at ?? at, turn: data.turn ?? 0, title: data.title ?? 'chapter summary', summary: data.summary ?? '', excerpt: data.excerpt, worldlineId, entities: data.entities ?? [], relationIds: data.relationIds ?? [], knownBy: data.knownBy ?? ['*'], sourceEventId: data.sourceEventId ?? eventId, path: data.path ?? `summary/${data.id ?? 'chapter'}.md`, tags: data.tags ?? ['summary'], confidence: data.confidence ?? 1, ...data, worldlineId, id: data.id ?? `ep-summary-${hashText(encode(data)).slice(0, 12)}` };
+    row = { at: data.at ?? at, turn: data.turn ?? 0, title: data.title ?? 'chapter summary', summary: data.summary ?? '', excerpt: data.excerpt, entities: data.entities ?? [], relationIds: data.relationIds ?? [], knownBy: data.knownBy ?? ['*'], sourceEventId: data.sourceEventId ?? eventId, path: data.path ?? `summary/${data.id ?? 'chapter'}.md`, tags: data.tags ?? ['summary'], confidence: data.confidence ?? 1, ...data, worldlineId, id: data.id ?? `ep-summary-${hashText(encode(data)).slice(0, 12)}` };
   }
   if (!row.id || !row.worldlineId || !Array.isArray(row.knownBy) || row.knownBy.length === 0) return fail('invalid_memory_row', '记忆缺少 ID、世界线或认知范围');
   if (kind !== 'entity' && !row.sourceEventId) return fail('invalid_source', '记忆缺少来源事件');
