@@ -2255,7 +2255,7 @@ export async function personaLoadV3(db, owner, args = {}) {
   } : null;
   const probeRows = PERSONA_HISTORY_KINDS.reduce((sum, kind) => sum + probes[kind].rows.length, 0);
   const payload = {
-    personaId, domain: 'persona', revision, schemaVersion, version,
+    id: persona.id ?? personaId, personaId, domain: 'persona', revision, schemaVersion,
     status: persona.status ?? null,
     persistentAcrossWorldlines: persona.persistentAcrossWorldlines !== false,
     core, optional,
