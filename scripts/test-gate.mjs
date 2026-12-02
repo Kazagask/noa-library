@@ -5,7 +5,12 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const run = (cmd, args) => { const started = Date.now(); try { const output = execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); return { ok: true, output, ms: Date.now() - started }; } catch (error) { return { ok: false, output: String(error.stdout ?? '') + String(error.stderr ?? ''), ms: Date.now() - started, code: error.status ?? 1 }; } };
+// Heavy Miniflare E2E tests can exceed 10 minutes when test files run in
+// parallel on a loaded host. Keep the original default; allow an explicit,
+// auditable override for the quality-gate run without changing pass criteria.
+const configuredTimeout = Number(process.env.NOA_GATE_TIMEOUT_MS);
+const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.floor(configuredTimeout) : 600000;
+const run = (cmd, args) => { const started = Date.now(); try { const output = execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs }); return { ok: true, output, ms: Date.now() - started }; } catch (error) { return { ok: false, output: String(error.stdout ?? '') + String(error.stderr ?? ''), ms: Date.now() - started, code: error.status ?? 1 }; } };
 const tests = run(process.execPath, ['--test', 'tests/*.test.ts']);
 const smoke = run(process.execPath, ['packages/local/cli.ts', 'test:smoke']);
 const build = run(process.execPath, ['scripts/build-check.mjs']);
@@ -31,7 +36,7 @@ const checks = {
   boundary: boundary.ok,
   typecheck: typecheck.ok
 };
-const report = { commit: localCommit, declaredCommit, commitMatch, localCommit, testedTree, release: '2.2.4-storage-reliability', environment: { node: process.version, platform: process.platform, adapter: 'LocalD1(node:sqlite); production=Cloudflare D1' }, checks, tests: { pass: Number(pass), fail: Number(fail), skipped, ms: tests.ms }, worktreeDirty: Boolean(dirty), worktreeStatus: dirty.slice(0, 2000), smoke: { ok: smokeJson?.ok === true, checks: smokeJson?.checks ?? [], ms: smoke.ms }, build: { ok: build.ok, ms: build.ms }, boundary: { ok: boundary.ok, ms: boundary.ms }, typecheck: { ok: typecheck.ok, ms: typecheck.ms, output: typecheck.output.slice(-1000) }, commands: ['node --test tests/*.test.ts', 'node packages/local/cli.ts test:smoke', 'node scripts/build-check.mjs', 'node scripts/boundary-check.mjs', 'node scripts/typecheck.mjs'], logs: { tests: tests.output.slice(-4000), smoke: smoke.output.slice(-4000), build: build.output.slice(-2000), boundary: boundary.output.slice(-2000), typecheck: typecheck.output.slice(-2000) } };
+const report = { commit: localCommit, declaredCommit, commitMatch, localCommit, testedTree, release: '2.2.4-storage-reliability', environment: { node: process.version, platform: process.platform, adapter: 'LocalD1(node:sqlite); production=Cloudflare D1' }, checks, commandsTimeoutMs: timeoutMs, tests: { pass: Number(pass), fail: Number(fail), skipped, ms: tests.ms }, worktreeDirty: Boolean(dirty), worktreeStatus: dirty.slice(0, 2000), smoke: { ok: smokeJson?.ok === true, checks: smokeJson?.checks ?? [], ms: smoke.ms }, build: { ok: build.ok, ms: build.ms }, boundary: { ok: boundary.ok, ms: boundary.ms }, typecheck: { ok: typecheck.ok, ms: typecheck.ms, output: typecheck.output.slice(-1000) }, commands: ['node --test tests/*.test.ts', 'node packages/local/cli.ts test:smoke', 'node scripts/build-check.mjs', 'node scripts/boundary-check.mjs', 'node scripts/typecheck.mjs'], logs: { tests: tests.output.slice(-4000), smoke: smoke.output.slice(-4000), build: build.output.slice(-2000), boundary: boundary.output.slice(-2000), typecheck: typecheck.output.slice(-2000) } };
 mkdirSync(resolve(root, 'reports'), { recursive: true });
 writeFileSync(resolve(root, 'reports/local-gate.json'), JSON.stringify(report, null, 2));
 const ok = Object.values(checks).every(Boolean);
