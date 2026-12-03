@@ -66,6 +66,8 @@ Body ops:
 
 Dry-run and apply require `campaignId`, `expectedSourceVersion`, `expectedSourceHash`, `expectedSourceFingerprint`, `expectedGlobalRevision` and `idempotencyKey`. Apply additionally requires the `plan` returned by dry-run; a changed plan, timestamp, source fingerprint, target hash, inserted/reused classification or collection fingerprint is rejected as `plan_drift` and requires a fresh confirmed dry-run. Staging documents and staging collection rows are isolated by `migrationId` so separate migrations cannot overwrite or clean each other's data.
 
+The trusted `expectedSourceFingerprint` is computed from the current authoritative `persona:SAVE-481` document in the target environment, using `personaSourceFingerprint(binding, campaignId)` or an independent reproduction of its canonical input. Backups and private fixtures are cross-checks only. A fingerprint from a demo fixture or `campaignId='demo'` must never be substituted for the real SAVE-481 source. After dry-run, the maintainer must confirm the returned `plan` token and submit it verbatim to `apply`; any drift requires a fresh confirmed dry-run.
+
 The route is default-denied outside the isolated maintenance context. Normal MCP reads and `persona_update` never trigger migration.
 
 ## 6. Write boundary

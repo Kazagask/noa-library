@@ -340,6 +340,86 @@ test('ADAPT-004 P14: staging crash leaves no half-migrated authority and retry s
   } finally { s.close(); }
 });
 
+test('ADAPT-004 final micro fix: final publish CAS conflict fails closed and retry is safe', async () => {
+  const s = await setup();
+  try {
+    const key = 'ADAPT004-PUBLISH-CAS';
+    const initialPersona = await readDoc(s.db, s.owner, 'persona');
+    const headBefore = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
+    const dry = await dryRunFor(s, key, { at: '2026-12-03T00:00:00.000Z' });
+    const originalBatch = s.db.batch.bind(s.db);
+    let armed = false;
+    let injected = false;
+    const patchedBatch = async (statements: any[]) => {
+      if (armed && !injected && statements.some((statement: any) => /noa_v3_cas_guard/.test(statement.sql))) {
+        injected = true;
+        s.db.batch = originalBatch;
+        const legal = await personaUpdateV3(s.db, s.owner, {
+          personaId: 'noa', expectedRevision: initialPersona.revision ?? initialPersona.version,
+          patch: { parts: { preferences: { confirmed: ['PUBLISH-CAS-CONCURRENT'], pending: [], sources: [] } } },
+          idempotencyKey: 'ADAPT004-PUBLISH-CAS-LEGAL-WRITE'
+        });
+        assert.equal(legal.ok, true, JSON.stringify(legal));
+        s.db.batch = patchedBatch;
+      }
+      return originalBatch(statements);
+    };
+    let blocked: any;
+    try {
+      s.db.batch = patchedBatch;
+      armed = true;
+      blocked = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, key, { plan: dry.data.plan }), POLICY);
+    } finally {
+      armed = false;
+      s.db.batch = originalBatch;
+    }
+    assert.equal(blocked.ok, false, JSON.stringify(blocked));
+    assert.equal(blocked.code, 'concurrent_write');
+    assert.equal(blocked.data, undefined);
+    assert.equal(injected, true);
+
+    const failedReceipt = await s.db.prepare('SELECT idempotency_key FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?')
+      .bind(s.owner, `persona:migration:${s.fixture.binding.hash}:${key}`).first();
+    assert.ok(!failedReceipt, 'CAS 失败不得留下成功回执');
+    assert.equal(await readDoc(s.db, s.owner, 'persona:migration:status'), null);
+    const afterConflict = await readDoc(s.db, s.owner, 'persona');
+    assert.equal(afterConflict.revision ?? afterConflict.version, Number(initialPersona.revision ?? initialPersona.version) + 1);
+    assert.equal(afterConflict.status, initialPersona.status);
+    assert.equal(await countItems(s.db, s.owner, 'bonds'), 0);
+    assert.equal(await countItems(s.db, s.owner, 'ledger'), 0);
+    assert.equal(await countItems(s.db, s.owner, 'artifacts'), 0);
+    const headAfterConflict = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
+    assert.equal(Number(headAfterConflict.version), Number(headBefore.version) + 1);
+
+    const followUp = await personaUpdateV3(s.db, s.owner, {
+      personaId: 'noa', expectedRevision: afterConflict.revision ?? afterConflict.version,
+      patch: { parts: { preferences: { confirmed: ['AFTER-PUBLISH-CAS'], pending: [], sources: [] } } },
+      idempotencyKey: 'ADAPT004-PUBLISH-CAS-FOLLOWUP'
+    });
+    assert.equal(followUp.ok, true, JSON.stringify(followUp));
+    const ready = await personaLoadV3(s.db, s.owner, {});
+    assert.equal(ready.data.revision, Number(afterConflict.revision ?? afterConflict.version) + 1);
+    assert.deepEqual(ready.data.core.preferences.confirmed, ['AFTER-PUBLISH-CAS']);
+
+    const retryKey = 'ADAPT004-PUBLISH-CAS-RETRY';
+    const retryDry = await dryRunFor(s, retryKey, { expectedGlobalRevision: ready.data.revision, at: '2026-12-03T00:00:00.000Z' });
+    const retry = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, retryKey, {
+      expectedGlobalRevision: ready.data.revision, at: '2026-12-03T00:00:00.000Z', plan: retryDry.data.plan
+    }), POLICY);
+    assert.equal(retry.ok, true, JSON.stringify(retry));
+    assert.equal(retry.data.duplicate, undefined);
+    assert.equal(retry.data.status, 'applied');
+    assert.equal(retry.data.appliedRevision, ready.data.revision + 1);
+    const profile = s.fixture.binding.parts.importedProfile;
+    assert.equal(await countItems(s.db, s.owner, 'bonds'), profile.bonds.length);
+    assert.equal(await countItems(s.db, s.owner, 'ledger'), profile.inventory.length);
+    assert.equal(await countItems(s.db, s.owner, 'artifacts'), 1);
+    const finalLoad = await personaLoadV3(s.db, s.owner, {});
+    assert.equal(finalLoad.data.revision, ready.data.revision + 1);
+    assert.equal(finalLoad.data.status, FORMAL_STATUS);
+  } finally { s.close(); }
+});
+
 test('ADAPT-004 P14: rollback is exact and refuses after a later persona write', async () => {
   const s = await setup();
   try {

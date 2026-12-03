@@ -86,6 +86,7 @@ oai-authenticated-user-id: <NOA_REPAIR_OWNER>
   "campaignId": "SAVE-481",
   "expectedSourceVersion": 2,
   "expectedSourceHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+  "expectedSourceFingerprint": "<由当前权威 SAVE-481 Binding 计算，见下>",
   "expectedGlobalRevision": <当前全局 revision>,
   "idempotencyKey": "<维护动作唯一键>"
 }
@@ -93,13 +94,15 @@ oai-authenticated-user-id: <NOA_REPAIR_OWNER>
 
 Dry run 不写任何表，返回当前源 revision/fingerprint、目标 revision/schemaVersion/version/status/hash/bytes、稳定键与摘要。若当前权威 Binding 与备份发生冲突，失败并列出源指纹，不静默覆盖。
 
+`expectedSourceFingerprint` 的可信获取方式：在目标隔离环境中只读读取当前权威 `persona:SAVE-481` Binding 原文，使用迁移模块导出的 `personaSourceFingerprint(binding, 'SAVE-481')` 计算；或按同一规范独立重算 `sha256(stableStringify({campaignId, revision, declaredHash, contentHash(去除 hash 字段的 Binding)}))`。核验时必须同时满足：`version=2`、声明哈希为 `274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315`、现场 revision 已记录、计算值与 dry-run 返回的 `source.fingerprint` 及 `plan.sourceFingerprint` 完全一致。备份、私有证据、合成 fixture 只能交叉验证；**禁止使用 `campaignId='demo'` 的指纹或任何 demo 源指纹替代真实 SAVE-481 指纹**。
+
 ## 6. 隔离部署与维护迁移 Runbook
 
 1. 确认部署源码 SHA 与本报告候选 SHA 一致；确认 `NOA_RECOVERY_MODE=isolated`。
 2. 只读记录全局 Persona revision/schemaVersion/hash、Binding 声明哈希、业务锚点 1550/876/657 与 Storage 1559。
-3. 执行 dry-run，核对目标字节、稳定键、源哈希与 revision。
-4. 以同一 `idempotencyKey` 执行 `apply`。Stage 对普通读取不可见；发布前再次校验源 revision 与内容指纹。
-5. 执行 `status`，核对 `status='applied'`、appliedRevision、newHash 与 insertedKeys。
+3. 只读取得当前权威 SAVE-481 Binding，按第 5 节计算并复核 `expectedSourceFingerprint`；再执行 dry-run，核对目标字节、稳定键、源声明哈希、源内容指纹与全局 revision。
+4. 由维护负责人逐项确认 dry-run 返回的 `plan` token：`planId`、`plannedAt`、`sourceFingerprint`、`declaredSourceHash`、`expectedGlobalRevision`、`targetHash`、`targetRevision`、`targetSchemaVersion`、`targetVersion`、`insertedKeys`、`reusedKeys`、`planFingerprint`。执行 `apply` 时必须使用同一 `idempotencyKey`、同一组 `expected*` 值，并将该 `plan` 对象原样提交，不得删改字段或业务值，也不得复用其他 campaign 的 plan。漂移返回 `plan_drift` 时必须重新 dry-run 并重新确认。Stage 对普通读取不可见；发布前再次校验源 revision 与内容指纹。
+5. 执行 `status`，核对 `status='applied'`、appliedRevision、newHash、planFingerprint 与 insertedKeys。
 6. 执行 P01—P20 中可在隔离环境运行的读取/业务回归。不得解冻正式环境。
 7. 记录独立维护事务造成的 `noa_v3_head.version` 变化；不得推进世界 state/memory/RNG。
 

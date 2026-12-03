@@ -494,7 +494,7 @@ async function publish(db, owner, input, plan, fingerprint, sourceKey) {
   try {
     await db.batch(statements);
   } catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '迁移发布 CAS 冲突');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return { error: fail('concurrent_write', '迁移发布 CAS 冲突') };
     throw error;
   }
   return { receipt, status: 'applied' };
