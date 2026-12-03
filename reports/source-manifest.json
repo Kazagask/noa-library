@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "27ade19ec9f4f7dcf3b0c6349ffbafe07c9d1e56088a3e2479103ba7247e61cf",
+  "rootSha256": "2d5ba8a20db67c3275468ff17344c00b09f0b141f40692936ebcf923f843358f",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -72,8 +72,8 @@
     },
     {
       "path": "apps/sites/src/persona-migration.js",
-      "sha256": "07623c6d6c23bac5d2d712e1f881f8b23e4199579e0f98940dc55f6d893938b9",
-      "bytes": 26741
+      "sha256": "43e9892836943ec75d4174058f22b3cad393aa5e7acbf77254ecbaf24877c57a",
+      "bytes": 35811
     },
     {
       "path": "apps/sites/src/projections-v2.js",
@@ -157,8 +157,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "d2196a9bbeea0360fb3f9a01130c913956c4c86d116dfccfd3e5d40b47388d8c",
-      "bytes": 186179
+      "sha256": "bbee226ac25f974f910d3e7a3e97093a16b2b536abc2cd4f6a4d1c32cc6cf39a",
+      "bytes": 186082
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -787,8 +787,8 @@
     },
     {
       "path": "tests/noa-adapt-004-persona-authority.test.ts",
-      "sha256": "cfe0f28dddd5be3f77c4587107dc52eb56163c1e14486e7454c47363c9e9c0e8",
-      "bytes": 27626
+      "sha256": "7329482eb809849783b7acc31e22ae050a34785a1f7c24b5c1ff891e0881eb72",
+      "bytes": 39684
     },
     {
       "path": "tests/noa-infra-003.test.ts",

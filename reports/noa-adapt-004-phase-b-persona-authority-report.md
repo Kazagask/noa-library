@@ -2,6 +2,8 @@
 
 状态：**本地实现与测试完成，待 NOA 独立源码复核**。本轮未部署、未迁移托管数据库、未解冻、未切流、未修改 MCP Schema 发布链路、未重新导入 SAVE-481。
 
+> 独立复核 HOLD 后的缺陷整改见 `reports/noa-adapt-004-independent-review-remediation.md`；最终整改候选为 `cc655031cd16a7a7a1b8e3f247b760b22990c19d`。本节保留原 Phase B 历史记录，不作为最终门禁证据。
+
 ## 1. 基线
 
 - Phase A 报告与 NOA 裁决提交：`524f14bed4dcaa169ddaa7ecd0cdf329e1b7226c`
