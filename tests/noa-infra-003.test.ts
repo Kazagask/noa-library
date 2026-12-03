@@ -14,7 +14,6 @@ import {
   RECOVERY_BATCH_FORMAT, RECOVERY_MANIFEST_FORMAT, normalizeBatch, recoveryBatchSha256,
   recoveryBegin, recoveryPush, recoveryStatus, recoveryVerify, recoveryFinalize, recoveryAbort
 } from '../apps/sites/src/recovery-batch.js';
-import { unfreezeAuthority } from '../apps/sites/src/storage-v3.js';
 import {
   stateFromComponents, readStateComponentPage, readStateCollectionPage, applyEffects,
   writeStateDiffToComponents, stateCollectionId,
@@ -593,8 +592,21 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.ok(json.result?.content?.[0]?.text, JSON.stringify(json));
     return JSON.parse(json.result.content[0].text);
   };
+  const list = async () => {
+    const response = await mf.dispatchFetch('https://sites.local/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/list', params: {} })
+    });
+    assert.equal(response.status, 200);
+    return await response.json();
+  };
   try {
     const db: any = await mf.getD1Database('DB');
+    const advertised = await list();
+    const unfreezeTool = advertised.result?.tools?.find((tool: any) => tool.name === 'recovery_unfreeze');
+    assert.ok(unfreezeTool, JSON.stringify(advertised));
+    assert.deepEqual(unfreezeTool.inputSchema.required, []);
     const schema = readFileSync(join(ARTIFACT, 'sql', prepared.source.schema.file), 'utf8');
     for (const statement of schema.split('--> statement-breakpoint').flatMap(part => part.split(/;\s*(?:\n|$)/))) {
       if (statement.trim()) await db.exec(statement.replace(/\s+/g, ' ').trim() + ';');
@@ -673,6 +685,16 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(boot.ok, true, JSON.stringify(boot));
     const recall = await call('memory_recall', { campaignId: 'SAVE-481', worldlineId: 'wl-main', query: '萧炎', limit: 3 });
     assert.equal(recall.ok, true, JSON.stringify(recall));
+    const actors = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main', section: 'actors' });
+    assert.equal(actors.ok, true, JSON.stringify(actors));
+    assert.deepEqual(Object.keys(actors.data.actors).sort(), ['MEDUSA', 'xiao_yan']);
+    const actorOne = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main', section: 'actors', itemKey: 'xiao_yan', paths: ['realm.stage'] });
+    assert.equal(actorOne.ok, true, JSON.stringify(actorOne));
+    assert.equal(actorOne.data.actors.xiao_yan.realm.stage, '斗圣');
+    for (const section of ['party', 'scene', 'pendingEvents', 'pendingHistory']) {
+      const sectionRead = await call('state_read', { campaignId: 'SAVE-481', worldlineId: 'wl-main', section });
+      assert.equal(sectionRead.ok, true, `${section}: ${JSON.stringify(sectionRead)}`);
+    }
     // Frozen authority permits read-only archive download only; this recovery
     // artifact has no materialized archive, so the fail-closed code is expected.
     const archive = await call('archive_export', { pageBytes: 40000, materialize: false });
@@ -685,8 +707,17 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
     assert.equal(frozenWrite.ok, false);
     assert.equal(frozenWrite.code, 'authority_frozen');
 
-    const thaw = await unfreezeAuthority(db, DATA_OWNER);
+    const wrongCallerThaw = await call('recovery_unfreeze', {}, 'other-user');
+    assert.equal(wrongCallerThaw.ok, false, JSON.stringify(wrongCallerThaw));
+    assert.equal(wrongCallerThaw.code, 'forbidden');
+    const thaw = await call('recovery_unfreeze');
     assert.equal(thaw.ok, true, JSON.stringify(thaw));
+    assert.equal(thaw.data.duplicate, false);
+    assert.equal(thaw.data.authority.frozen, 0);
+    const thawReplay = await call('recovery_unfreeze');
+    assert.equal(thawReplay.ok, true, JSON.stringify(thawReplay));
+    assert.equal(thawReplay.data.duplicate, true);
+    assert.equal(thawReplay.data.startedAt, thaw.data.startedAt);
     const commit = await call('event_commit', {
       campaignId: 'SAVE-481', worldlineId: 'wl-main', eventId: 'INFRA003-WRITE',
       expectedRevision: 1550, idempotencyKey: 'INFRA003-WRITE', statePatch: { flags: { infra003Write: true } }

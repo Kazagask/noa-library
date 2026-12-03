@@ -1,4 +1,4 @@
-import { fail, ok } from '../../../packages/core/shared.ts';
+import { fail, hashText, ok } from '../../../packages/core/shared.ts';
 import { readComponent, readComponents, readCollection } from './state-core.js';
 
 /**
@@ -10,13 +10,14 @@ import { readComponent, readComponents, readCollection } from './state-core.js';
  */
 export const STATE_SECTIONS = Object.freeze({
   clock: { source: 'component', componentType: 'state', key: 'clock' },
-  party: { source: 'component', componentType: 'state', key: 'actors' },
-  actors: { source: 'component', componentType: 'state', key: 'actors' },
+  party: { source: 'working', key: 'party' },
+  actors: { source: 'collection', collection: 'actors' },
   inventory: { source: 'collection', collection: 'inventory' },
   quests: { source: 'collection', collection: 'quests' },
   resources: { source: 'collection', collection: 'resources' },
   flags: { source: 'collection', collection: 'flags' },
   settlementLedger: { source: 'component', componentType: 'state', key: 'extension', pick: 'business.settlementLedger' },
+  extension: { source: 'component', componentType: 'state', key: 'extension' },
   pendingEvents: { source: 'working', key: 'pendingEvents' },
   pendingHistory: { source: 'working', key: 'legacyPendingRecords' },
   scene: { source: 'working', key: 'scene' },
@@ -26,12 +27,38 @@ export const STATE_SECTIONS = Object.freeze({
 const wfamily = (base, c, w) => `${base}:${c}:${w}`;
 const decode = text => JSON.parse(text);
 const collectionId = (worldlineId, field) => `${worldlineId}:state:${field}`;
+const summarizeCollectionValue = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === null || ['string', 'number', 'boolean'].includes(typeof item)) out[key] = item;
+  }
+  return out;
+};
+const jsonBytes = value => new TextEncoder().encode(JSON.stringify(value)).length;
+const joinDocChunks = chunks => {
+  const bytes = new Uint8Array(chunks.reduce((n, chunk) => n + atob(chunk).length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const part = atob(chunk);
+    for (let i = 0; i < part.length; i++) bytes[offset++] = part.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+};
 
 async function readDocBody(db, owner, family, slot = '') {
   const row = await db.prepare('SELECT body,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
     .bind(owner, family, slot).first();
   if (!row) return null;
-  const value = decode(row.body);
+  let text = row.body;
+  if (!text) {
+    const chunks = await db.prepare('SELECT body FROM noa_v3_doc_chunk WHERE owner_id=? AND family=? AND slot=? ORDER BY ordinal')
+      .bind(owner, family, slot).all();
+    if (!chunks.results.length) throw new Error('v3_shard_checksum');
+    text = joinDocChunks(chunks.results.map(chunk => chunk.body));
+  }
+  if (hashText(text) !== row.digest) throw new Error('v3_shard_checksum');
+  const value = decode(text);
   if (family.startsWith('working:') && value?.pendingEvents) {
     const [, campaignId, worldlineId] = family.split(':');
     const todos = await db.prepare('SELECT todo_id,status FROM noa_v3_todo WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
@@ -98,21 +125,61 @@ export async function readStateSection(db, owner, scope, section, opts = {}) {
   if (catalog?.source === 'collection') {
     const shape = await readComponent(db, owner, scope, scope.worldlineId, 'state', `${catalog.collection}@shape`);
     const numeric = shape?.value === 'array';
+    const itemKey = opts.itemKey ?? opts.entityId ?? opts.actorId;
+    if (itemKey !== undefined) {
+      const key = String(itemKey);
+      const found = await readCollection(db, owner, scope, collectionId(scope.worldlineId, catalog.collection), 1, key, numeric);
+      const row = found.find(entry => String(entry.key) === key);
+      if (!row) return fail('state_item_not_found', `状态分片 ${section} 中不存在该记录`, { section, itemKey: key });
+      return ok(pack(scope, section, {
+        [section]: { [row.key]: row.value }, itemKey: row.key, nextCursor: null
+      }, row.revision, `collection:${collectionId(scope.worldlineId, catalog.collection)}`, 1));
+    }
     const start = cursor ?? (numeric ? 0 : '');
     const rows = await readCollection(db, owner, scope, collectionId(scope.worldlineId, catalog.collection), limit + 1, start, numeric);
     const more = rows.length > limit;
     const page = rows.slice(0, limit);
-    const value = numeric ? page.map(row => row.value) : Object.fromEntries(page.map(row => [row.key, row.value]));
+    let value = numeric ? page.map(row => row.value) : Object.fromEntries(page.map(row => [row.key, row.value]));
+    const budget = Math.max(512, Number(opts.maxBytes ?? 4000) - 512);
+    if (jsonBytes(value) > budget) {
+      value = numeric ? page.map(row => summarizeCollectionValue(row.value))
+        : Object.fromEntries(page.map(row => [row.key, summarizeCollectionValue(row.value)]));
+    }
     const packed = pack(scope, section, { [section]: value, nextCursor: nowCursor(page.at(-1)?.key, numeric, more) }, shape?.revision ?? null, `collection:${collectionId(scope.worldlineId, catalog.collection)}`, rows.length);
     return ok(packed);
   }
   if (catalog?.source === 'working') {
-    const working = await readDocBody(db, owner, wfamily('working', scope.campaignId, scope.worldlineId));
+    const family = wfamily('working', scope.campaignId, scope.worldlineId);
+    let working;
+    try { working = await readDocBody(db, owner, family); }
+    catch { return fail('state_corrupt', 'V3 工作记忆文档校验失败', { family, section }); }
     if (!working) return fail('state_missing', 'V3 工作记忆缺失');
-    return ok(pack(scope, section, { [section]: working[catalog.key] ?? (section === 'pendingEvents' ? [] : null) }, null, 'doc:working', 1));
+    const value = working[catalog.key] ?? (section === 'pendingEvents' ? [] : null);
+    if (Array.isArray(value)) {
+      const start = Number(cursor ?? 0);
+      if (!Number.isInteger(start) || start < 0) return fail('invalid_arguments', '分页 cursor 非法', { section, cursor });
+      const encoder = new TextEncoder();
+      const budget = Math.max(512, Number(opts.maxBytes ?? 4000) - 512);
+      const page = [];
+      let bytes = 0;
+      for (let index = start; index < value.length && page.length < limit; index++) {
+        const itemBytes = encoder.encode(JSON.stringify(value[index])).length;
+        if (page.length && bytes + itemBytes > budget) break;
+        page.push(value[index]);
+        bytes += itemBytes;
+      }
+      const next = start + page.length;
+      return ok(pack(scope, section, {
+        [section]: page, nextCursor: next < value.length ? String(next) : null
+      }, null, 'doc:working', page.length));
+    }
+    return ok(pack(scope, section, { [section]: value }, null, 'doc:working', 1));
   }
   if (catalog?.source === 'manifest') {
-    const manifest = await readDocBody(db, owner, wfamily('manifest', scope.campaignId, scope.worldlineId));
+    const family = wfamily('manifest', scope.campaignId, scope.worldlineId);
+    let manifest;
+    try { manifest = await readDocBody(db, owner, family); }
+    catch { return fail('state_corrupt', 'V3 manifest 文档校验失败', { family, section }); }
     if (!manifest) return fail('state_missing', 'V3 manifest 缺失');
     return ok(pack(scope, section, { manifest }, null, 'doc:manifest', 1));
   }

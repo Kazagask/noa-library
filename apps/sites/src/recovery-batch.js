@@ -1,5 +1,5 @@
 import { sha256, hashText, stableStringify, ok, fail, isObject } from '../../../packages/core/shared.ts';
-import { readDoc, wfamily, readCheckpointDelta } from './storage-v3.js';
+import { readDoc, wfamily, readCheckpointDelta, unfreezeAuthority } from './storage-v3.js';
 import {
   STATE_COLLECTION_FIELDS, stateCollectionId, readStateComponent,
   readStateComponentPage, readStateCollectionPage,
@@ -1329,6 +1329,53 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
   return ok({ sessionId: args.sessionId, state: 'aborted', removedRows: deletes.length });
 }
 
+/**
+ * NOA-UAT-001 P0: isolated-only unfreeze, entered through the existing
+ * owner-authenticated MCP recovery namespace. No new secret and no caller-
+ * supplied data owner are involved. The actual authority mutation is the
+ * existing storage-v3 unfreezeAuthority(); this wrapper only adds the
+ * recovery/generation preconditions and explicit replay semantics.
+ */
+async function recoveryUnfreeze(db, dataOwner, args = {}, context = {}) {
+  if (context.isolated !== true || context.ownerAuthenticated !== true)
+    return fail('recovery_not_allowed', '解冻仅允许隔离恢复环境中的授权所有者执行');
+  await ensureRecoverySchema(db);
+  const finalized = await q(db, 'SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? ORDER BY finalized_at DESC LIMIT 1',
+    dataOwner, 'finalized').first();
+  if (!finalized) return fail('recovery_not_finalized', '恢复会话尚未 finalized，禁止解冻');
+  const pointer = await q(db, 'SELECT target,frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?', dataOwner).first();
+  if (!pointer || pointer.target !== 'v3') return fail('authority_not_v3', '当前不在 V3 权威');
+  const head = await q(db, 'SELECT migration FROM noa_v3_head WHERE owner_id=?', dataOwner).first();
+  let migration = {};
+  try { migration = JSON.parse(head?.migration ?? '{}'); } catch {}
+  const generation = migration.generation;
+  if (!generation) return fail('recovery_generation_missing', 'V3 generation 缺失');
+  const normalizeGeneration = value => {
+    const numeric = Number(value);
+    return value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(numeric)
+      ? String(numeric) : String(value);
+  };
+  if (normalizeGeneration(pointer.v3_generation) !== normalizeGeneration(generation))
+    return fail('recovery_generation_mismatch', 'V3 Authority generation 与恢复 generation 不一致', {
+      actual: normalizeGeneration(pointer.v3_generation), expected: normalizeGeneration(generation)
+    });
+  const smoke = await q(db, 'SELECT started_at FROM noa_authority_smoke WHERE owner_id=?', dataOwner).first();
+  if (Number(pointer.frozen) === 0) {
+    if (!smoke) return fail('authority_smoke_missing', 'V3 已解冻但缺少 smoke 标记');
+    return ok({
+      target: 'v3', frozen: false, phase: 'smoke', startedAt: smoke.started_at,
+      authority: await authorityState(db, dataOwner), sessionId: finalized.session_id,
+      generation: String(generation), duplicate: true
+    });
+  }
+  const thaw = await unfreezeAuthority(db, dataOwner);
+  if (!thaw.ok) return thaw;
+  return ok({
+    ...thaw.data, authority: await authorityState(db, dataOwner),
+    sessionId: finalized.session_id, generation: String(generation), duplicate: false
+  });
+}
+
 const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize', 'recovery_repair_demo']);
 
 /** Machine API uses a fixed data owner and a separate audit actor; no user identity is forged. */
@@ -1352,6 +1399,7 @@ export async function recoveryTool(db, dataOwner, name, args, context = {}) {
     case 'recovery_repair_demo': return recoveryRepairDemo(db, dataOwner, args, context);
     case 'recovery_verify': return recoveryVerify(db, dataOwner, args);
     case 'recovery_finalize': return recoveryFinalize(db, dataOwner, args);
+    case 'recovery_unfreeze': return recoveryUnfreeze(db, dataOwner, args, context);
     case 'recovery_abort': return recoveryAbort(db, dataOwner, args);
     default: return fail('unknown_recovery_tool', `未知恢复工具 ${name}`);
   }

@@ -1345,20 +1345,55 @@ export async function runtimeExecuteV3(db, owner, input) {
   return ok({ roll, receipt, revision: nextState.revision });
 }
 
+const PROJECT_PATH_LIMIT = 32;
+const PROJECT_SEGMENT_LIMIT = 8;
+const UNSAFE_PROJECT_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
+const parseProjectPath = path => {
+  const segments = String(path).replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  if (!segments.length || segments.length > PROJECT_SEGMENT_LIMIT
+    || segments.some(segment => UNSAFE_PROJECT_SEGMENTS.has(segment))) return null;
+  return segments;
+};
+const readProjectPath = (row, segments) => {
+  let current = row;
+  for (const segment of segments) {
+    if (current && typeof current === 'object' && Object.hasOwn(current, segment)) current = current[segment];
+    else return { found: false };
+  }
+  return { found: true, value: current };
+};
+const assignProjectPath = (target, segments, value) => {
+  let current = target;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const segment = segments[i];
+    if (!Object.hasOwn(current, segment)) {
+      current[segment] = /^\d+$/.test(segments[i + 1]) ? [] : {};
+    }
+    current = current[segment];
+  }
+  current[segments.at(-1)] = value;
+};
 const projectStatePaths = (data, paths) => {
   if (!Array.isArray(paths) || !paths.length) return data;
+  if (paths.length > PROJECT_PATH_LIMIT) return { __missingPaths: paths.slice(PROJECT_PATH_LIMIT).map(String) };
+  const missing = new Set();
   const project = row => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
-    const missing = paths.filter(path => !Object.hasOwn(row, path));
-    if (missing.length) return { __missingPaths: missing };
-    return Object.fromEntries(paths.map(path => [path, row[path]]));
+    const out = {};
+    for (const path of paths) {
+      const segments = parseProjectPath(path);
+      const result = segments ? readProjectPath(row, segments) : { found: false };
+      if (!result.found) { missing.add(String(path)); continue; }
+      assignProjectPath(out, segments, result.value);
+    }
+    return out;
   };
   if (Array.isArray(data)) {
     const projected = data.map(project);
-    const missing = projected.find(row => row && row.__missingPaths)?.__missingPaths;
-    return missing ? { __missingPaths: missing } : projected;
+    return missing.size ? { __missingPaths: [...missing] } : projected;
   }
-  return project(data);
+  const projected = project(data);
+  return missing.size ? { __missingPaths: [...missing] } : projected;
 };
 
 /** V3 state_read：分片读取走适配器；只有显式全量读取才重建 state。 */
@@ -1371,15 +1406,21 @@ export async function stateReadV3(db, owner, args = {}) {
   const { campaignId, worldlineId } = scope;
   const maxBytes = resolveMaxBytes('state', args.maxBytes);
   const requestedPaths = args.paths ?? args.fields;
-  const finish = (data, targetKey = null) => {
+  const finish = (data, targetKey = null, itemKey = null) => {
     let value = data;
     if (requestedPaths !== undefined) {
       const key = targetKey ?? (value && typeof value === 'object' && Object.hasOwn(value, 'state') ? 'state' : null);
-      const projected = projectStatePaths(key ? value[key] : value, requestedPaths);
+      const container = key ? value[key] : value;
+      const selectedItem = itemKey && container && typeof container === 'object' && Object.hasOwn(container, itemKey)
+        ? container[itemKey] : null;
+      const target = selectedItem ?? container;
+      const projected = projectStatePaths(target, requestedPaths);
       if (projected && !Array.isArray(projected) && projected.__missingPaths) {
         return fail('invalid_arguments', '请求的字段不存在', { missing: projected.__missingPaths });
       }
-      value = key ? { ...value, [key]: projected } : projected;
+      if (!key) value = projected;
+      else if (selectedItem) value = { ...value, [key]: { ...container, [itemKey]: projected } };
+      else value = { ...value, [key]: projected };
     }
     return finalizeBudget(value, {
       tool: 'state', maxBytes,
@@ -1390,13 +1431,16 @@ export async function stateReadV3(db, owner, args = {}) {
   };
   if (args.section) {
     const sectionLimit = earlyLimit(maxBytes, args.limit, 25, 180);
-    const result = await readStateSection(db, owner, scope, args.section, { limit: sectionLimit, cursor: args.cursor });
+    const result = await readStateSection(db, owner, scope, args.section, {
+      limit: sectionLimit, cursor: args.cursor, maxBytes,
+      itemKey: args.itemKey, entityId: args.entityId, actorId: args.actorId
+    });
     if (!result.ok) return result;
     const data = result.data;
     const targetKey = Array.isArray(data.items) ? 'items'
       : data.section && Object.hasOwn(data, data.section) ? data.section
         : null;
-    return finish(data, targetKey);
+    return finish(data, targetKey, data.itemKey);
   }
   const [state, working, manifest, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
