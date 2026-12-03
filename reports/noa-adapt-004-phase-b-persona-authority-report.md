@@ -2,7 +2,7 @@
 
 状态：**本地实现与测试完成，待 NOA 独立源码复核**。本轮未部署、未迁移托管数据库、未解冻、未切流、未修改 MCP Schema 发布链路、未重新导入 SAVE-481。
 
-> 独立复核 HOLD 后的缺陷整改见 `reports/noa-adapt-004-independent-review-remediation.md`；最终整改候选为 `cc655031cd16a7a7a1b8e3f247b760b22990c19d`。本节保留原 Phase B 历史记录，不作为最终门禁证据。
+> 独立复核 HOLD 后的缺陷整改见 `reports/noa-adapt-004-independent-review-remediation.md`；最终整改候选为 `cc655031cd16a7a7a1b8e3f247b760b22990c19d`。后续 Final Micro Fix 候选为 `1d6bee5b32693dd78efbee1e825fdb11e1862b3f`；完整门禁证据见本报告第 9 节与 `reports/local-gate.json`。本节保留原 Phase B 历史记录。
 
 ## 1. 基线
 
@@ -127,6 +127,12 @@ Dry run 不写任何表，返回当前源 revision/fingerprint、目标 revision
 
 ## 9. 门禁证据
 
-完整门禁：`NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=8d60e2f1f9ee1d3eefc2d46fd6866aa9d3f63928 node scripts/test-gate.mjs` → `ok=true`，8/8 检查通过，234/234 tests、0 failed、0 skipped，smoke=true，build=true，boundary=true，typecheck=true，worktreeDirty=false。结果写入 `reports/local-gate.json`。
+最终完整门禁（Final Micro Fix 候选）：
+
+```bash
+NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=1d6bee5b32693dd78efbee1e825fdb11e1862b3f node scripts/test-gate.mjs
+```
+
+结果：`ok=true`，8/8 检查通过，241/241 tests、0 failed、0 skipped，smoke=true、build=true、boundary=true、typecheck=true、worktreeDirty=false，commitMatch=true。原始输出写入 `reports/local-gate.json`。历史门禁 `8d60e2f`（234/234）与 `cc65503`（240/240）保留为既有交付证据，不作为最终候选门禁。
 
 本轮判定：本地工程 PASS，托管部署仍 HOLD；不部署、不解冻、不切流。

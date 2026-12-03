@@ -107,6 +107,61 @@ NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=cc655031cd16a7a7a1b8e3f247b760b22990c
 - 迁移 Runbook 与回滚：`reports/noa-adapt-004-phase-b-persona-authority-report.md` 第 6/7 节
 - 工程合同：`docs/noa-adapt-004-persona-authority.md`
 
-## 7. 边界
+## 7. Final Micro Fix（发布阻断项闭环）
+
+### 7.1 单一发布阻断项
+
+- `persona-migration.js` 的 `publish()` CAS 异常分支统一返回 `{ error: fail('concurrent_write', '迁移发布 CAS 冲突') }`，与 `publish()` 其他失败路径一致。外层 `personaMigrateV3()` 的 `if (published.error) return published.error;` 现能正确 fail-closed，不再把 CAS 冲突包装成成功响应。
+- 未新增功能或重构；其余发布、回执、回滚、Resolver 与权限逻辑保持不变。
+
+### 7.2 缺陷与测试对应矩阵
+
+| 缺陷/验收点 | 测试或证据 | 结果 |
+| --- | --- | --- |
+| publish 错误契约统一 | `ADAPT-004 final micro fix: final publish CAS conflict fails closed and retry is safe` | PASS |
+| CAS 冲突返回 `ok=false`、`code=concurrent_write`、无成功回执 | 同上：断言 `blocked.data === undefined`、失败幂等键无 `noa_v3_tx` 行、无 `persona:migration:status` | PASS |
+| 无半迁移权威数据 | 同上：全局 Persona 未进入正式迁移状态，`bonds/ledger/artifacts` 权威 Collection 均为 0 行，head 仅由注入的合法写入推进 | PASS |
+| 后续合法事务不受影响 | 同上：CAS 失败后连续两次合法 `persona_update` 均成功，读取反映最新合法 revision | PASS |
+| 保持安全重试能力 | 同上：重新 dry-run、使用新幂等键与原样 plan 成功 apply；非重复回执，正式状态与 Collection 行数正确 | PASS |
+| 原 P01—P20 与新增缺陷测试 | `tests/noa-adapt-004-persona-authority.test.ts` 22/22 | PASS |
+| ADAPT-003A / 4 KB 预算 / Task 9 / ADAPT-003 回归 | 10/10 + 4/4 + 5/5 + 5/5 | PASS |
+| Runbook 可信源指纹与 plan 原样提交 | `reports/noa-adapt-004-phase-b-persona-authority-report.md` 第 5/6 节、`docs/noa-adapt-004-persona-authority.md` 第 5 节 | 已记录 |
+
+### 7.3 Runbook 更新
+
+- 明确 `expectedSourceFingerprint` 必须由目标隔离环境当前权威 `persona:SAVE-481` Binding 原文计算，使用 `personaSourceFingerprint(binding, 'SAVE-481')` 或同一规范算法独立重算。
+- 核验要求同时包含 version=2、声明哈希 `274354c9…f315`、现场 revision，以及 dry-run 返回的 `source.fingerprint` / `plan.sourceFingerprint` 一致。
+- 明确备份与私有证据仅作交叉验证；禁止使用 demo fixture 或 `campaignId='demo'` 的源指纹替代真实 SAVE-481 指纹。
+- 明确 dry-run `plan` 必须经维护负责人逐项确认，`apply` 必须原样提交同一 plan 对象、同一幂等键与同一组 `expected*` 值；漂移返回 `plan_drift` 后必须重新 dry-run 并重新确认。
+
+### 7.4 最终门禁
+
+Final Micro Fix 候选：`1d6bee5b32693dd78efbee1e825fdb11e1862b3f`
+
+```bash
+NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=1d6bee5b32693dd78efbee1e825fdb11e1862b3f node scripts/test-gate.mjs
+```
+
+```json
+{
+  "ok": true,
+  "checks": {
+    "tests": true,
+    "skipped": true,
+    "worktreeClean": true,
+    "commitMatch": true,
+    "smoke": true,
+    "build": true,
+    "boundary": true,
+    "typecheck": true
+  },
+  "tests": { "pass": 241, "fail": 0, "skipped": 0 },
+  "commit": "1d6bee5b32693dd78efbee1e825fdb11e1862b3f"
+}
+```
+
+完整原始证据：`reports/local-gate.json`。本报告的证据提交为归档该门禁结果与报告变更的独立提交。
+
+## 8. 边界
 
 本轮未托管迁移、未部署、未解冻、未切流、未重新导入、未修改 MCP Schema 发布链路。业务锚点 State 1550 / Memory 876 / RNG 657 保持不变。交付后由 NOA 独立源码复核。
