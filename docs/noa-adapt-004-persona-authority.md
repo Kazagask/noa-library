@@ -40,7 +40,7 @@ Repeated migration returns the existing receipt only while that receipt is still
 
 ## 5. Maintenance migration route
 
-The migration is not an MCP tool and does not change the ordinary `persona_update` whitelist. It uses the existing repair secret/owner and isolated-recovery gate.
+The migration is not an MCP tool and does not change the ordinary `persona_update` whitelist. It uses the existing repair secret and Sites-authenticated repair identity for authorization, and the isolated-recovery gate for environment safety. The data owner is always the server-fixed `NOA_RECOVERY_OWNER`; `NOA_REPAIR_OWNER` authenticates the caller and is never used as the D1 data owner.
 
 Route: `POST /api/persona-migrate`
 
@@ -54,6 +54,9 @@ Environment requirements:
 
 - `NOA_REPAIR_SECRET` and `NOA_REPAIR_OWNER` configured
 - `NOA_RECOVERY_MODE=isolated`
+- `NOA_RECOVERY_OWNER` configured; the route rejects missing recovery owner or non-isolated mode
+
+Request-body `owner`, `ownerId` and `dataOwner` fields are removed before the engine call and cannot select or override the data owner. The protected Service Access calling convention is unchanged: a gateway-authenticated caller without a Sites identity header is still admitted only with the valid repair secret and isolated recovery configuration.
 
 Body ops:
 

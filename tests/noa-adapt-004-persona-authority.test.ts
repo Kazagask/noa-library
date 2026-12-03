@@ -48,7 +48,7 @@ async function setup(fixture = fixtureWithDecisions()) {
     .bind(OWNER, CAMPAIGN, WORLDLINE, 1550, 876, 657, 'adapt004-anchor').run();
   const env = {
     DB: db, NOA_REPAIR_OWNER: OWNER, NOA_REPAIR_SECRET: 'adapt004-secret',
-    NOA_RECOVERY_MODE: 'isolated', NOA_ALLOW_LEGACY_GOVERNANCE: '0'
+    NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: OWNER, NOA_ALLOW_LEGACY_GOVERNANCE: '0'
   };
   let id = 0;
   const call = async (name: string, args: Record<string, any> = {}, owner = OWNER) => {

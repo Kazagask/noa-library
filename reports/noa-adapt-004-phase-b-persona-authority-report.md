@@ -98,7 +98,7 @@ Dry run 不写任何表，返回当前源 revision/fingerprint、目标 revision
 
 ## 6. 隔离部署与维护迁移 Runbook
 
-1. 确认部署源码 SHA 与本报告候选 SHA 一致；确认 `NOA_RECOVERY_MODE=isolated`。
+1. 确认部署源码 SHA 与本报告候选 SHA 一致；确认 `NOA_RECOVERY_MODE=isolated`、`NOA_RECOVERY_OWNER` 已配置且为实际 D1 数据 owner。`NOA_REPAIR_OWNER` 仅用于 Sites 管理身份认证，不得作为迁移数据 owner；请求体中的 owner 字段不参与数据 owner 选择。
 2. 只读记录全局 Persona revision/schemaVersion/hash、Binding 声明哈希、业务锚点 1550/876/657 与 Storage 1559。
 3. 只读取得当前权威 SAVE-481 Binding，按第 5 节计算并复核 `expectedSourceFingerprint`；再执行 dry-run，核对目标字节、稳定键、源声明哈希、源内容指纹与全局 revision。
 4. 由维护负责人逐项确认 dry-run 返回的 `plan` token：`planId`、`plannedAt`、`sourceFingerprint`、`declaredSourceHash`、`expectedGlobalRevision`、`targetHash`、`targetRevision`、`targetSchemaVersion`、`targetVersion`、`insertedKeys`、`reusedKeys`、`planFingerprint`。执行 `apply` 时必须使用同一 `idempotencyKey`、同一组 `expected*` 值，并将该 `plan` 对象原样提交，不得删改字段或业务值，也不得复用其他 campaign 的 plan。漂移返回 `plan_drift` 时必须重新 dry-run 并重新确认。Stage 对普通读取不可见；发布前再次校验源 revision 与内容指纹。

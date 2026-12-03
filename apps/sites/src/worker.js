@@ -235,10 +235,17 @@ export default {
       if (url.pathname==='/api/persona-migrate' && request.method==='POST') {
         if (!env.NOA_REPAIR_SECRET || request.headers.get('x-noa-repair-secret')!==env.NOA_REPAIR_SECRET
           || !env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER)) return json({error:'禁止访问',code:'forbidden'},403);
-        if (env.NOA_RECOVERY_MODE!=='isolated') return json({error:'Persona 迁移仅允许隔离恢复环境执行',code:'persona_migration_not_allowed'},403);
+        if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'Persona 迁移仅允许隔离恢复环境执行',code:'persona_migration_not_allowed'},403);
         const input=await payload(request);
         if (!PERSONA_MIGRATION_STATUS.OPS.includes(String(input?.op ?? 'apply'))) return json({error:'不支持的 Persona 迁移操作',code:'unsupported_operation'},400);
-        const result=await personaMigrateV3(env.DB,env.NOA_REPAIR_OWNER,input,{maintenance:true,isolated:true});
+        // The repair owner authenticates the maintenance call; the fixed recovery
+        // owner owns the isolated D1 data. Caller-supplied owner fields never
+        // participate in the engine call.
+        const migrationInput={ ...input };
+        delete migrationInput.owner;
+        delete migrationInput.ownerId;
+        delete migrationInput.dataOwner;
+        const result=await personaMigrateV3(env.DB,env.NOA_RECOVERY_OWNER,migrationInput,{maintenance:true,isolated:true});
         return json(result,result.ok?200:400);
       }
       // Independent machine route for the isolated recovery owner. The Sites
