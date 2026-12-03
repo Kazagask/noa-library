@@ -2,6 +2,8 @@
 
 状态：**本地整改与门禁完成，交回 NOA 复核**。本轮仅执行 `/api/persona-migrate` 的认证身份与数据 owner 分离整改、针对性测试与证据归档；未部署、未托管迁移、未解冻、未切流、未重新导入。
 
+> NOA-INFRA-006B 后续将 `/api/persona-migrate` 的凭据改为独立 `NOA_PERSONA_MIGRATION_SECRET` / `x-noa-persona-migration-secret`，且禁止回退至 `NOA_REPAIR_SECRET`。本报告关于认证身份与数据 owner 分离的结论继续有效；第 3 节所列旧请求头已被 006B 取代。
+
 ## 1. 锁定基线与裁决
 
 - 锁定基线：`1d6bee5b32693dd78efbee1e825fdb11e1862b3f`

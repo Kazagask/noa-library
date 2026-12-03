@@ -17,6 +17,7 @@ const REPAIR_OWNER = 'sites-repair-identity';
 const RECOVERY_OWNER = 'd1-recovery-owner';
 const OTHER_OWNER = 'unrelated-owner';
 const REPAIR_SECRET = 'infra006a-secret';
+const PERSONA_SECRET = 'infra006b-persona-secret';
 const CAMPAIGN = 'SAVE-481-SYNTHETIC';
 const SESSION_ID = 'infra006a-session';
 
@@ -47,8 +48,9 @@ async function setup() {
   const db = new D1Sqlite(join(dir, 'infra006a.sqlite'));
   applyMigrations(db, SITES);
   const fixture = fixtureWithDecisions();
+  // The authenticated repair identity deliberately has no V3 Head/Authority.
+  // V3 authority exists only on the fixed recovery data owner.
   await seedV3(db, RECOVERY_OWNER, [['persona', fixture.persona], [`persona:${CAMPAIGN}`, fixture.binding]]);
-  await seedV3(db, REPAIR_OWNER, [['persona', { id: 'noa', status: 'SENTINEL-REPAIR-OWNER' }]]);
   await seedV3(db, OTHER_OWNER, [['persona', { id: 'noa', status: 'SENTINEL-OTHER-OWNER' }]]);
   await db.prepare('INSERT OR REPLACE INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)')
     .bind(RECOVERY_OWNER, CAMPAIGN, 'wl-main', 1550, 876, 657, 'infra006a-anchor').run();
@@ -61,6 +63,7 @@ async function setup() {
     .bind(RECOVERY_OWNER, SESSION_ID, 'a'.repeat(64), JSON.stringify(manifest), 'pushing', 0, 0, 0, 0, '2026-12-03T00:00:00.000Z').run();
   const env = {
     DB: db, NOA_REPAIR_OWNER: REPAIR_OWNER, NOA_REPAIR_SECRET: REPAIR_SECRET,
+    NOA_PERSONA_MIGRATION_SECRET: PERSONA_SECRET,
     NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: RECOVERY_OWNER,
     NOA_ALLOW_LEGACY_GOVERNANCE: '0'
   };
@@ -78,8 +81,8 @@ async function setup() {
   const maintenance = async (input, options: any = {}) => {
     const activeEnv = options.env ?? env;
     const headers: Record<string, string> = { 'content-type': 'application/json' };
-    const secret = options.secret === undefined ? REPAIR_SECRET : options.secret;
-    if (secret !== null) headers['x-noa-repair-secret'] = secret;
+    const secret = options.secret === undefined ? PERSONA_SECRET : options.secret;
+    if (secret !== null) headers['x-noa-persona-migration-secret'] = secret;
     const user = options.user === undefined ? REPAIR_OWNER : options.user;
     if (user !== null) headers['oai-authenticated-user-id'] = user;
     const req = new Request('https://sites.local/api/persona-migrate', {
@@ -117,6 +120,15 @@ async function snapshot(db, owner) {
 test('INFRA-006A dual owner: authenticated repair identity maps to fixed recovery data owner', async () => {
   const s = await setup();
   try {
+    const repairHead = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(REPAIR_OWNER).first();
+    assert.equal(repairHead ?? null, null);
+    const repairPointer = await s.db.prepare('SELECT target FROM noa_authority_pointer WHERE owner_id=?').bind(REPAIR_OWNER).first();
+    assert.equal(repairPointer ?? null, null);
+    const recoveryHead = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(RECOVERY_OWNER).first();
+    assert.ok(recoveryHead);
+    const recoveryPointer = await s.db.prepare('SELECT target FROM noa_authority_pointer WHERE owner_id=?').bind(RECOVERY_OWNER).first();
+    assert.equal(recoveryPointer?.target, 'v3');
+
     const read = await s.callTool(s.env, REPAIR_OWNER, 'persona_load', {});
     assert.equal(read.ok, true, JSON.stringify(read));
     assert.equal(read.data.id, 'noa');
@@ -195,52 +207,79 @@ test('INFRA-006A maintenance route rejects identity, secret, owner and isolation
   } finally { s.close(); }
 });
 
-test('INFRA-006A repair secret does not grant V3 writes on other maintenance routes', async () => {
+test('INFRA-006B credentials are route-scoped and cannot cross maintenance routes', async () => {
   const s = await setup();
   try {
-    const repairAuthority = await (async () => {
-      const req = new Request('https://sites.local/api/repair-authority', {
-        method: 'POST', headers: {
-          'content-type': 'application/json', 'x-noa-repair-secret': REPAIR_SECRET,
-          'oai-authenticated-user-id': REPAIR_OWNER
-        }, body: JSON.stringify({ action: 'apply' })
+    const beforeRepair = await snapshot(s.db, REPAIR_OWNER);
+    const beforeRecovery = await snapshot(s.db, RECOVERY_OWNER);
+    const beforeOther = await snapshot(s.db, OTHER_OWNER);
+
+    const post = async (path: string, headers: Record<string, string>, body: unknown) => {
+      const req = new Request(`https://sites.local${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': REPAIR_OWNER, ...headers },
+        body: JSON.stringify(body)
       });
       const response = await worker.fetch(req, s.env, {});
       return { status: response.status, body: await response.json() };
-    })();
-    assert.equal(repairAuthority.status, 409);
-    assert.equal(repairAuthority.body.code, 'v3_governance_not_adapted');
+    };
 
-    const migration = await (async () => {
-      const req = new Request('https://sites.local/api/migrate-save-481', {
-        method: 'POST', headers: {
-          'content-type': 'application/json', 'x-noa-repair-secret': REPAIR_SECRET,
-          'oai-authenticated-user-id': REPAIR_OWNER
-        }, body: JSON.stringify({ verify: true })
-      });
-      const response = await worker.fetch(req, s.env, {});
-      return { status: response.status, body: await response.json() };
-    })();
-    assert.equal(migration.status, 403);
+    const legacyOnPersona = await post('/api/persona-migrate', { 'x-noa-repair-secret': REPAIR_SECRET }, inputFor(s, 'INFRA006B-LEGACY-CROSS'));
+    assert.equal(legacyOnPersona.status, 403, JSON.stringify(legacyOnPersona));
+    assert.equal(legacyOnPersona.body.code, 'forbidden');
 
-    const machine = await (async () => {
-      const req = new Request('https://sites.local/api/maintenance', {
-        method: 'POST', headers: {
-          'content-type': 'application/json', 'x-noa-repair-secret': REPAIR_SECRET,
-          'oai-authenticated-user-id': REPAIR_OWNER
-        }, body: JSON.stringify({ op: 'recovery_status', args: { sessionId: SESSION_ID } })
-      });
-      const response = await worker.fetch(req, s.env, {});
-      return { status: response.status, body: await response.json() };
-    })();
-    assert.equal(machine.status, 403);
-    assert.equal(machine.body.code, 'forbidden');
+    const personaOnRepair = await post('/api/repair-authority', { 'x-noa-persona-migration-secret': PERSONA_SECRET }, { action: 'apply' });
+    assert.equal(personaOnRepair.status, 403, JSON.stringify(personaOnRepair));
+    assert.equal(personaOnRepair.body.code, 'forbidden');
 
-    const unchangedRepair = await snapshot(s.db, REPAIR_OWNER);
-    const unchangedRecovery = await snapshot(s.db, RECOVERY_OWNER);
+    const personaOnMigration = await post('/api/migrate-save-481', { 'x-noa-persona-migration-secret': PERSONA_SECRET }, { verify: true });
+    assert.equal(personaOnMigration.status, 403, JSON.stringify(personaOnMigration));
+
+    const personaOnMachine = await post('/api/maintenance', { 'x-noa-persona-migration-secret': PERSONA_SECRET }, { op: 'recovery_status', args: { sessionId: SESSION_ID } });
+    assert.equal(personaOnMachine.status, 403, JSON.stringify(personaOnMachine));
+    assert.equal(personaOnMachine.body.code, 'forbidden');
+
+    const validPersona = await s.maintenance(inputFor(s, 'INFRA006B-VALID-CROSS'));
+    assert.equal(validPersona.status, 200, JSON.stringify(validPersona));
+    assert.equal(validPersona.body.ok, true);
+    assert.equal(validPersona.body.data.applied, false);
+
     const read = await s.callTool(s.env, REPAIR_OWNER, 'persona_load', {});
     assert.equal(read.ok, true);
-    assert.equal(await snapshot(s.db, REPAIR_OWNER), unchangedRepair);
-    assert.equal(await snapshot(s.db, RECOVERY_OWNER), unchangedRecovery);
+    assert.equal(await snapshot(s.db, REPAIR_OWNER), beforeRepair);
+    assert.equal(await snapshot(s.db, RECOVERY_OWNER), beforeRecovery);
+    assert.equal(await snapshot(s.db, OTHER_OWNER), beforeOther);
+  } finally { s.close(); }
+});
+
+test('INFRA-006B legacy repair routes reject apply and verify without NOA_REPAIR_SECRET', async () => {
+  const s = await setup();
+  try {
+    const env = { ...s.env, NOA_REPAIR_SECRET: undefined };
+    for (const action of ['apply', 'verify']) {
+      const req = new Request('https://sites.local/api/repair-authority', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-noa-repair-secret': REPAIR_SECRET,
+          'oai-authenticated-user-id': REPAIR_OWNER
+        },
+        body: JSON.stringify({ action })
+      });
+      const response = await worker.fetch(req, env, {});
+      assert.equal(response.status, 403);
+      assert.equal((await response.json()).code, 'forbidden');
+    }
+
+    const beforeRepair = await snapshot(s.db, REPAIR_OWNER);
+    const beforeRecovery = await snapshot(s.db, RECOVERY_OWNER);
+    const beforeOther = await snapshot(s.db, OTHER_OWNER);
+    const dry = await s.maintenance(inputFor(s, 'INFRA006B-NO-LEGACY-SECRET'), { env });
+    assert.equal(dry.status, 200, JSON.stringify(dry));
+    assert.equal(dry.body.ok, true);
+    assert.equal(dry.body.data.applied, false);
+    assert.equal(await snapshot(s.db, REPAIR_OWNER), beforeRepair);
+    assert.equal(await snapshot(s.db, RECOVERY_OWNER), beforeRecovery);
+    assert.equal(await snapshot(s.db, OTHER_OWNER), beforeOther);
   } finally { s.close(); }
 });

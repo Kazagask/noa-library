@@ -40,23 +40,24 @@ Repeated migration returns the existing receipt only while that receipt is still
 
 ## 5. Maintenance migration route
 
-The migration is not an MCP tool and does not change the ordinary `persona_update` whitelist. It uses the existing repair secret and Sites-authenticated repair identity for authorization, and the isolated-recovery gate for environment safety. The data owner is always the server-fixed `NOA_RECOVERY_OWNER`; `NOA_REPAIR_OWNER` authenticates the caller and is never used as the D1 data owner.
+The migration is not an MCP tool and does not change the ordinary `persona_update` whitelist. It uses a dedicated `NOA_PERSONA_MIGRATION_SECRET` and the Sites-authenticated repair identity for authorization, plus the isolated-recovery gate for environment safety. It never falls back to the older `NOA_REPAIR_SECRET`. The data owner is always the server-fixed `NOA_RECOVERY_OWNER`; `NOA_REPAIR_OWNER` authenticates the caller and is never used as the D1 data owner.
 
 Route: `POST /api/persona-migrate`
 
 Required headers:
 
 - `content-type: application/json`
-- `x-noa-repair-secret: <NOA_REPAIR_SECRET>`
+- `x-noa-persona-migration-secret: <NOA_PERSONA_MIGRATION_SECRET>`
 - `oai-authenticated-user-id: <NOA_REPAIR_OWNER>` if a Sites identity header is present
 
 Environment requirements:
 
-- `NOA_REPAIR_SECRET` and `NOA_REPAIR_OWNER` configured
+- `NOA_PERSONA_MIGRATION_SECRET` configured; `x-noa-repair-secret` / `NOA_REPAIR_SECRET` is never accepted by this route
+- `NOA_REPAIR_OWNER` configured as the Sites-authenticated caller identity
 - `NOA_RECOVERY_MODE=isolated`
 - `NOA_RECOVERY_OWNER` configured; the route rejects missing recovery owner or non-isolated mode
 
-Request-body `owner`, `ownerId` and `dataOwner` fields are removed before the engine call and cannot select or override the data owner. The protected Service Access calling convention is unchanged: a gateway-authenticated caller without a Sites identity header is still admitted only with the valid repair secret and isolated recovery configuration.
+Request-body `owner`, `ownerId` and `dataOwner` fields are removed before the engine call and cannot select or override the data owner. The protected Service Access calling convention is unchanged: a gateway-authenticated caller without a Sites identity header is still admitted only with the valid dedicated migration secret and isolated recovery configuration. Old and new credentials are not interchangeable between `/api/persona-migrate` and the legacy repair routes.
 
 Body ops:
 

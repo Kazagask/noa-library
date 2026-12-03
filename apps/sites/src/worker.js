@@ -229,11 +229,14 @@ export default {
         if (input.action==='verify') return json(await verifyRepair(env.DB,env.NOA_REPAIR_OWNER));
         return json({error:'未知操作'},400);
       }
-      // Maintenance-only Persona authority migration. Reuses the existing
-      // repair secret/owner and the isolated-recovery gate; it is never an MCP
-      // tool and never changes the ordinary persona_update whitelist.
+      // Maintenance-only Persona authority migration. It uses an independent
+      // secret and never falls back to the older repair secret. The
+      // Sites-authenticated repair identity and isolated-recovery gate are
+      // still required; this is never an MCP tool and never changes the
+      // ordinary persona_update whitelist.
       if (url.pathname==='/api/persona-migrate' && request.method==='POST') {
-        if (!env.NOA_REPAIR_SECRET || request.headers.get('x-noa-repair-secret')!==env.NOA_REPAIR_SECRET
+        if (!env.NOA_PERSONA_MIGRATION_SECRET
+          || request.headers.get('x-noa-persona-migration-secret')!==env.NOA_PERSONA_MIGRATION_SECRET
           || !env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER)) return json({error:'禁止访问',code:'forbidden'},403);
         if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'Persona 迁移仅允许隔离恢复环境执行',code:'persona_migration_not_allowed'},403);
         const input=await payload(request);

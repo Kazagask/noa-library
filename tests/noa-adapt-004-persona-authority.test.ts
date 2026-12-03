@@ -48,6 +48,7 @@ async function setup(fixture = fixtureWithDecisions()) {
     .bind(OWNER, CAMPAIGN, WORLDLINE, 1550, 876, 657, 'adapt004-anchor').run();
   const env = {
     DB: db, NOA_REPAIR_OWNER: OWNER, NOA_REPAIR_SECRET: 'adapt004-secret',
+    NOA_PERSONA_MIGRATION_SECRET: 'adapt004-persona-secret',
     NOA_RECOVERY_MODE: 'isolated', NOA_RECOVERY_OWNER: OWNER, NOA_ALLOW_LEGACY_GOVERNANCE: '0'
   };
   let id = 0;
@@ -61,7 +62,7 @@ async function setup(fixture = fixtureWithDecisions()) {
   };
   const maintenance = async (input: Record<string, any>) => {
     const req = new Request('https://sites.local/api/persona-migrate', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-noa-repair-secret': 'adapt004-secret', 'oai-authenticated-user-id': OWNER },
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-noa-persona-migration-secret': 'adapt004-persona-secret', 'oai-authenticated-user-id': OWNER },
       body: JSON.stringify(input)
     });
     const response = await worker.fetch(req, env, {});
@@ -547,11 +548,11 @@ test('ADAPT-004 P19/P20: freeze gate and R1550 business anchors remain unchanged
   } finally { s.close(); }
 });
 
-test('ADAPT-004 maintenance route requires isolated environment and repair secret', async () => {
+test('ADAPT-004 maintenance route requires isolated environment and migration secret', async () => {
   const s = await setup();
   try {
     const req = new Request('https://sites.local/api/persona-migrate', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-noa-repair-secret': 'wrong' },
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-noa-persona-migration-secret': 'wrong' },
       body: JSON.stringify(inputFor(s.fixture, 'ADAPT004-AUTH'))
     });
     const response = await worker.fetch(req, s.env, {});
