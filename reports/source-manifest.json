@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "288abb6af6501ed101a974b923317a61c1a34010fb3a1fea97b4af1cf052fd39",
+  "rootSha256": "0e5e2065c25624c29873e31894bf34e9810ce1acc810604e82aacd5e2f7c2423",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -87,8 +87,8 @@
     },
     {
       "path": "apps/sites/src/recovery-batch.js",
-      "sha256": "7c107a040be01441124830f51401cb6befec866cf697a377c3974a810fe3c86a",
-      "bytes": 84797
+      "sha256": "885cbdc753e3ee40e886880fe959d067bc7d532dd80e9a0620aa4008c765bdcd",
+      "bytes": 84815
     },
     {
       "path": "apps/sites/src/repair.js",
@@ -157,13 +157,13 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "cb70b26e2045828f090bfa8badbe487760a125be8adc3d8b22dba05b00d1745b",
-      "bytes": 187932
+      "sha256": "407610bb6e475fba107e793a39eb910b57c4ba8a95cc5a1f30c9502f92b9f5c2",
+      "bytes": 188949
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "9cb0e34232267703d36c8168dc682810eda94f1507e80ed781d2bd914924f79b",
-      "bytes": 20148
+      "sha256": "ff054a3576c9e6f5c588d0a11c9f6a443983d37a82cd9416094c020b50e394a8",
+      "bytes": 20427
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -197,8 +197,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "859b40687e2c89bb3e790adc6f115f11c8c09e04659c23ad758daa5eac56ce68",
-      "bytes": 23950
+      "sha256": "376472e1c13e99922452087d06bf792101cbe86a27b04e2466e67f9664aabcce",
+      "bytes": 24897
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -807,8 +807,8 @@
     },
     {
       "path": "tests/noa-uat-001-rpg-functional-remediation.test.ts",
-      "sha256": "808568f1a1b9cf57ff123b95b2af312868a34abcdc73d71f745922fe843f59bb",
-      "bytes": 9771
+      "sha256": "d0d6a5705339166d80f4ca86d04b83b2755b9fdec07ec32c2896726b3a477be0",
+      "bytes": 15296
     },
     {
       "path": "tests/phase2.test.ts",
