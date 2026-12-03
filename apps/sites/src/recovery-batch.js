@@ -1330,15 +1330,15 @@ export async function recoveryAbort(db, dataOwner, args = {}) {
 }
 
 /**
- * NOA-UAT-001 P0: isolated-only unfreeze, entered through the existing
- * owner-authenticated MCP recovery namespace. No new secret and no caller-
- * supplied data owner are involved. The actual authority mutation is the
+ * Isolated-only unfreeze for an authenticated MCP owner or the double-gated
+ * recovery maintenance route. Neither caller selects a data owner.
+ * The actual authority mutation is the
  * existing storage-v3 unfreezeAuthority(); this wrapper only adds the
  * recovery/generation preconditions and explicit replay semantics.
  */
 async function recoveryUnfreeze(db, dataOwner, args = {}, context = {}) {
-  if (context.isolated !== true || context.ownerAuthenticated !== true)
-    return fail('recovery_not_allowed', '解冻仅允许隔离恢复环境中的授权所有者执行');
+  if (context.isolated !== true || (context.ownerAuthenticated !== true && context.machineAuthenticated !== true))
+    return fail('recovery_not_allowed', '解冻仅允许隔离环境中的授权恢复调用');
   await ensureRecoverySchema(db);
   const finalized = await q(db, 'SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? ORDER BY finalized_at DESC LIMIT 1',
     dataOwner, 'finalized').first();
@@ -1376,7 +1376,7 @@ async function recoveryUnfreeze(db, dataOwner, args = {}, context = {}) {
   });
 }
 
-const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize', 'recovery_repair_demo']);
+const MACHINE_OPS = new Set(['recovery_status', 'recovery_verify', 'recovery_finalize', 'recovery_repair_demo', 'recovery_unfreeze']);
 
 /** Machine API uses a fixed data owner and a separate audit actor; no user identity is forged. */
 export async function recoveryMachineTool(db, dataOwner, actor, name, args = {}, context = {}) {

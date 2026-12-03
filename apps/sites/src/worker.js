@@ -260,9 +260,20 @@ export default {
         if (!env.NOA_MACHINE_SECRET || machineKey!==env.NOA_MACHINE_SECRET) return json({error:'禁止访问',code:'forbidden'},403);
         if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'恢复接口仅允许隔离恢复环境执行',code:'recovery_not_allowed'},403);
         const input=await payload(request);
-        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize','recovery_repair_demo']);
+        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize','recovery_repair_demo','recovery_unfreeze']);
         if (!allowed.has(input?.op)) return json({error:'机器接口不允许该操作',code:'machine_op_not_allowed'},403);
-        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},{isolated:true,ownerAuthenticated:true});
+        const isUnfreeze=input.op==='recovery_unfreeze';
+        if (isUnfreeze && (!env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER))) {
+          return json({error:'禁止访问',code:'forbidden'},403);
+        }
+        if (isUnfreeze) {
+          const invalid=verifyToolArguments(input.op,input.args ?? {});
+          if (invalid) return json(invalid,400);
+        }
+        const authorization=isUnfreeze
+          ? {isolated:true,machineAuthenticated:true}
+          : {isolated:true,ownerAuthenticated:true};
+        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},authorization);
         return json(result,result.ok?200:400);
       }
       if (!owner) return json({error:'需要 Sites 登录'},401);

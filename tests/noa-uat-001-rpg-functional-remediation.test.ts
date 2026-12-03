@@ -87,18 +87,6 @@ test('UAT-001 P0: recovery_unfreeze is discoverable through real MCP and only ru
     assert.equal(notIsolated.ok, false, JSON.stringify(notIsolated));
     assert.equal(notIsolated.code, 'recovery_not_allowed');
 
-    const machine = await (async () => {
-      const req = new Request('https://sites.local/api/maintenance', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-noa-machine-key': 'uat-machine-secret' },
-        body: JSON.stringify({ op: 'recovery_unfreeze', args: {} })
-      });
-      const response = await worker.fetch(req, env, {});
-      return { status: response.status, body: await response.json() };
-    })();
-    assert.equal(machine.status, 403);
-    assert.equal(machine.body.code, 'machine_op_not_allowed');
-
     const thaw = await callTool(env, 'recovery_unfreeze');
     assert.equal(thaw.ok, true, JSON.stringify(thaw));
     assert.equal(thaw.data.duplicate, false);
@@ -117,6 +105,43 @@ test('UAT-001 P0: recovery_unfreeze is discoverable through real MCP and only ru
     assert.equal(replay.data.startedAt, smoke.started_at);
     const smokeAgain = await db.prepare('SELECT started_at FROM noa_authority_smoke WHERE owner_id=?').bind(DATA_OWNER).first();
     assert.equal(smokeAgain.started_at, smoke.started_at);
+  } finally { close(); }
+});
+
+test('INFRA-007B: isolated machine unfreeze uses existing credentials and records the audited operation', async () => {
+  const { db, close } = makeDb();
+  try {
+    await insertAuthority(db);
+    const env = authorityEnv(db);
+    const call = async (runtime, key: string | null, args = {}, owner: string | null = null) => {
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (key !== null) headers['x-noa-machine-key'] = key;
+      if (owner !== null) headers['oai-authenticated-user-id'] = owner;
+      const response = await worker.fetch(new Request('https://sites.local/api/maintenance', {
+        method: 'POST', headers, body: JSON.stringify({ op: 'recovery_unfreeze', args })
+      }), runtime, {});
+      return { status: response.status, body: await response.json() };
+    };
+    const secret = env.NOA_MACHINE_SECRET;
+    assert.equal((await call(env, null)).status, 403);
+    assert.equal((await call(env, 'wrong')).status, 403);
+    assert.equal((await call(env, secret, {}, 'other-user')).status, 403);
+    assert.equal((await call({ ...env, NOA_REPAIR_OWNER: undefined }, secret)).status, 403);
+    assert.equal((await call(authorityEnv(db, { mode: 'live' }), secret)).status, 403);
+    assert.equal((await call(env, secret, { ownerId: 'other-owner' })).status, 400);
+    const selectPointer = () => db.prepare('SELECT frozen,v3_generation FROM noa_authority_pointer WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal((await selectPointer()).frozen, 1);
+
+    const thaw = await call(env, secret);
+    assert.equal(thaw.status, 200, JSON.stringify(thaw));
+    assert.equal(thaw.body.data.sessionId, SESSION);
+    assert.equal((await selectPointer()).frozen, 0);
+    assert.equal(Number((await selectPointer()).v3_generation), GENERATION);
+    const smoke = await db.prepare('SELECT started_at FROM noa_authority_smoke WHERE owner_id=?').bind(DATA_OWNER).first();
+    assert.equal(smoke.started_at, thaw.body.data.startedAt);
+    const audit = await db.prepare('SELECT actor,ok FROM noa_recovery_audit WHERE owner_id=? AND op=?')
+      .bind(DATA_OWNER, 'recovery_unfreeze').all();
+    assert.deepEqual(audit.results.map(({ actor, ok }) => ({ actor, ok })), [{ actor: 'machine:noa-infra-003', ok: 1 }]);
   } finally { close(); }
 });
 

@@ -44,7 +44,7 @@ X-NOA-Machine-Key: <NOA_MACHINE_SECRET>
 { "op": "recovery_status", "args": { "sessionId": "rec-..." } }
 ```
 
-仅允许 `recovery_status`、`recovery_verify`、`recovery_finalize` 与 INFRA-004 单次修复 `recovery_repair_demo`；通用工具转发、游戏写入、任意 SQL、`recovery_abort`、解冻与删除归档均拒绝（403）。每次调用写入 `noa_recovery_audit`，审计 actor 固定为 `machine:noa-infra-003`，与数据 owner 分离。
+仅允许 `recovery_status`、`recovery_verify`、`recovery_finalize`、`recovery_repair_demo` 和 `recovery_unfreeze`。解冻使用空 `args`，复用隔离 owner、finalized、generation 和 smoke 检查。如 Sites 注入用户身份，身份必须与配置的修复 owner 一致。通用工具转发、游戏写入、任意 SQL、`recovery_abort` 与删除归档均拒绝（403）。每次调用写入 `noa_recovery_audit`，审计 actor 固定为 `machine:noa-infra-003`，与数据 owner 分离。
 
 ## 导入产物
 
