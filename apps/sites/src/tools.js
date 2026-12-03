@@ -60,7 +60,7 @@ const definitions = {
   extension_refresh: ['从当前权威状态重建 Chat Group World Extension 对象与索引（幂等，仅派生数据）。',{...scope},['campaignId','worldlineId']],
   memory_record: ['记录实体、关系或情景。请提供来源事件 ID。',{...idem,kind,data:obj},['kind','data','idempotencyKey'],ops.recordMemory],
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
-  runtime_execute: ['执行一项 Mulberry32 检定，必须提供 expectedRevision，原子推进 RNG cursor。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
+  runtime_execute: ['执行一项 Mulberry32 检定并原子推进 RNG。显式 expectedRevision 校验客户端观察版本；已认证隔离 V3 旧客户端可省略，由服务端取执行时版本。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint]
 };
 
@@ -68,7 +68,7 @@ const definitions = {
 for (const reg of registryFor('sites')) {
   for (const name of reg.aliases) {
     const entry=definitions[name];
-    if (entry) { entry[1]=reg.schema; if (reg.required?.length) entry[2]=reg.required; }
+    if (entry) { entry[1]=reg.schema; if (reg.required?.length) entry[2]=name==='runtime_execute' ? reg.required.filter(key=>key!=='expectedRevision') : reg.required; }
     else definitions[name]=[reg.description,reg.schema,reg.required ?? [],null];
   }
 }
@@ -84,7 +84,8 @@ export const tools = Object.entries(definitions).map(([name,[description,propert
 const toolByName = new Map(tools.map(tool => [tool.name,tool]));
 
 export function verifyToolArguments(name,raw) {
-  if (registryFor('sites').some(reg => reg.aliases.includes(name) || reg.canonical === name)) {
+  // Sites alone advertises the legacy omission. The Worker enforces its scope.
+  if (name!=='runtime_execute' && registryFor('sites').some(reg => reg.aliases.includes(name) || reg.canonical === name)) {
     const checked=validateRegistryArgs(name,raw);
     return checked.ok ? null : {ok:false,code:checked.code,message:checked.message,details:checked.details};
   }

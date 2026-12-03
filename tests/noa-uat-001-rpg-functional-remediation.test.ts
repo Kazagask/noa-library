@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
-import { stateReadV3 } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, stateReadV3 } from '../apps/sites/src/storage-v3.js';
+import { promoteVault } from '../apps/sites/src/storage-v2.js';
+import { initialVault } from '../apps/sites/src/vault.js';
 import worker from '../apps/sites/src/worker.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
@@ -221,5 +223,67 @@ test('UAT-005: chunked real R1550 working slices read without service_error and 
     const party = await stateReadV3(db, DATA_OWNER, { ...args, section: 'party' });
     assert.equal(party.ok, true, JSON.stringify(party));
     assert.equal(party.data.party.id, 'CENTRAL-EXPEDITION');
+  } finally { close(); }
+});
+
+test('INFRA-008: legacy MCP rolls use authority revision and replay without another RNG write', async () => {
+  const { db, close } = makeDb();
+  try {
+    const seed = initialVault();
+    await promoteVault(db, DATA_OWNER, { dryRun: false }, null, seed);
+    assert.equal((await promoteV3AndActivate(db, DATA_OWNER, seed)).ok, true);
+    const env = authorityEnv(db);
+    const scope = { campaignId: 'demo', worldlineId: WORLD };
+    const legacy = { ...scope, skill: 50, difficulty: 50, idempotencyKey: 'infra008-legacy' };
+    const anchor = () => db.prepare(`SELECT revision, rng_cursor,
+      (SELECT count(*) FROM noa_v3_tx WHERE owner_id=?) AS transactions
+      FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?`)
+      .bind(DATA_OWNER, DATA_OWNER, scope.campaignId, scope.worldlineId).first();
+
+    const listed = await rpc(env, 'tools/list');
+    const schema = listed.result.tools.find(tool => tool.name === 'runtime_execute').inputSchema;
+    assert.equal(schema.properties.expectedRevision.type, 'integer');
+    assert.equal(schema.required.includes('expectedRevision'), false);
+
+    const before = await anchor();
+    assert.equal((await callTool(authorityEnv(db, { mode: 'live' }), 'runtime_execute', legacy)).code, 'invalid_arguments');
+    assert.equal((await callTool(env, 'runtime_execute', legacy, 'other-user')).code, 'invalid_arguments');
+    assert.equal((await callTool(env, 'runtime_execute', { ...legacy, expectedRevision: null })).code, 'invalid_arguments');
+    assert.equal((await callTool(env, 'runtime_execute', { ...legacy, expectedRevision: -1 })).code, 'invalid_arguments');
+    assert.equal((await callTool(env, 'runtime_execute', { ...legacy, campaignId: 'missing' })).code, 'scope_not_found');
+    assert.equal((await callTool(env, 'runtime_execute', { ...legacy, expectedRevision: before.revision - 1 })).code, 'revision_conflict');
+    assert.deepEqual(await anchor(), before);
+
+    const first = await callTool(env, 'runtime_execute', legacy);
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.equal(first.data.receipt.appliedRevision, before.revision + 1);
+    const modern = await callTool(env, 'runtime_execute', {
+      ...legacy, idempotencyKey: 'infra008-modern', expectedRevision: before.revision + 1
+    });
+    assert.equal(modern.ok, true, JSON.stringify(modern));
+    assert.equal(modern.data.receipt.appliedRevision, before.revision + 2);
+    const replay = await callTool(env, 'runtime_execute', legacy);
+    assert.equal(replay.ok, true, JSON.stringify(replay));
+    assert.equal(replay.data.duplicate, true);
+    assert.deepEqual(replay.data.receipt, first.data.receipt);
+    assert.deepEqual(replay.data.roll, first.data.roll);
+    assert.equal((await callTool(env, 'runtime_execute', { ...legacy, skill: 51 })).code, 'idempotency_conflict');
+    assert.deepEqual({ ...await anchor() }, {
+      revision: before.revision + 2,
+      rng_cursor: before.rng_cursor + 2,
+      transactions: before.transactions + 2
+    });
+
+    const concurrent = await Promise.all([
+      callTool(env, 'runtime_execute', { ...legacy, idempotencyKey: 'infra008-race-1' }),
+      callTool(env, 'runtime_execute', { ...legacy, idempotencyKey: 'infra008-race-2' })
+    ]);
+    assert.equal(concurrent.filter(result => result.ok).length, 1, JSON.stringify(concurrent));
+    assert.equal(concurrent.find(result => !result.ok).code, 'concurrent_write');
+    assert.deepEqual({ ...await anchor() }, {
+      revision: before.revision + 3,
+      rng_cursor: before.rng_cursor + 3,
+      transactions: before.transactions + 3
+    });
   } finally { close(); }
 });

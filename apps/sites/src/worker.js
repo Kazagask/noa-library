@@ -81,6 +81,9 @@ async function executeTool(env,owner,params) {
     // Sites authenticates this identity at the owner-only gateway. The configured
     // GM identity additionally ties privileged tools to the canonical owner.
     const allowGM=owner===(env.NOA_REPAIR_OWNER);
+    const legacyRoll=name==='runtime_execute' && !Object.hasOwn(args,'expectedRevision');
+    if (legacyRoll && (!allowGM || env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER))
+      return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
     // Structured recovery is owner-only and only exists in a disposable isolated D1.
     // The authenticated MCP identity (oai-authenticated-user-id) is mapped to the
     // fixed data owner by NOA_RECOVERY_OWNER; callers cannot choose the data owner.
@@ -177,10 +180,11 @@ async function executeTool(env,owner,params) {
       if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId,args.campaignId,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args); return result.ok?ok(withRelease(result.data)):result; }
     }
+    if (legacyRoll) return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
     const storage=privileged || isQA?await storageStats(env.DB,vaultOwner):null;
     if (isQA && storage?.schemaVersion!==2) throw new VaultError('qa_not_found','请先使用 qa_create',404);
     const readMode=name==='state_read' && !section?.startsWith('archive_export.')?(section?.split('/')[0]==='pendingHistory'?'pendingHistory':'state')

@@ -1293,11 +1293,14 @@ export async function createWorldlineV3(db, owner, opts) {
 }
 
 /** V3 确定性检定：幂等、推进 RNG cursor，并生成可被 event_commit 消费的回执。 */
-export async function runtimeExecuteV3(db, owner, input) {
+export async function runtimeExecuteV3(db, owner, input, { allowServerRevision = false } = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
   const frozen = await writableAuthority(db, owner);
   if (frozen) return frozen;
+  const legacyRevision = allowServerRevision && !Object.hasOwn(input, 'expectedRevision');
+  if (!legacyRevision && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0))
+    return fail('invalid_arguments', 'runtime_execute 必须显式提供 expectedRevision');
   const { campaignId, worldlineId, skill, difficulty, idempotencyKey, actor } = input;
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   const receiptId = `roll-${hashText(txKey).slice(0, 12)}`;
@@ -1306,16 +1309,20 @@ export async function runtimeExecuteV3(db, owner, input) {
   if (prior) {
     const stored = decode(prior.body);
     if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '检定幂等键属于其他 Campaign');
-    const conflict = assertSameFingerprint(prior, input);
+    // Replay with the revision recorded by the original transaction, not today's head.
+    const appliedRevision = stored.receipt?.appliedRevision;
+    if (legacyRevision && (stored.receipt?.op !== 'runtime_execute' || !Number.isSafeInteger(appliedRevision) || appliedRevision < 1))
+      return fail('idempotency_conflict', '回执缺少可验证的检定 revision，拒绝重放');
+    const conflict = assertSameFingerprint(prior, legacyRevision ? { ...input, expectedRevision: appliedRevision - 1 } : input);
     if (conflict) return conflict;
     return ok({ ...stored.result, duplicate: true });
   }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
-  const expected = Number(input.expectedRevision);
-  if (!Number.isFinite(expected)) return fail('invalid_arguments', 'runtime_execute 必须显式提供 expectedRevision');
-  if (revision?.revision !== expected) return fail('revision_conflict', 'revision 不匹配', { actual: revision?.revision });
+  if (!revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  const expected = legacyRevision ? revision.revision : input.expectedRevision;
+  if (revision.revision !== expected) return fail('revision_conflict', 'revision 不匹配', { actual: revision.revision });
   const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   const roll = deterministicRoll({ skill: Number(skill), difficulty: Number(difficulty), seed: state.rng.seed, cursor: state.rng.cursor });
@@ -1335,13 +1342,16 @@ export async function runtimeExecuteV3(db, owner, input) {
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT INTO noa_v3_rng VALUES (?,?,?,?,?)', owner, receiptId, null, 0, encode({ receipt, result: { roll, receipt } })),
-    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receiptId, txKey, receipt.id, worldlineId, 0, requestFingerprint(input), encode({ receipt, result: { roll, receipt } })),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receiptId, txKey, receipt.id, worldlineId, 0, requestFingerprint({ ...input, expectedRevision: expected }), encode({ receipt, result: { roll, receipt } })),
     q(db, `UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
       nextState.revision, nextState.rng.cursor, hashText(encode(nextState)), owner, campaignId, worldlineId)
   ];
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);
-  await db.batch(statements);
+  try { await db.batch(statements); } catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '检定写入并发冲突');
+    throw error;
+  }
   return ok({ roll, receipt, revision: nextState.revision });
 }
 
