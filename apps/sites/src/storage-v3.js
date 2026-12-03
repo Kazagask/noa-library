@@ -1957,7 +1957,7 @@ async function personaCollectionExact(db, owner, personaId, kind, itemKey) {
 }
 const personaReadMeta = (mode, returned, sqlRows) => ({
   mode, bounded: true, returned, sqlRows,
-  scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
+  scanCost: 'not-measured: adapter rows, not DB scan rows'
 });
 function personaArray(persona, kind) {
   if (kind === 'inventory') {
@@ -2133,8 +2133,8 @@ export async function personaLoadV3(db, owner, args = {}) {
     bounded: historyMode === 'collection',
     legacyInline,
     note: historyMode === 'collection'
-      ? 'History pages are index-range reads over noa_v3_collection_item; no COUNT(*) and no inline fallback.'
-      : 'Legacy inline history is not a bounded read; migrate it to collections before paging.'
+      ? 'Index-range reads over noa_v3_collection_item; no COUNT(*) or inline fallback.'
+      : 'Legacy inline history is unbounded; migrate to collections before paging.'
   };
 
   if (part === 'binding') {
@@ -2196,7 +2196,7 @@ export async function personaLoadV3(db, owner, args = {}) {
         personaId, revision,
         part: artifactPart ? 'artifacts' : ledgerPart ? 'inventory' : bondsPart ? 'bonds' : 'episodes',
         items, nextCursor, hasMore, total: null,
-        totalPolicy: 'exact total not queried; requires a transactional O(1) counter',
+        totalPolicy: 'exact total not queried',
         source: `collection:persona/${kind}`, history: historyContract,
         read: personaReadMeta('index-range-limit+1', items.length, page.rows.length)
       };
@@ -2276,10 +2276,10 @@ export async function personaLoadV3(db, owner, args = {}) {
     history: historyContract,
     read: {
       mode: 'bounded-probe',
-      sqlStrategy: 'index-range LIMIT 1 per history collection; no COUNT(*)',
+      sqlStrategy: 'index-range LIMIT 1; no COUNT(*)',
       returnedRows: probeRows, sqlRows: probeRows,
       documentReads: resolved.documentReads + (active ? 1 : 0),
-      scanCost: 'not-measured: adapter reports materialized rows, not database scan rows'
+      scanCost: 'not-measured: adapter rows, not DB scan rows'
     }
   };
   return finalizeBudget(payload, {
