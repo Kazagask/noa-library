@@ -6,11 +6,11 @@ Local engineering contract only. No hosted database migration, Sites deployment,
 
 | Domain | Storage | Effective role |
 | --- | --- | --- |
-| Global Persona | `noa_v3_doc(family='persona', slot='')` | Sole authority for cross-world identity, protocol, boundaries, bonds, affinity display, personal item summary, narrative identity, commemorative flags, appearance and persona memory |
+| Global Persona | `noa_v3_doc(family='persona', slot='')` | Sole authority for cross-world identity, protocol, boundaries, affinity display, narrative identity, commemorative flags, appearance and persona memory; stores only bounded refs/fingerprints for bonds and items |
 | Campaign Binding | `noa_v3_doc(family='persona:<campaignId>', slot='')` | Historical migration evidence plus campaign-only context: world access, embodiment, campaign relations and authorized world-layer state |
-| Persona History | `noa_v3_collection_item` under `campaign_id='persona'`, `worldline_id='noa'` | Bounded indexed records for `ledger`, `episodes`, `artifacts`, and ADAPT-004 `bonds` |
+| Persona History | `noa_v3_collection_item` under `campaign_id='persona'`, `worldline_id='noa'` | Sole authority for `ledger` item bodies and ADAPT-004 `bonds` bodies; also holds bounded `episodes` and `artifacts` records |
 
-After migration the binding document is not deleted and its declared V2 hash remains unchanged. Cross-world persona fields still physically present in that historical document are excluded from `persona_binding` views and never merged into `core`.
+After migration the binding document is not deleted and its declared V2 hash remains unchanged. Cross-world persona fields still physically present in that historical document are excluded from `persona_binding` views and never merged into `core`. The global document no longer contains an inline `parts.inventory` array; `summary.personalItemSummary` is only a count/fingerprint/ref derived from the `ledger` collection, never a second fact source.
 
 ## 2. Version fields
 
@@ -19,7 +19,7 @@ After migration the binding document is not deleted and its declared V2 hash rem
 - `version`: compatibility field mapped to `schemaVersion` after migration; `versionSemantics='compat-schema-version'` is returned by reads and bootstrap.
 - Campaign Binding `revision` and `version` are emitted only under `campaignBinding` / `persona_binding`; they are never copied to the global revision.
 
-`session_bootstrap` and `persona_load` share `resolveEffectivePersona()`. Bootstrap emits a compact persona object with `personaId`, global `revision`, `schemaVersion`, `version`, `versionBasis`, `source:'persona'`, `readRef`, and a separate `campaignBinding` object with its own revision/version/readRef. The default `persona_load` envelope keeps `id`, `personaId`, `domain`, `revision` and `schemaVersion` under the legacy 4 KB budget; the compatibility `version` remains authoritative in the stored global document and in bootstrap.
+`session_bootstrap` and `persona_load` share `resolveEffectivePersona()`. Both emit the same global `revision`, `schemaVersion`, compatibility `version` and `versionBasis='compat-schema-version'`. Bootstrap also emits `source:'persona'`, `readRef`, and a separate `campaignBinding` object with its own revision/version/readRef. The default `persona_load` envelope keeps these fields under the legacy 4 KB budget; campaign Binding revision/version never overwrite the global fields.
 
 ## 3. Effective read rules
 
@@ -32,11 +32,11 @@ After migration the binding document is not deleted and its declared V2 hash rem
 
 ## 4. Stable identifiers
 
-- Bonds: `bond-<first 16 hex of stable content hash>`. Array position, mutable name and display text are never used as the unique identity. The ID is generated once and persisted in the global `confirmedBonds`, `bondRefs` and the `bonds` collection row.
-- Inventory: existing stable business `id` (for SAVE-481, `NOA_BLUEBERRY_NECTAR_01`).
+- Bonds: `bond-<first 16 hex of stable identity hash>` where the identity is only `source_save_id` when present, otherwise the bond `name`. Mutable full-record fields such as `numeric_effect`, `description`, grade or status never participate in the ID. The ID is persisted in the global `confirmedBonds`/`bondRefs` and in the `bonds` collection row; full bond facts live only in the collection.
+- Inventory: existing stable business `id` (for SAVE-481, `NOA_BLUEBERRY_NECTAR_01`). Full item bodies live only in the `ledger` collection.
 - Artifact: existing immutable `sha256` of the original profile asset.
 
-Repeated migration with the same source fingerprint and idempotency key returns the existing receipt without inserting duplicate rows. A different migration content under the same key is rejected.
+Repeated migration returns the existing receipt only while that receipt is still effective. After rollback the same idempotency key is rejected with `migration_not_effective`; a new maintenance key is required. A different migration content under the same key is rejected as `idempotency_conflict`.
 
 ## 5. Maintenance migration route
 
@@ -59,12 +59,12 @@ Body ops:
 
 | op | Purpose |
 | --- | --- |
-| `dry-run` | Validate current source revision/hash and report target document, stable keys, bytes and hashes without writing |
-| `apply` | Stage → verify → CAS publish global doc + indexed rows + status + receipt → cleanup staging |
+| `dry-run` | Validate current source, produce a stable plan token (migrationId, plannedAt, source fingerprint, target hash, key classification and planFingerprint) without writing |
+| `apply` | Require the confirmed plan token, revalidate source and classification, stage → verify → CAS publish global doc + only newly inserted indexed rows + status + receipt → cleanup staging |
 | `status` | Read migration status document |
-| `rollback` | Validate applied revision/hash and exact target keys, then restore previous document and delete only recorded keys |
+| `rollback` | Capture head CAS baseline first, verify actual document/state/collection fingerprints, then restore previous document and delete only recorded inserted keys |
 
-Common fields: `campaignId`, `expectedSourceVersion`, `expectedSourceHash`, `expectedGlobalRevision`, `idempotencyKey`. `expectedSourceFingerprint` may additionally pin the exact current source content fingerprint.
+Dry-run and apply require `campaignId`, `expectedSourceVersion`, `expectedSourceHash`, `expectedSourceFingerprint`, `expectedGlobalRevision` and `idempotencyKey`. Apply additionally requires the `plan` returned by dry-run; a changed plan, timestamp, source fingerprint, target hash, inserted/reused classification or collection fingerprint is rejected as `plan_drift` and requires a fresh confirmed dry-run. Staging documents and staging collection rows are isolated by `migrationId` so separate migrations cannot overwrite or clean each other's data.
 
 The route is default-denied outside the isolated maintenance context. Normal MCP reads and `persona_update` never trigger migration.
 
@@ -76,7 +76,7 @@ SAVE-465 and all `world_access` data remain Campaign-scoped and ended authorizat
 
 ## 7. Budgets
 
-Persona remains 16,000 B and Bootstrap remains 5,000 B. Pagination remains `h1.*` + index range + `LIMIT + 1`; no `COUNT(*)`, no full-history load, and no legacy inline fallback. The large-history regression proves default response bytes and `read.sqlRows` do not grow with 1,000 synthetic records in each indexed collection.
+Persona remains 16,000 B and Bootstrap remains 5,000 B. Pagination remains `h1.*` + index range + `LIMIT + 1`; no `COUNT(*)`, no full-history load, and no legacy inline fallback. After migration `part:'inventory'` is the authoritative paged read for item quantities. The large-history regression proves default response bytes and `read.sqlRows` do not grow with 1,000 synthetic records in each indexed collection.
 
 ## 8. Fixture and evidence governance
 

@@ -9,7 +9,7 @@ import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import { promoteV3AndActivate, personaLoadV3, personaUpdateV3, resolveEffectivePersona } from '../apps/sites/src/storage-v3.js';
-import { personaMigrateV3 } from '../apps/sites/src/persona-migration.js';
+import { personaMigrateV3, personaSourceFingerprint } from '../apps/sites/src/persona-migration.js';
 import worker from '../apps/sites/src/worker.js';
 import { SITE_READ_BUDGETS, PERSONA_DOCUMENT_LIMITS } from '../apps/sites/src/response-budget.js';
 
@@ -86,10 +86,26 @@ async function countItems(db, owner, kind, campaign = 'persona') {
 
 const inputFor = (fixture, key, overrides = {}) => ({
   op: 'apply', campaignId: CAMPAIGN, expectedSourceVersion: 2,
-  expectedSourceHash: fixture.binding.hash, expectedGlobalRevision: 1,
-  idempotencyKey: key, ...overrides
+  expectedSourceHash: fixture.binding.hash,
+  expectedSourceFingerprint: personaSourceFingerprint(fixture.binding, CAMPAIGN),
+  expectedGlobalRevision: 1, idempotencyKey: key, ...overrides
 });
 const POLICY = { maintenance: true, isolated: true };
+
+async function dryRunFor(s, key, overrides = {}, fixture = s.fixture) {
+  const dry = await personaMigrateV3(s.db, s.owner, inputFor(fixture, key, { ...overrides, op: 'dry-run' }), POLICY);
+  assert.equal(dry.ok, true, JSON.stringify(dry));
+  return dry;
+}
+
+async function applyWithPlan(s, key, overrides = {}, fixture = s.fixture) {
+  const dry = await dryRunFor(s, key, overrides, fixture);
+  const applied = await personaMigrateV3(s.db, s.owner, inputFor(fixture, key, {
+    ...overrides, op: 'apply', plan: dry.data.plan
+  }), POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  return { dry, applied };
+}
 
 async function seedHistory(db, owner, count, kind) {
   for (let i = 0; i < count; i++) {
@@ -103,21 +119,25 @@ async function seedHistory(db, owner, count, kind) {
 test('ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal facts and is idempotent', async () => {
   const s = await setup();
   try {
-    const dry = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FACTS', { op: 'dry-run' }), POLICY);
-    assert.equal(dry.ok, true, JSON.stringify(dry));
+    const dry = await dryRunFor(s, 'ADAPT004-FACTS');
     assert.equal(dry.data.applied, false);
     assert.equal(dry.data.source.declaredHash, s.fixture.binding.hash);
     assert.equal(dry.data.target.status, FORMAL_STATUS);
+    assert.ok(dry.data.plan.planId);
+    assert.ok(dry.data.plan.plannedAt);
+    assert.equal(dry.data.plan.targetHash, dry.data.target.hash);
+    assert.equal(dry.data.plan.sourceFingerprint, dry.data.source.fingerprint);
     assert.deepEqual([...new Set(dry.data.records.map(r => r.kind))].sort(), ['artifacts', 'bonds', 'ledger']);
     assert.equal(dry.data.records.length, s.fixture.binding.parts.importedProfile.bonds.length
       + s.fixture.binding.parts.importedProfile.inventory.length + 1);
 
-    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FACTS'), POLICY);
+    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FACTS', { plan: dry.data.plan }), POLICY);
     assert.equal(applied.ok, true, JSON.stringify(applied));
     assert.equal(applied.data.status, 'applied');
     assert.equal(applied.data.appliedRevision, 2);
     assert.equal(applied.data.declaredSourceHash, s.fixture.binding.hash);
     assert.equal(applied.data.cleanup, 'clean');
+    assert.equal(applied.data.planFingerprint, dry.data.plan.planFingerprint);
 
     const persona = await readDoc(s.db, s.owner, 'persona');
     assert.equal(persona.id, 'noa');
@@ -132,17 +152,16 @@ test('ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal fa
     const profile = s.fixture.binding.parts.importedProfile;
     const bonds = persona.parts.relationship.confirmedBonds;
     assert.equal(bonds.length, profile.bonds.length);
-    for (let i = 0; i < bonds.length; i++) {
-      assert.match(bonds[i].bondId, /^bond-[0-9a-f]{16}$/);
-      assert.equal(bonds[i].name, profile.bonds[i].name);
-      assert.equal(bonds[i].grade, profile.bonds[i].grade);
-      assert.equal(bonds[i].status, profile.bonds[i].status);
+    for (const bond of bonds) {
+      assert.match(bond.bondId, /^bond-[0-9a-f]{16}$/);
+      assert.equal(bond.name, undefined);
+      assert.equal(bond.grade, undefined);
+      assert.equal(bond.sourceRef.part, 'bonds');
     }
-    const item = persona.parts.inventory[0];
-    assert.equal(item.id, profile.inventory[0].id);
-    assert.equal(item.quantity, profile.inventory[0].quantity);
-    assert.equal(item.initial_quantity, profile.inventory[0].initial_quantity);
-    assert.equal(item.consumed_in_roleplay, profile.inventory[0].consumed_in_roleplay);
+    assert.equal(persona.parts.inventory, undefined);
+    assert.equal(persona.parts.summary.personalItemSummary.mode, 'collection');
+    assert.equal(persona.parts.summary.personalItemSummary.count, profile.inventory.length);
+    assert.equal(persona.parts.summary.personalItemSummary.quantity, undefined);
     assert.equal(persona.parts.summary.narrativeIdentity, profile.group_role);
     assert.deepEqual(persona.parts.relationship.commemorativeFlags, ['REUNION-01']);
     assert.deepEqual(persona.provenance.campaignRewardFlags, ['SYNTHETIC-CAMPAIGN-REWARD']);
@@ -151,7 +170,7 @@ test('ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal fa
     assert.equal(await countItems(s.db, s.owner, 'ledger'), profile.inventory.length);
     assert.equal(await countItems(s.db, s.owner, 'artifacts'), 1);
 
-    const replay = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FACTS'), POLICY);
+    const replay = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FACTS', { plan: dry.data.plan }), POLICY);
     assert.equal(replay.ok, true, JSON.stringify(replay));
     assert.equal(replay.data.duplicate, true);
     assert.equal(await countItems(s.db, s.owner, 'bonds'), profile.bonds.length);
@@ -163,7 +182,7 @@ test('ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal fa
 test('ADAPT-004 P03/P04: no-arg and explicit campaign share global authority with separate binding', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-READ'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-READ');
     const plain = await personaLoadV3(s.db, s.owner, {});
     const explicit = await personaLoadV3(s.db, s.owner, { campaignId: CAMPAIGN, maxBytes: 16000 });
     assert.equal(plain.ok, true, JSON.stringify(plain));
@@ -174,7 +193,10 @@ test('ADAPT-004 P03/P04: no-arg and explicit campaign share global authority wit
       assert.equal(result.data.schemaVersion, 2);
       assert.equal(result.data.status, FORMAL_STATUS);
       assert.equal(result.data.core.bond.confirmedBonds.length, s.fixture.binding.parts.importedProfile.bonds.length);
-      assert.equal(result.data.core.summary.personalItemSummary[0].quantity, s.fixture.binding.parts.importedProfile.inventory[0].quantity);
+      assert.equal(result.data.core.summary.personalItemSummary.mode, 'collection');
+      assert.equal(result.data.core.summary.personalItemSummary.count, s.fixture.binding.parts.importedProfile.inventory.length);
+      assert.equal(result.data.history.mode, 'collection');
+      assert.equal(result.data.history.bounded, true);
     }
     assert.equal(plain.data.binding.full, false);
     assert.equal(explicit.data.binding.domain, 'persona_binding');
@@ -190,7 +212,7 @@ test('ADAPT-004 P03/P04: no-arg and explicit campaign share global authority wit
 test('ADAPT-004 P05: bootstrap and persona_load share the same Resolver version fields', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-BOOT'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-BOOT');
     const boot = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WORLDLINE, viewer: 'gm' });
     assert.equal(boot.ok, true, JSON.stringify(boot));
     assert.equal(boot.data.persona.personaId, 'noa');
@@ -207,20 +229,25 @@ test('ADAPT-004 P05: bootstrap and persona_load share the same Resolver version 
     const loaded = await personaLoadV3(s.db, s.owner, {});
     assert.equal(boot.data.persona.revision, loaded.data.revision);
     assert.equal(boot.data.persona.schemaVersion, loaded.data.schemaVersion);
+    assert.equal(boot.data.persona.version, loaded.data.version);
+    assert.equal(boot.data.persona.versionBasis, loaded.data.versionBasis);
+    assert.equal(loaded.data.version, 2);
+    assert.equal(loaded.data.versionBasis, 'compat-schema-version');
   } finally { s.close(); }
 });
 
 test('ADAPT-004 P08/P11: new campaign, worldline and campaign-scoped auth cannot inherit global facts', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CROSS'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-CROSS');
     const before = await personaLoadV3(s.db, s.owner, {});
     const newCampaign = await personaLoadV3(s.db, s.owner, { campaignId: 'SAVE-NEW' });
     assert.equal(newCampaign.ok, true, JSON.stringify(newCampaign));
     assert.equal(newCampaign.data.personaId, before.data.personaId);
     assert.equal(newCampaign.data.revision, before.data.revision);
     assert.equal(newCampaign.data.binding, null);
-    assert.equal(newCampaign.data.core.summary.personalItemSummary[0].quantity, s.fixture.binding.parts.importedProfile.inventory[0].quantity);
+    assert.equal(newCampaign.data.core.summary.personalItemSummary.count, s.fixture.binding.parts.importedProfile.inventory.length);
+    assert.equal(newCampaign.data.history.mode, 'collection');
 
     await s.db.prepare('INSERT OR REPLACE INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)')
       .bind(s.owner, CAMPAIGN, 'wl-alt', 10, 2, 1, 'alt-anchor').run();
@@ -244,7 +271,7 @@ test('ADAPT-004 P08/P11: new campaign, worldline and campaign-scoped auth cannot
 test('ADAPT-004 P09/P10: checkpoint restore does not roll back global persona', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CP'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-CP');
     const saved = await s.call('save_checkpoint', {
       campaignId: CAMPAIGN, worldlineId: WORLDLINE, idempotencyKey: 'ADAPT004-CP-01', label: 'ADAPT-004 checkpoint'
     });
@@ -269,13 +296,17 @@ test('ADAPT-004 P09/P10: checkpoint restore does not roll back global persona', 
 test('ADAPT-004 P13: stale revision and current-source checks fail closed', async () => {
   const s = await setup();
   try {
-    const stale = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CAS', { expectedGlobalRevision: 99 }), POLICY);
+    const plan = (await dryRunFor(s, 'ADAPT004-BASE')).data.plan;
+    const stale = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CAS', { expectedGlobalRevision: 99, plan }), POLICY);
     assert.equal(stale.ok, false);
     assert.equal(stale.code, 'revision_conflict');
-    const wrongHash = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-HASH', { expectedSourceHash: 'f'.repeat(64) }), POLICY);
+    const wrongHash = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-HASH', { expectedSourceHash: 'f'.repeat(64), plan }), POLICY);
     assert.equal(wrongHash.ok, false);
     assert.equal(wrongHash.code, 'source_hash_mismatch');
-    const wrongVersion = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-VER', { expectedSourceVersion: 3 }), POLICY);
+    const wrongFingerprint = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-FP', { expectedSourceFingerprint: 'f'.repeat(64), plan }), POLICY);
+    assert.equal(wrongFingerprint.ok, false);
+    assert.equal(wrongFingerprint.code, 'source_fingerprint_mismatch');
+    const wrongVersion = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-VER', { expectedSourceVersion: 3, plan }), POLICY);
     assert.equal(wrongVersion.ok, false);
     assert.equal(wrongVersion.code, 'source_version_mismatch');
     assert.equal((await readDoc(s.db, s.owner, 'persona')).status, s.fixture.persona.status);
@@ -285,6 +316,7 @@ test('ADAPT-004 P13: stale revision and current-source checks fail closed', asyn
 test('ADAPT-004 P14: staging crash leaves no half-migrated authority and retry succeeds', async () => {
   const s = await setup();
   try {
+    const dry = await dryRunFor(s, 'ADAPT004-CRASH');
     const originalBatch = s.db.batch.bind(s.db);
     let calls = 0;
     s.db.batch = async statements => {
@@ -292,7 +324,7 @@ test('ADAPT-004 P14: staging crash leaves no half-migrated authority and retry s
       if (calls === 2) throw new Error('simulated-publish-crash');
       return originalBatch(statements);
     };
-    await assert.rejects(() => personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CRASH'), POLICY), /simulated-publish-crash/);
+    await assert.rejects(() => personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CRASH', { plan: dry.data.plan }), POLICY), /simulated-publish-crash/);
     s.db.batch = originalBatch;
     const persona = await readDoc(s.db, s.owner, 'persona');
     assert.equal(persona.revision ?? persona.version, 1);
@@ -301,7 +333,7 @@ test('ADAPT-004 P14: staging crash leaves no half-migrated authority and retry s
     assert.equal(await countItems(s.db, s.owner, 'ledger'), 0);
     const staged = await s.db.prepare('SELECT COUNT(*) AS n FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?').bind(s.owner, 'persona:migration:staging:%').first();
     assert.ok(Number(staged?.n ?? 0) >= 0);
-    const retry = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CRASH'), POLICY);
+    const retry = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CRASH', { plan: dry.data.plan }), POLICY);
     assert.equal(retry.ok, true, JSON.stringify(retry));
     assert.equal(retry.data.duplicate, undefined);
     assert.equal((await readDoc(s.db, s.owner, 'persona')).revision, 2);
@@ -311,8 +343,7 @@ test('ADAPT-004 P14: staging crash leaves no half-migrated authority and retry s
 test('ADAPT-004 P14: rollback is exact and refuses after a later persona write', async () => {
   const s = await setup();
   try {
-    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-ROLLBACK'), POLICY);
-    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const { applied } = await applyWithPlan(s, 'ADAPT004-ROLLBACK');
     const previous = applied.data.previousDoc;
     const rolled = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-ROLLBACK', {
       op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision
@@ -323,8 +354,7 @@ test('ADAPT-004 P14: rollback is exact and refuses after a later persona write',
     assert.equal(await countItems(s.db, s.owner, 'ledger'), 0);
     assert.equal(await countItems(s.db, s.owner, 'artifacts'), 0);
 
-    const applied2 = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-ROLLBACK-CONFLICT'), POLICY);
-    assert.equal(applied2.ok, true, JSON.stringify(applied2));
+    const { applied: applied2 } = await applyWithPlan(s, 'ADAPT004-ROLLBACK-CONFLICT');
     assert.equal((await personaUpdateV3(s.db, s.owner, {
       personaId: 'noa', expectedRevision: applied2.data.appliedRevision,
       patch: { parts: { preferences: { confirmed: ['AFTER-MIGRATION'], pending: [], sources: [] } } },
@@ -344,7 +374,7 @@ test('ADAPT-004 P15: hard budgets and ordinary write whitelist remain effective'
     assert.equal(SITE_READ_BUDGETS.persona, 16000);
     assert.equal(SITE_READ_BUDGETS.bootstrap, 5000);
     assert.equal(PERSONA_DOCUMENT_LIMITS.profile, 16000);
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-BUDGET'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-BUDGET');
     const tooSmall = await personaLoadV3(s.db, s.owner, { maxBytes: 4000 });
     assert.equal(tooSmall.ok, false);
     assert.equal(tooSmall.code, 'budget_too_small');
@@ -365,7 +395,7 @@ test('ADAPT-004 P15: hard budgets and ordinary write whitelist remain effective'
 test('ADAPT-004 P16: large synthetic history keeps default reads bounded', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-SCALE'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-SCALE');
     for (const kind of ['ledger', 'episodes', 'artifacts', 'bonds']) await seedHistory(s.db, s.owner, 100, kind);
     const hundred = await personaLoadV3(s.db, s.owner, { maxBytes: 16000 });
     assert.equal(hundred.ok, true, JSON.stringify(hundred));
@@ -395,7 +425,7 @@ test('ADAPT-004 P16: large synthetic history keeps default reads bounded', async
 test('ADAPT-004 P17: owner isolation prevents cross-owner persona reads', async () => {
   const s = await setup();
   try {
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-OWNER'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-OWNER');
     const other = 'adapt004-other-owner';
     const doc = initialVault();
     await promoteVault(s.db, other, { dryRun: false }, null, doc);
@@ -417,7 +447,7 @@ test('ADAPT-004 P19/P20: freeze gate and R1550 business anchors remain unchanged
     const anchors = await s.db.prepare('SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
       .bind(s.owner, CAMPAIGN, WORLDLINE).first();
     assert.deepEqual([anchors.revision, anchors.memory_revision, anchors.rng_cursor], [1550, 876, 657]);
-    assert.equal((await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-ANCHOR'), POLICY)).ok, true);
+    await applyWithPlan(s, 'ADAPT004-ANCHOR');
     const after = await s.db.prepare('SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
       .bind(s.owner, CAMPAIGN, WORLDLINE).first();
     assert.deepEqual([after.revision, after.memory_revision, after.rng_cursor], [1550, 876, 657]);
@@ -452,26 +482,33 @@ test('ADAPT-004 maintenance route requires isolated environment and repair secre
   } finally { s.close(); }
 });
 
-test('ADAPT-004 real private evidence migration preserves formal facts without exposing them', async () => {
-  if (!existsSync(PRIVATE_FIXTURE_PATH)) return;
+test('ADAPT-004 real private evidence migration preserves formal facts without exposing them', {
+  skip: !existsSync(PRIVATE_FIXTURE_PATH) ? 'private fixture absent; not counted as passed evidence' : false
+}, async () => {
   const privateFixture = fixtureWithDecisions(JSON.parse(readFileSync(PRIVATE_FIXTURE_PATH, 'utf8')));
   const s = await setup(privateFixture);
   try {
-    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-PRIVATE'), POLICY);
-    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const { applied } = await applyWithPlan(s, 'ADAPT004-PRIVATE');
     assert.equal(applied.data.declaredSourceHash, '274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315');
     const persona = await readDoc(s.db, s.owner, 'persona');
     const profile = privateFixture.binding.parts.importedProfile;
-    assert.deepEqual(persona.parts.relationship.confirmedBonds.map(b => b.name), profile.bonds.map(b => b.name));
-    assert.equal(persona.parts.inventory[0].quantity, 8);
-    assert.equal(persona.parts.inventory[0].initial_quantity, 10);
-    assert.equal(persona.parts.inventory[0].consumed_in_roleplay, 2);
+    assert.equal(persona.parts.inventory, undefined);
     assert.equal(persona.parts.relationship.affinityDisplay, profile.affinity_display);
     assert.equal(persona.parts.summary.narrativeIdentity, profile.group_role);
     assert.equal(persona.hash.length, 64);
     assert.notEqual(persona.hash, privateFixture.binding.hash);
+
+    const bonds = await s.call('persona_load', { part: 'bonds', limit: 20, maxBytes: 16000 });
+    assert.equal(bonds.ok, true, JSON.stringify(bonds));
+    assert.equal(bonds.data.items.length, profile.bonds.length);
+    assert.deepEqual(bonds.data.items.map((item: any) => item.name), profile.bonds.map((bond: any) => bond.name));
+    const inventory = await s.call('persona_load', { part: 'inventory', limit: 20, maxBytes: 16000 });
+    assert.equal(inventory.ok, true, JSON.stringify(inventory));
+    assert.equal(inventory.data.items[0].quantity, 8);
+    assert.equal(inventory.data.items[0].initial_quantity, 10);
+    assert.equal(inventory.data.items[0].consumed_in_roleplay, 2);
     const loaded = await personaLoadV3(s.db, s.owner, {});
-    assert.equal(loaded.data.core.summary.personalItemSummary[0].quantity, 8);
+    assert.equal(loaded.data.core.summary.personalItemSummary.count, profile.inventory.length);
   } finally { s.close(); }
 });
 
@@ -492,5 +529,189 @@ test('ADAPT-004 Resolver is the shared read path and does not read binding for g
     s.db.prepare = original;
     assert.equal(part.ok, true, JSON.stringify(part));
     assert.equal(statements.filter(sql => /persona:/.test(sql)).length, 0);
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 P0-01: migrated inventory is collection-authoritative through persona_load', async () => {
+  const s = await setup();
+  try {
+    await applyWithPlan(s, 'ADAPT004-INVENTORY-API');
+    const plain = await s.call('persona_load', {});
+    assert.equal(plain.ok, true, JSON.stringify(plain));
+    assert.equal(plain.data.history.mode, 'collection');
+    assert.equal(plain.data.history.bounded, true);
+
+    const inventory = await s.call('persona_load', { part: 'inventory', limit: 20, maxBytes: 16000 });
+    assert.equal(inventory.ok, true, JSON.stringify(inventory));
+    assert.equal(inventory.data.history.mode, 'collection');
+    assert.equal(inventory.data.history.bounded, true);
+    assert.equal(inventory.data.source, 'collection:persona/ledger');
+    assert.equal(inventory.data.items.length, 1);
+    const item = inventory.data.items[0];
+    assert.equal(item.quantity, 8);
+    assert.equal(item.initial_quantity, 10);
+    assert.equal(item.consumed_in_roleplay, 2);
+
+    const unrelated = await s.call('persona_load', { campaignId: 'SAVE-NEW', part: 'inventory', limit: 20, maxBytes: 16000 });
+    assert.equal(unrelated.ok, true, JSON.stringify(unrelated));
+    assert.equal(unrelated.data.items[0].quantity, 8);
+    assert.equal(unrelated.data.items[0].initial_quantity, 10);
+    assert.equal(unrelated.data.items[0].consumed_in_roleplay, 2);
+    assert.equal((await readDoc(s.db, s.owner, 'persona')).parts.inventory, undefined);
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 P0-02: reused collection rows are not rewritten, reported as inserted, or deleted on rollback', async () => {
+  const s = await setup();
+  const plannedAt = '2026-12-03T00:00:00.000Z';
+  try {
+    const profile = s.fixture.binding.parts.importedProfile;
+    const item = profile.inventory[0];
+    const body = {
+      ...item, itemKey: item.id,
+      sourceRef: { tool: 'persona_load', part: 'inventory', key: item.id },
+      at: plannedAt
+    };
+    const bodyText = JSON.stringify(body);
+    await s.db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(s.owner, 'persona', 'noa', 'ledger', item.id, bodyText, hashText(bodyText), 0, plannedAt).run();
+    const before: any = await s.db.prepare('SELECT body,digest,updated_at FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?')
+      .bind(s.owner, 'persona', 'noa', 'ledger', item.id).first();
+
+    const dry = await dryRunFor(s, 'ADAPT004-REUSE', { at: plannedAt });
+    assert.equal(dry.data.source.fingerprint, personaSourceFingerprint(s.fixture.binding, CAMPAIGN));
+    assert.ok(dry.data.reusedKeys.some((entry: any) => entry.kind === 'ledger' && entry.key === item.id));
+    assert.ok(!dry.data.insertedKeys.some((entry: any) => entry.kind === 'ledger' && entry.key === item.id));
+    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-REUSE', {
+      at: plannedAt, plan: dry.data.plan
+    }), POLICY);
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    assert.ok(!applied.data.insertedKeys.some((entry: any) => entry.kind === 'ledger' && entry.key === item.id));
+    assert.ok(applied.data.reusedKeys.some((entry: any) => entry.kind === 'ledger' && entry.key === item.id));
+    const after: any = await s.db.prepare('SELECT body,digest,updated_at FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?')
+      .bind(s.owner, 'persona', 'noa', 'ledger', item.id).first();
+    assert.equal(after.body, before.body);
+    assert.equal(after.digest, before.digest);
+    assert.equal(after.updated_at, before.updated_at);
+
+    const rolled = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-REUSE', {
+      op: 'rollback', at: plannedAt
+    }), POLICY);
+    assert.equal(rolled.ok, true, JSON.stringify(rolled));
+    assert.ok(!rolled.data.deletedKeys.some((entry: any) => entry.kind === 'ledger' && entry.key === item.id));
+    const retained: any = await s.db.prepare('SELECT body,digest,updated_at FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?')
+      .bind(s.owner, 'persona', 'noa', 'ledger', item.id).first();
+    assert.equal(retained.body, before.body);
+    assert.equal(retained.updated_at, before.updated_at);
+    assert.equal(await countItems(s.db, s.owner, 'bonds'), 0);
+    assert.equal(await countItems(s.db, s.owner, 'artifacts'), 0);
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 P0-02: conflicting target rows fail before staging publication', async () => {
+  const s = await setup();
+  const plannedAt = '2026-12-03T00:00:00.000Z';
+  try {
+    const item = s.fixture.binding.parts.importedProfile.inventory[0];
+    const bodyText = JSON.stringify({ ...item, itemKey: item.id, at: plannedAt, sourceRef: { tool: 'persona_load', part: 'inventory', key: item.id }, conflicting: true });
+    await s.db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(s.owner, 'persona', 'noa', 'ledger', item.id, bodyText, hashText(bodyText), 0, plannedAt).run();
+    const dry = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-CONFLICT', {
+      op: 'dry-run', at: plannedAt
+    }), POLICY);
+    assert.equal(dry.ok, false);
+    assert.equal(dry.code, 'migration_target_conflict');
+    const unchanged = await readDoc(s.db, s.owner, 'persona');
+    assert.equal(unchanged.revision ?? unchanged.version, 1);
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 P0-03: rollback CAS baseline is captured before checks and survives injected concurrent writes', async () => {
+  const s = await setup();
+  try {
+    const { applied } = await applyWithPlan(s, 'ADAPT004-ROLLBACK-CAS');
+    const originalBatch = s.db.batch.bind(s.db);
+    let armed = false;
+    let injected = false;
+    const patchedBatch = async (statements: any[]) => {
+      if (armed && !injected) {
+        injected = true;
+        s.db.batch = originalBatch;
+        const legal = await personaUpdateV3(s.db, s.owner, {
+          personaId: 'noa', expectedRevision: applied.data.appliedRevision,
+          patch: { parts: { preferences: { confirmed: ['CONCURRENT-WRITE'], pending: [], sources: [] } } },
+          idempotencyKey: 'ADAPT004-ROLLBACK-CONCURRENT-WRITE'
+        });
+        assert.equal(legal.ok, true, JSON.stringify(legal));
+        s.db.batch = patchedBatch;
+      }
+      return originalBatch(statements);
+    };
+    s.db.batch = patchedBatch;
+    armed = true;
+    const blocked = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-ROLLBACK-CAS', {
+      op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision
+    }), POLICY);
+    armed = false;
+    s.db.batch = originalBatch;
+    assert.equal(blocked.ok, false, JSON.stringify(blocked));
+    assert.equal(blocked.code, 'concurrent_write');
+    assert.equal(injected, true);
+    const after = await personaLoadV3(s.db, s.owner, {});
+    assert.equal(after.data.revision, applied.data.appliedRevision + 1);
+    assert.deepEqual(after.data.core.preferences.confirmed, ['CONCURRENT-WRITE']);
+    assert.equal(await countItems(s.db, s.owner, 'bonds'), s.fixture.binding.parts.importedProfile.bonds.length);
+    assert.equal(await countItems(s.db, s.owner, 'ledger'), s.fixture.binding.parts.importedProfile.inventory.length);
+    assert.equal(await countItems(s.db, s.owner, 'artifacts'), 1);
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 contract closure: plan drift, replay after rollback, staging isolation and stable bond IDs', async () => {
+  const s = await setup();
+  try {
+    const missing = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-NO-PLAN'), POLICY);
+    assert.equal(missing.ok, false);
+    assert.equal(missing.code, 'invalid_arguments');
+
+    const dry = await dryRunFor(s, 'ADAPT004-PLAN');
+    const drift = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-PLAN', {
+      plan: { ...dry.data.plan, plannedAt: '2026-12-03T01:00:00.000Z' }
+    }), POLICY);
+    assert.equal(drift.ok, false);
+    assert.equal(drift.code, 'plan_drift');
+
+    const otherStagingBody = JSON.stringify({ sentinel: 'other-migration' });
+    await s.db.prepare('INSERT OR REPLACE INTO noa_v3_collection_item VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(s.owner, 'persona-staging:other-migration', 'noa', 'ledger', 'SENTINEL', otherStagingBody, hashText(otherStagingBody), 0, '2026-12-03T00:00:00.000Z').run();
+    const applied = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-PLAN', { plan: dry.data.plan }), POLICY);
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const sentinel: any = await s.db.prepare('SELECT body FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND collection_id=? AND item_key=?')
+      .bind(s.owner, 'persona-staging:other-migration', 'ledger', 'SENTINEL').first();
+    assert.equal(sentinel?.body, otherStagingBody);
+
+    const restored = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-PLAN', {
+      op: 'rollback'
+    }), POLICY);
+    assert.equal(restored.ok, true, JSON.stringify(restored));
+    const replay = await personaMigrateV3(s.db, s.owner, inputFor(s.fixture, 'ADAPT004-PLAN', { plan: dry.data.plan }), POLICY);
+    assert.equal(replay.ok, false);
+    assert.equal(replay.code, 'migration_not_effective');
+  } finally { s.close(); }
+});
+
+test('ADAPT-004 contract closure: bond IDs derive from business identity, not mutable full records', async () => {
+  const s = await setup();
+  try {
+    const originalDry = await dryRunFor(s, 'ADAPT004-BONDSTABLE', { at: '2026-12-03T00:00:00.000Z' });
+    const originalKeys = originalDry.data.records.filter((record: any) => record.kind === 'bonds').map((record: any) => record.key);
+    const modified = clone(s.fixture);
+    modified.binding.parts.importedProfile.bonds[0].numeric_effect = 'SYNTHETIC-MUTATED';
+    modified.binding.hash = hashText(JSON.stringify(modified.binding.parts.importedProfile.bonds));
+    const modifiedSetup = await setup(modified);
+    try {
+      const modifiedDry = await dryRunFor(modifiedSetup, 'ADAPT004-BONDSTABLE-MOD', { at: '2026-12-03T00:00:00.000Z' });
+      const modifiedKeys = modifiedDry.data.records.filter((record: any) => record.kind === 'bonds').map((record: any) => record.key);
+      assert.deepEqual(modifiedKeys, originalKeys);
+    } finally { modifiedSetup.close(); }
   } finally { s.close(); }
 });
