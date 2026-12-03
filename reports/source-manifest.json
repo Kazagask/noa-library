@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "423977e4e1fa09a38f316766362ac150f26115450b99c5e97fbc9e945674541b",
+  "rootSha256": "88f4e6161a9daa5e2862d0d0fdabb50a42dd39c3236bda7875672fbdf1ed1808",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -197,8 +197,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "2edb50fd0da540ad3eb3ac16388677a0001bf70a68edc10ed900d5504da678d0",
-      "bytes": 23793
+      "sha256": "859b40687e2c89bb3e790adc6f115f11c8c09e04659c23ad758daa5eac56ce68",
+      "bytes": 23950
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -787,8 +787,8 @@
     },
     {
       "path": "tests/noa-adapt-004-persona-authority.test.ts",
-      "sha256": "f8b71067d29a488df77592c30f322782070994f4fde3a7d95793f77346c35f0d",
-      "bytes": 44231
+      "sha256": "b634b9dcd253db91e6d1ed29f9b9cef543d001917148c2776d89f48c64b70cd2",
+      "bytes": 44325
     },
     {
       "path": "tests/noa-infra-003.test.ts",
@@ -802,8 +802,8 @@
     },
     {
       "path": "tests/noa-infra-006a-maintenance-owner-scope.test.ts",
-      "sha256": "819f393d9b3e1a15291cfdcc468eac863d45b7c5645949f47c8429d1b2b45f27",
-      "bytes": 12973
+      "sha256": "74f621f3e0a4581202b1c6c25984cf63c075fe52f2a986e208fd900b5ad3e727",
+      "bytes": 15402
     },
     {
       "path": "tests/phase2.test.ts",
