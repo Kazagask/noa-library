@@ -1,3 +1,4 @@
+import { PRODUCTION_SCHEMA_SQL } from './production-schema.js';
 import { commitEvent } from './events.js';
 import { sha256, hashText, deterministicRoll, stableStringify, ok, fail } from '../../../packages/core/shared.ts';
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
@@ -52,7 +53,8 @@ export const V3_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS noa_v3_checkpoint_chunk (owner_id TEXT NOT NULL, checkpoint_id TEXT NOT NULL, ordinal INTEGER NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(owner_id,checkpoint_id,ordinal))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_session (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, state TEXT NOT NULL, expected_batches INTEGER NOT NULL, applied_batches INTEGER NOT NULL DEFAULT 0, expected_rows INTEGER NOT NULL, applied_rows INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, finalized_at TEXT, PRIMARY KEY(owner_id,session_id))',
   'CREATE TABLE IF NOT EXISTS noa_recovery_batch (owner_id TEXT NOT NULL, session_id TEXT NOT NULL, batch_id TEXT NOT NULL, ordinal INTEGER NOT NULL, sha256 TEXT NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, state TEXT NOT NULL, applied_at TEXT, PRIMARY KEY(owner_id,session_id,batch_id))',
-  'CREATE TABLE IF NOT EXISTS noa_v3_cas_guard (success INTEGER CHECK(success=1))'
+  'CREATE TABLE IF NOT EXISTS noa_v3_cas_guard (success INTEGER CHECK(success=1))',
+  ...PRODUCTION_SCHEMA_SQL
 ];
 
 export async function applyV3Schema(db) {
@@ -156,8 +158,10 @@ const runBatches = async (db, statements, startBatch = 0, onBatch = null) => {
   let batch = [], bytes = 0, batchIndex = 0;
   const flush = async () => {
     if (!batch.length) return;
-    if (batchIndex >= startBatch) await db.batch(batch);
-    await onBatch?.(batchIndex + 1);
+    if (batchIndex >= startBatch) {
+      const progress = onBatch?.(batchIndex + 1);
+      await db.batch(progress ? [...batch, progress] : batch);
+    }
     batchIndex++; batch = []; bytes = 0;
   };
   for (const statement of statements) {
@@ -518,18 +522,48 @@ async function writableAuthority(db, owner) {
   return (await authorityFrozen(db, owner)) ? fail('authority_frozen', 'V3 权威已冻结，禁止权威写入') : null;
 }
 
-export async function unfreezeAuthority(db, owner) {
+export const unfreezeAuthority = (db, owner, input = {}) => transitionFrozenAuthority(db, owner, 'unfreeze', input);
+export const rollbackToV2 = (db, owner, input = {}) => transitionFrozenAuthority(db, owner, 'rollback', input);
+
+async function transitionFrozenAuthority(db, owner, operation, input) {
   const pointer = await q(db, 'SELECT * FROM noa_authority_pointer WHERE owner_id=?', owner).first();
   if (pointer?.target !== 'v3') return fail('authority_not_v3', '当前不在 V3 权威');
-  if (Number(pointer.frozen) !== 1) return fail('authority_not_frozen', 'V3 当前未冻结');
+  const smoke = await q(db, 'SELECT 1 AS ok FROM noa_authority_smoke WHERE owner_id=?', owner).first();
+  if (operation === 'rollback' && smoke) return fail('authority_after_smoke', 'V3 已解冻，禁止回切旧 V2');
+  if (Number(pointer.frozen) !== 1 || smoke) return fail('authority_not_frozen', 'V3 当前不具备有效冻结状态');
+  if (input.generation !== undefined && input.generation !== pointer.v3_generation)
+    return fail('generation_changed', '权威 generation 已变化');
   const at = new Date().toISOString();
-  await db.batch([
-    q(db, 'UPDATE noa_authority_pointer SET frozen=0, updated_at=? WHERE owner_id=?', at, owner),
-    q(db, 'INSERT OR REPLACE INTO noa_authority_smoke VALUES (?,?)', owner, at)
-  ]);
-  return ok({ target: 'v3', frozen: false, phase: 'smoke', startedAt: at });
+  const thaw = operation === 'unfreeze';
+  const result = thaw
+    ? { target: 'v3', frozen: false, phase: 'smoke', startedAt: at }
+    : { target: 'v2', v3Generation: pointer.v3_generation, note: 'V2 原库保留；V3 数据不删除。' };
+  const audit = { operation, generation: pointer.v3_generation, at, result };
+  try {
+    await db.batch([
+      q(db, `INSERT INTO noa_v3_cas_guard SELECT EXISTS(
+        SELECT 1 FROM noa_authority_pointer WHERE owner_id=? AND target='v3' AND frozen=1
+          AND v3_generation IS ? AND updated_at=?
+          AND NOT EXISTS(SELECT 1 FROM noa_authority_smoke WHERE owner_id=?)
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)))`,
+        owner, pointer.v3_generation, pointer.updated_at, owner, input.expectedHeadVersion ?? null, owner, input.expectedHeadVersion ?? null),
+      q(db, 'UPDATE noa_authority_pointer SET target=?, frozen=0, updated_at=? WHERE owner_id=?', result.target, at, owner),
+      ...(thaw ? [q(db, 'INSERT INTO noa_authority_smoke VALUES (?,?)', owner, at)] : []),
+      q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, 'authority.transition', crypto.randomUUID(), encode(audit)),
+      ...(input.onCommit?.(result) ?? []),
+      db.prepare('DELETE FROM noa_v3_cas_guard')
+    ]);
+  } catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+      return fail('authority_state_conflict', '冻结状态已被另一维护操作消费');
+    throw error;
+  }
+  return ok(result);
 }
 
+async function currentV2Source(db, owner) {
+  return await q(db, 'SELECT epoch,version FROM noa_head WHERE owner_id=?', owner).first();
+}
 
 async function validateMigrationGate(db, owner, document, active) {
   const expected = { entities: 0, relations: 0, episodes: 0, events: 0, receipts: 0, rng: 0, checkpoints: 0, worldlines: 0 };
@@ -590,20 +624,27 @@ export async function promoteV3(db, owner, document, opts = {}) {
   }
   let existingMigration = {}; try { existingMigration = JSON.parse(existing?.migration ?? '{}'); } catch {}
   const generation = existingMigration.generation ?? crypto.randomUUID();
-  const sourceVersion = opts.sourceVersion ?? document.manifest?.sourceVersion ?? document.manifest?.version ?? null;
-  const resuming = Boolean(existing);
+  const source = await currentV2Source(db, owner);
+  const sourceVersion = source ? String(source.version) : opts.sourceVersion ?? document.manifest?.sourceVersion ?? document.manifest?.version ?? null;
+  const sourceDigest = sha256(document);
+  if (opts.maintenanceSource && (opts.maintenanceSource.epoch !== source?.epoch || opts.maintenanceSource.version !== source?.version))
+    return fail('source_version_changed', 'V2 停写基线已变化');
+  if (existing && (existingMigration.sourceEpoch !== (source?.epoch ?? null)
+      || String(existingMigration.sourceVersion ?? '') !== String(sourceVersion ?? '')
+      || existingMigration.sourceDigest !== sourceDigest
+      || existingMigration.maintenanceSource?.sessionId !== opts.maintenanceSource?.sessionId))
+    return fail('source_version_changed', '续跑的源文档或维护会话已变化');
   const headVersion = existing?.version ?? 0;
   const active = document.active ?? { campaignId: 'demo', worldlineId: 'wl-main' };
   const campaigns = document.campaigns ?? {};
   if (!Object.keys(campaigns).length) throw new Error('v3_migration_missing_campaigns');
   await q(db, 'INSERT OR REPLACE INTO noa_v3_migration_progress VALUES (?,?,?,?,?,?)', owner, 'start', opts.sourceVersion ?? null, 0, 0, new Date().toISOString()).run();
   const stats = { campaigns: 0, worldlines: 0, entities: 0, relations: 0, episodes: 0, receipts: 0, events: 0, rng: 0, checkpoints: 0, personas: 0 };
-  const statements = resuming ? [] : [
-    q(db, 'INSERT INTO noa_v3_head VALUES (?,?,?,?)', owner, crypto.randomUUID(), headVersion, encode({ ...opts, generation, sourceVersion, status: 'building', migratedAt: new Date().toISOString() })),
+  const statements = [
+    q(db, 'INSERT OR IGNORE INTO noa_v3_head VALUES (?,?,?,?)', owner, crypto.randomUUID(), headVersion, encode({ ...opts, generation, sourceVersion, sourceEpoch: source?.epoch ?? null, sourceDigest, status: 'building', migratedAt: new Date().toISOString() })),
     putDocStatement(db, owner, 'active', '', active, 0),
     putDocStatement(db, owner, 'persona', '', document.persona ?? null, 0)
   ];
-  if (resuming) statements.push(putDocStatement(db, owner, 'active', '', active, headVersion), putDocStatement(db, owner, 'persona', '', document.persona ?? null, headVersion));
 
   const consumedRolls = new Set((document.events ?? []).map(e => e.runtimeReceiptId ?? e.runtimeReceipt?.id).filter(Boolean));
 
@@ -696,10 +737,8 @@ export async function promoteV3(db, owner, document, opts = {}) {
 
   const progress = await q(db, 'SELECT cursor FROM noa_v3_migration_progress WHERE owner_id=? AND stage=?', owner, 'documents').first();
   const startBatch = Number(progress?.cursor ?? 0);
-  const batches = await runBatches(db, statements, startBatch, async (cursor) => {
-    await q(db, 'INSERT OR REPLACE INTO noa_v3_migration_progress VALUES (?,?,?,?,?,?)', owner, 'documents', String(cursor), cursor, 0, new Date().toISOString()).run();
-  });
-  await q(db, 'INSERT OR REPLACE INTO noa_v3_migration_progress VALUES (?,?,?,?,?,?)', owner, 'documents', String(batches), batches, 0, new Date().toISOString()).run();
+  await runBatches(db, statements, startBatch, cursor =>
+    q(db, 'INSERT OR REPLACE INTO noa_v3_migration_progress VALUES (?,?,?,?,?,?)', owner, 'documents', String(cursor), cursor, 0, new Date().toISOString()));
   for (const [campaignId, entry] of Object.entries(campaigns)) {
     for (const [worldlineId, snapshot] of Object.entries(entry.lines ?? {})) {
       await writeStateDiffToComponents(db, owner, { campaignId, worldlineId }, {}, snapshot.state, 0, undefined, BATCH_STATEMENTS);
@@ -727,10 +766,15 @@ export async function verifyV3(db, owner, document) {
   if (!head) return fail('v3_not_initialized', 'V3 迁移未开始');
   let meta; try { meta = JSON.parse(head.migration); } catch { meta = {}; }
   if (meta.status !== 'building') return fail('v3_not_building', 'V3 不在待验证状态');
+  const source = await currentV2Source(db, owner);
+  if (meta.sourceEpoch !== (source?.epoch ?? null)
+      || (source && String(source.version) !== String(meta.sourceVersion))
+      || meta.sourceDigest !== sha256(document))
+    return fail('source_version_changed', 'V2 基线或源摘要已变化，拒绝签发验证凭证');
   const gate = await validateMigrationGate(db, owner, document, document.active ?? {});
   if (!gate.ok) return fail('v3_verify_failed', '全领域校验失败', { missing: gate.missing, counts: gate.counts });
   const id = `act-${crypto.randomUUID()}`;
-  const summary = { sourceVersion: meta.sourceVersion ?? null, generation: meta.generation ?? null, gate };
+  const summary = { owner, sourceEpoch: meta.sourceEpoch, sourceVersion: meta.sourceVersion ?? null, sourceDigest: meta.sourceDigest, generation: meta.generation ?? null, maintenanceSessionId: meta.maintenanceSource?.sessionId ?? null, gate };
   const body = encode(summary);
   await q(db, 'INSERT INTO noa_v3_activation VALUES (?,?,?,?,?,?,?,NULL)', owner, id, meta.sourceVersion ?? null, meta.generation ?? null, body, hashText(body), new Date().toISOString()).run();
   await q(db, 'INSERT OR REPLACE INTO noa_v3_migration_progress VALUES (?,?,?,?,?,?)', owner, 'verified', id, 1, 0, new Date().toISOString()).run();
@@ -740,6 +784,10 @@ export async function verifyV3(db, owner, document) {
 export async function activateV3(db, owner, input = {}) {
   const row = await q(db, 'SELECT * FROM noa_v3_activation WHERE owner_id=? AND id=?', owner, input.verificationId).first();
   if (!row || row.consumed_at) return fail('activation_invalid', '验收凭证不存在或已使用');
+  if (input.maxProofAge && (typeof input.expectedDigest !== 'string' || input.expectedDigest !== row.digest))
+    return fail('activation_invalid', '正式激活必须提供匹配的验证摘要');
+  if (input.maxProofAge && Date.parse(row.created_at) <= Date.now() - input.maxProofAge * 1000)
+    return fail('activation_expired', '验证凭证已过期');
   if (hashText(row.summary) !== row.digest) return fail('activation_corrupt', '验收凭证摘要不一致');
   const head = await q(db, 'SELECT version,migration FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 迁移不存在');
@@ -747,6 +795,15 @@ export async function activateV3(db, owner, input = {}) {
   if (meta.status !== 'building') return fail('v3_not_building', 'V3 不在待激活状态');
   if (String(meta.sourceVersion ?? '') !== String(row.source_version ?? '')) return fail('source_version_changed', '源版本已变化，拒绝激活');
   if (String(meta.generation ?? '') !== String(row.generation ?? '')) return fail('generation_changed', '目标 generation 已变化，拒绝激活');
+  const proof = decode(row.summary);
+  if (proof.owner !== owner || proof.sourceEpoch !== meta.sourceEpoch || proof.sourceDigest !== meta.sourceDigest
+      || proof.maintenanceSessionId !== (meta.maintenanceSource?.sessionId ?? null))
+    return fail('activation_invalid', '验证凭证与构建来源不一致');
+  if (meta.maintenanceSource && (input.maintenanceSessionId !== meta.maintenanceSource.sessionId || Number(input.frozen ?? 1) !== 1))
+    return fail('activation_invalid', '正式迁移必须由原维护会话冻结激活');
+  const source = await currentV2Source(db, owner);
+  if ((source?.epoch ?? null) !== proof.sourceEpoch || (source && String(source.version) !== String(proof.sourceVersion)))
+    return fail('source_version_changed', 'V2 基线已变化，拒绝激活');
   const at = new Date().toISOString();
   const activationResult = { status: 'active', version: head.version, generation: row.generation, sourceVersion: row.source_version, frozen: Number(input.frozen ?? 1), activationId: input.verificationId };
   const receiptStatements = input.receipt
@@ -755,29 +812,31 @@ export async function activateV3(db, owner, input = {}) {
   try {
     await db.batch([
       q(db, `INSERT INTO noa_v3_cas_guard SELECT CASE WHEN
-        (SELECT count(*) FROM noa_v3_activation WHERE owner_id=? AND id=? AND consumed_at IS NULL)=1
-        THEN 1 ELSE 0 END`, owner, input.verificationId),
+        EXISTS(SELECT 1 FROM noa_v3_activation WHERE owner_id=? AND id=? AND consumed_at IS NULL AND digest=?
+          AND (? IS NULL OR unixepoch(created_at)>unixepoch()-?))
+        AND EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=? AND migration=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_authority_pointer WHERE owner_id=? AND target='v3')
+        AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM noa_head WHERE owner_id=?))
+          OR EXISTS(SELECT 1 FROM noa_head WHERE owner_id=? AND epoch=? AND version=?))
+        THEN 1 ELSE 0 END`, owner, input.verificationId, row.digest, input.maxProofAge ?? null, input.maxProofAge ?? null, owner, head.version, head.migration,
+        owner, proof.sourceEpoch, owner, owner, proof.sourceEpoch, source?.version ?? null),
       q(db, 'UPDATE noa_v3_activation SET consumed_at=? WHERE owner_id=? AND id=? AND consumed_at IS NULL', at, owner, input.verificationId),
       q(db, 'UPDATE noa_v3_head SET migration=? WHERE owner_id=?', encode({ ...meta, status: 'complete', activationId: input.verificationId, activatedAt: at }), owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
       q(db, 'INSERT OR REPLACE INTO noa_authority_pointer VALUES (?,?,?,?,?)', owner, 'v3', row.generation, Number(input.frozen ?? 1), at),
-      ...receiptStatements
+      ...receiptStatements,
+      ...(input.onCommit?.(activationResult) ?? [])
     ]);
   } catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '验收凭证已被并发使用');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
+      const latest = await currentV2Source(db, owner);
+      if ((latest?.epoch ?? null) !== proof.sourceEpoch || (latest && String(latest.version) !== String(proof.sourceVersion)))
+        return fail('source_version_changed', 'V2 基线在提交前变化，拒绝激活');
+      return fail('concurrent_write', '验证凭证或权威状态已变化');
+    }
     throw error;
   }
   return ok(activationResult);
-}
-
-export async function rollbackToV2(db, owner, input = {}) {
-  const pointer = await q(db, 'SELECT * FROM noa_authority_pointer WHERE owner_id=?', owner).first();
-  if (pointer?.target !== 'v3') return fail('authority_not_v3', '当前不在 V3 权威');
-  const smoke = await q(db, 'SELECT 1 AS ok FROM noa_authority_smoke WHERE owner_id=?', owner).first();
-  if (smoke) return fail('authority_after_smoke', 'V3 已解除冻结/进入正式冒烟，禁止回滚覆盖新增业务数据');
-  if (Number(pointer.frozen) !== 1) return fail('authority_not_frozen', '回滚前必须冻结 V3 业务写入');
-  await q(db, 'UPDATE noa_authority_pointer SET target=?, frozen=0, updated_at=? WHERE owner_id=?', 'v2', new Date().toISOString(), owner).run();
-  return ok({ target: 'v2', v3Generation: pointer.v3_generation, note: 'V2 原库保留；V3 数据不删除。' });
 }
 
 export async function promoteV3AndActivate(db, owner, document, opts = {}) {

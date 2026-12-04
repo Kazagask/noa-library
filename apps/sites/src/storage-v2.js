@@ -36,7 +36,7 @@ function flatten(document) {
   return rows;
 }
 
-function inflate(rows) {
+export function inflateV2(rows) {
   const nodes=new Map();
   for (const {family,slot,ordinal,part,body,digest} of rows) {
     const path=JSON.parse(family);
@@ -87,7 +87,7 @@ export async function openV2(db,owner,readMode) {
   const {results}=await query(db,select+selection+sorted,owner,...(readMode?excludedRoot:[])).all();
   if (!results.length) return null;
   const {epoch,version,migration}=results[0];
-  return {epoch,version,migration:JSON.parse(migration),document:inflate(results)};
+  return {epoch,version,migration:JSON.parse(migration),document:inflateV2(results)};
 }
 
 export async function transactVault(db,owner,action,readMode) {
@@ -107,7 +107,8 @@ export async function transactVault(db,owner,action,readMode) {
     const updated=flatten(result.document ?? view.document);
     const statements=[
       query(db,`INSERT INTO noa_cas_guard SELECT EXISTS(SELECT 1 FROM noa_head
-        WHERE owner_id=? AND epoch=? AND version=?)`,owner,view.epoch,view.version),
+        WHERE owner_id=? AND epoch=? AND version=?
+        AND NOT EXISTS(SELECT 1 FROM noa_authority_pointer WHERE owner_id=? AND target='v3'))`,owner,view.epoch,view.version,owner),
       query(db,'UPDATE noa_head SET version=version+1 WHERE owner_id=?',owner),
       db.prepare('DELETE FROM noa_cas_guard')
     ];
@@ -155,7 +156,7 @@ export async function promoteVault(db,owner,input,prepare,seed) {
   const projections=prepare?.(document) ?? null;
   const shards=flatten(document);
   const rows=[...shards.values()];
-  const verification=inflate(rows.map(([family,slot,ordinal,part,body,digest])=>({family,slot,ordinal,part,body,digest}))
+  const verification=inflateV2(rows.map(([family,slot,ordinal,part,body,digest])=>({family,slot,ordinal,part,body,digest}))
     .sort((a,b)=>a.part-b.part));
   if (encode(verification)!==encode(document)) throw new VaultError('migration_roundtrip','迁移重建结果不一致',500);
   const migration={schemaVersion:2,sourceHash:expected??null,sourceVersion:row?.version??null,
@@ -166,7 +167,7 @@ export async function promoteVault(db,owner,input,prepare,seed) {
     await db.batch(rows.slice(start,start+40).map(value=>put(db,owner,epoch,value)));
   }
   const persisted=await query(db,'SELECT family,slot,ordinal,part,body,digest FROM noa_shard WHERE owner_id=? AND epoch=?'+sorted,owner,epoch).all();
-  if (persisted.results.length!==rows.length || hashText(encode(inflate(persisted.results)))!==migration.migratedHash) {
+  if (persisted.results.length!==rows.length || hashText(encode(inflateV2(persisted.results)))!==migration.migratedHash) {
     throw new VaultError('migration_roundtrip','持久化分片复核失败',500);
   }
   const insert=seed

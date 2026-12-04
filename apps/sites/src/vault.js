@@ -76,8 +76,9 @@ export async function transact(db,owner,action) {
       throw new VaultError('vault_capacity','已达到单档案 1.5 MB 上限，请先导出备份',413);
     }
     // State, receipts, checkpoints, and audit events share one atomic SQL write.
-    const result = await db.prepare('UPDATE noa_vault SET version=version+1,document=? WHERE owner_id=? AND version=?')
-      .bind(serialized,owner,version).run();
+    const result = await db.prepare(`UPDATE noa_vault SET version=version+1,document=? WHERE owner_id=? AND version=?
+      AND NOT EXISTS(SELECT 1 FROM noa_authority_pointer WHERE owner_id=? AND target='v3')`)
+      .bind(serialized,owner,version,owner).run();
     if (result.meta.changes === 1) return outcome.value;
   }
   throw new VaultError('concurrent_write','并发写入过多，请使用原幂等键重试',409);

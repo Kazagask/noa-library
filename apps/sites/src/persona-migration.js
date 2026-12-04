@@ -139,9 +139,9 @@ const projectedCollectionFingerprint = (rowsByKind, records, reused) => {
   return fingerprintCollectionRows(merged);
 };
 
-const requirePolicy = policy => policy?.maintenance === true && policy?.isolated === true
+const requirePolicy = policy => policy?.maintenance === true && (policy?.isolated === true || policy?.production === true)
   ? null
-  : fail('persona_migration_not_allowed', 'Persona 迁移仅允许隔离环境中的显式维护流程');
+  : fail('persona_migration_not_allowed', 'Persona 迁移需要显式维护授权');
 const requireOwner = input => input?.campaignId && String(input.campaignId)
   ? null
   : fail('invalid_arguments', 'Persona 迁移必须显式指定源 Campaign');

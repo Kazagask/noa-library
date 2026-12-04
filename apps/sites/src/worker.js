@@ -1,4 +1,5 @@
 import './shared-hash.ts';
+import { productionMaintenance } from './production-maintenance.js';
 import { repairSave, verifyRepair } from './repair.js';
 import { fail } from '../../../packages/core/shared.ts';
 import { page } from './page.js';
@@ -140,6 +141,8 @@ async function executeTool(env,owner,params) {
       return ok(withRelease(await compactVault(env.DB,vaultOwner,section==='storage-compact-plan' || args.dryRun!==false)));
     }
     if (name==='archive_import' && !(await hasV3(env.DB,vaultOwner))) {
+      if ((await storageStats(env.DB,vaultOwner)).schemaVersion===2)
+        return fail('production_maintenance_required','V2 已存在，禁止经普通归档入口激活 V3');
       const result=await archiveImportV3(env.DB,vaultOwner,args);
       return result.ok?ok(withRelease(result.data)):result;
     }
@@ -195,6 +198,7 @@ async function executeTool(env,owner,params) {
         {allowGM,archiveManifest:view?withRelease({...view.migration,generation:view.epoch,storageVersion:version}):null});
     },readMode);
   } catch(error) {
+    if (String(error.message).includes('noa_production_paused')) return fail('authority_frozen','正式 V2 处于维护停写状态');
     if (!(error instanceof VaultError)) console.error('NOA tool execution failed',error.name,error.stack ?? error.message);
     return {ok:false,code:error.code ?? 'service_error',message:error instanceof VaultError ? error.message : '服务端执行失败'};
   }
@@ -209,6 +213,10 @@ export default {
         return json({error:'禁止跨站提交'},403);
       }
       if (url.pathname==='/mcp' && request.method==='POST') return await mcp(request,env,owner);
+      if (url.pathname==='/api/production-maintenance' && request.method==='POST') {
+        const result=await productionMaintenance(env,owner,request.headers,()=>payload(request));
+        return json(result,result.ok?200:result.code==='forbidden'?403:409);
+      }
       // Sites' owner-only gateway also authenticates its service-access callers.
       // This path only operates on a disposable synthetic fixture.
       if (url.pathname==='/api/diagnostics' && request.method==='POST') {
@@ -319,6 +327,7 @@ export default {
       }
       return json({error:'找不到路径'},404);
     } catch(error) {
+      if (String(error.message).includes('noa_production_paused')) return json(fail('authority_frozen','正式 V2 处于维护停写状态'),409);
       if (!(error instanceof VaultError)) console.error('NOA worker failure',error.name,error.message);
       return json({error:error instanceof VaultError ? error.message : '服务端执行失败',code:error.code ?? 'service_error'},error.status ?? 500);
     }
