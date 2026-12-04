@@ -1,0 +1,345 @@
+{
+  "scopeRemap": {
+    "source": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "sourceDocument": "15a342d16ab53c4ac572f7881a239e778fc235d73bed39e200eebb4ec0b6a51e",
+    "transformedDocument": "a0042d6f2a512e7a4124267cf298c0f46e683ecba3048893396248fa1cf9e637",
+    "mapping": {
+      "owner": "QA-ADAPT-002-R1550",
+      "campaign": "SAVE-481 -> QA-R1550",
+      "worldline": "wl-main -> wl-qa",
+      "altWorldline": "wl-qa-alt",
+      "preserved": [
+        "episode/relation/event/receipt IDs",
+        "sourceEventId",
+        "sourceRef strings",
+        "all document bodies except scope fields"
+      ],
+      "addedField": "historicalSourceScope on events/proven-source receipts/memory docs only",
+      "receiptScopesAdded": 1559,
+      "receiptScopesUnverified": 0,
+      "receiptFixtureFile": "qa-fixture-receipts.json",
+      "note": "Namespace remap only; no fact or sourceRef content was rewritten. historicalSourceScope on receipts is derived per original receipt from its fields and original key; unprovable sources are left unset and reported UNVERIFIED. This is a derived QA copy, not the formal archive."
+    }
+  },
+  "stages": [
+    {
+      "stage": "R1550 backup",
+      "finding": "Group exists as relation object, episode entity string, and state extension; no first-class entity row.",
+      "evidence": {
+        "groupRelation": "rel-GROUP-RESEARCH-SHARE-01-0",
+        "object": "诸天万界聊天群",
+        "entityCount": 12,
+        "groupEntityFound": false
+      }
+    },
+    {
+      "stage": "QA fixture transform",
+      "finding": "Namespace-only remap; entity/relation/episode rows are not augmented with a group entity.",
+      "evidence": {
+        "mappingAddedField": "historicalSourceScope on events/proven-source receipts/memory docs only",
+        "transformedDocumentSha256": "a0042d6f2a512e7a4124267cf298c0f46e683ecba3048893396248fa1cf9e637"
+      }
+    },
+    {
+      "stage": "Index build",
+      "finding": "Adjacency is built from raw relation subject/object strings. memory.alias is built only from row.name/row.aliases; group string appears as object/entity-array value, not a name/alias field.",
+      "evidence": {
+        "aliasIndexKeysForGroup": [],
+        "eventIndexKeysForGroup": [
+          {
+            "row": "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+            "memoryEventIndexKey": "GROUP-RESEARCH-SHARE-01:rel-GROUP-RESEARCH-SHARE-01-0"
+          },
+          {
+            "row": "episode:ep-GROUP-RESEARCH-SHARE-01",
+            "memoryEventIndexKey": "GROUP-RESEARCH-SHARE-01:ep-GROUP-RESEARCH-SHARE-01"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "memory_recall",
+      "finding": "Exact-id/name/alias/event lookup first; bounded body LIKE second; cognition guard requires knownBy match and, for relations, both endpoints visible.",
+      "evidence": {
+        "queryReplay": [
+          {
+            "query": "有几个群聊？",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "诸天万界聊天群有几个人？",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "诸天万界聊天群有哪些成员？",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "诺娅在群里是什么身份？",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "萧炎和五条悟是否属于同一个群聊？",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "聊天群",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [
+              "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+              "episode:ep-GROUP-RESEARCH-SHARE-01",
+              "episode:ep-GROUP-MIO-DAILY-WISH-01",
+              "episode:ep-OPHION-COUNCIL-REVIEW-01",
+              "episode:ep-MIO-ORIGINAL-IDENTITY-CORRECTION-V1"
+            ],
+            "rawMatchCount": 5,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "cognition_knownBy_filter"
+          },
+          {
+            "query": "群聊",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          },
+          {
+            "query": "群成员",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [
+              "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+              "relation:rel-GROUP-RESEARCH-SHARE-01-1",
+              "relation:rel-GROUP-RESEARCH-SHARE-01-2",
+              "relation:rel-GROUP-RESEARCH-SHARE-01-3",
+              "relation:rel-GROUP-RESEARCH-SHARE-01-4",
+              "relation:rel-GROUP-RESEARCH-SHARE-01-5"
+            ],
+            "rawMatchCount": 6,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "cognition_knownBy_filter"
+          },
+          {
+            "query": "诸天万界",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [
+              "relation:rel-GROUP-RESEARCH-SHARE-01-0",
+              "episode:ep-GROUP-RESEARCH-SHARE-01",
+              "episode:ep-GROUP-LAW-ARCHITECTURE-01",
+              "episode:ep-GROUP-SPRING-DREAMS-RELAY-V1"
+            ],
+            "rawMatchCount": 4,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "cognition_knownBy_filter"
+          },
+          {
+            "query": "群员",
+            "originalEvidenceHits": 0,
+            "latestRunHits": 0,
+            "rawExactSubstringMatches": [],
+            "rawMatchCount": 0,
+            "knownByVisibleMatches": [],
+            "endpointResolvedMatches": [],
+            "firstBlockingLayer": "query_not_in_exact_id_alias_event_or_bounded_LIKE_text"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "memory_traverse",
+      "finding": "Relation docs are filtered by knownBy before adjacency expansion; surviving edges additionally require both endpoint entities visible.",
+      "evidence": {
+        "adjacentRelationTrace": [
+          {
+            "relationId": "rel-DOMAIN-OPEN-UV-01-0",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "五条悟",
+            "knownBy": [
+              "xiao_yan",
+              "五条悟",
+              "两面宿傩"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [
+              "五条悟"
+            ],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-GROUP-RESEARCH-SHARE-01-0",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "诸天万界聊天群",
+            "knownBy": [
+              "xiao_yan",
+              "五条悟",
+              "两面宿傩",
+              "韩立",
+              "方源",
+              "叶凡",
+              "澪"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [
+              "诸天万界聊天群"
+            ],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": true
+          },
+          {
+            "relationId": "rel-QINGLIN-RESEARCH-DELEGATION-01-0",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "青鳞",
+            "knownBy": [
+              "xiao_yan",
+              "青鳞"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [
+              "青鳞"
+            ],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-QINGLIN-RESEARCH-DELEGATION-01-1",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "青鳞",
+            "knownBy": [
+              "xiao_yan",
+              "青鳞"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [
+              "青鳞"
+            ],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-SAVE-481-MEDUSA-01-1",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "MEDUSA",
+            "knownBy": [
+              "xiao_yan",
+              "MEDUSA"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-SAVE-481-MEDUSA-01-10",
+            "existsInBackup": true,
+            "subject": "MEDUSA",
+            "object": "xiao_yan",
+            "knownBy": [
+              "xiao_yan",
+              "MEDUSA"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-SAVE-481-MEDUSA-01-3",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "HOMELAND",
+            "knownBy": [
+              "xiao_yan",
+              "MEDUSA"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-SAVE-481-MEDUSA-01-5",
+            "existsInBackup": true,
+            "subject": "MEDUSA",
+            "object": "xiao_yan",
+            "knownBy": [
+              "xiao_yan",
+              "MEDUSA"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          },
+          {
+            "relationId": "rel-SAVE-481-MEDUSA-01-9",
+            "existsInBackup": true,
+            "subject": "xiao_yan",
+            "object": "literal:rel-SAVE-481-MEDUSA-01-9",
+            "knownBy": [
+              "xiao_yan",
+              "MEDUSA"
+            ],
+            "viewerAllowed": false,
+            "missingEndpoints": [
+              "literal:rel-SAVE-481-MEDUSA-01-9"
+            ],
+            "firstBlock": "relation_knownBy_denies_player",
+            "isGroupRelation": false
+          }
+        ],
+        "observedEdges": 0
+      }
+    }
+  ],
+  "codeLandmarks": [
+    "apps/sites/src/storage-v3.js:177-190 memoryIndexStatements (name/aliases/sourceEventId only)",
+    "apps/sites/src/storage-v3.js:342-366 promoteV3 memory rows, tier indexes, edge/adjacency indexes",
+    "apps/sites/src/storage-v3.js:1110-1289 memoryRecallV3 resolution and cognition filtering",
+    "apps/sites/src/storage-v3.js:1291-1386 memoryTraverseV3 endpoint and relation visibility",
+    "packages/edge/domain.ts:43-46 knownByAllows exact viewer or wildcard"
+  ]
+}

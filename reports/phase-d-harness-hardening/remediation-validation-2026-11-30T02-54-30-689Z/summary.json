@@ -1,0 +1,565 @@
+{
+  "generatedAt": "2026-11-30T03:00:18.575Z",
+  "baseline": "7f1f93125d6276c0ea593f7ddc7785558244fddf",
+  "finalStatus": "REVIEW REMEDIATION READY FOR COMMIT — POST-COMMIT EVIDENCE PENDING",
+  "statuses": {
+    "R-01": "PASS",
+    "R-02": "PASS",
+    "R-03": "PREPARED — POST-COMMIT EVIDENCE PENDING",
+    "R-04": "PREPARED — POST-COMMIT EVIDENCE PENDING",
+    "regression": "PASS"
+  },
+  "backup": {
+    "path": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "expectedSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+  },
+  "harnessEvidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr",
+  "harnessValidationSummary": {
+    "totalOriginal": 1559,
+    "totalTransformed": 1559,
+    "traversed": 1559,
+    "verified": 1559,
+    "missing": 0,
+    "errors": 0,
+    "unverified": 0,
+    "duplicateOriginalIds": 0,
+    "duplicateTransformedIds": 0,
+    "duplicateTransformedKeys": 0,
+    "extraTransformedKeys": 0,
+    "digest": "f979dd84f5c327b918277b0a3bea1d305042fab1de7ed1a7d0497215318240a4",
+    "verdict": "PASS"
+  },
+  "harnessFixtureReceiptCount": 1559,
+  "receiptProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\receipt-independent-proof.json",
+    "verdict": "PASS",
+    "checkedReceipts": 1559,
+    "summary": {
+      "totalOriginal": 1559,
+      "totalFixtureReceipts": 1559,
+      "traversed": 1559,
+      "verified": 1559,
+      "unverifiedSource": 0,
+      "failed": 0,
+      "missing": 0,
+      "duplicateOriginalIds": 0,
+      "duplicateExpectedKeys": 0,
+      "extraFixtureKeys": 0,
+      "idMismatches": 0,
+      "sourceScopeMismatches": 0,
+      "sourceRefMismatches": 0,
+      "sourceEventIdMismatches": 0,
+      "contentMismatches": 0,
+      "fullObjectMismatches": 0,
+      "digest": "91ac810a01e0e54cdf6d66ce3da7fa2858069f170597cec8f0e3752f5fff6025"
+    },
+    "sourceOfTruth": [
+      "original external R1550 backup (raw JSON)",
+      "actual mapped QA fixture receipts emitted by the harness"
+    ],
+    "excludedInputs": [
+      "receipt-source-validation.json (harness-generated validation is not the verified object)"
+    ]
+  },
+  "repeatProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-54-49-606Z.json",
+    "verdict": "PASS"
+  },
+  "negativeProof": {
+    "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-55-26-239Z\\negative-path-proof.json",
+    "verdict": "PASS"
+  },
+  "testCounts": {
+    "total": 169,
+    "pass": 169,
+    "fail": 0
+  },
+  "originalEvidence": {
+    "count": 15,
+    "digest": "aa01b89fdca7788340533f61ca23a1d436ee9ef5dfdc333959899d7dc8bbc543",
+    "sha256": {
+      "ENG-01.json": "20950961ea40002263a7641051fe64aa8c982bebed00e558d8cb0325a547c91b",
+      "ENG-02.json": "6b928156cc8cef8750029155e192992689114f5386d998fc6b67d9380bc3ce68",
+      "ENG-03.json": "de073145e36eb866cabbef0ab25b176c31c68c9710ef6a50221f8ab5668c3796",
+      "ENG-04.json": "89a838593aebe4e2191046fb246068ba818ea430156f1a1e5b6fca4b0b071b06",
+      "ENG-05.json": "cd6f112e749423158b7b42d72fcfe30785875cf06f7e274a393d15c83b142202",
+      "ENG-06.json": "b9f32f9ba4700383c5bd192f7d2339e20145d886052e3a47938e82e624598796",
+      "ENG-07.json": "1e955c0352ced4ef3c6154cd12fdf7b4fb50b5f2e623606f61524468a49b27bb",
+      "RPG-01.json": "104c912d5f2c0139432752f6d38234338e5c3177cef5c88a07bba69b0fb663c3",
+      "RPG-02.json": "b75342ec17c957eea5e68de498fc2350674e439159f479e0d485de15dcd3fde1",
+      "RPG-03.json": "cb04e0b7e516eacdb087ef52e3d0b6cb9df5c4b4c1d39371d55164a15ed4b598",
+      "RPG-03B.json": "c54df5fc3bf4adea69f27e9d998d75bd3d9891091fc83e82cec52076819ac2f1",
+      "phase-d-cleanup.json": "89cd0848abfb2073963bda61f40ecc731ac2eb538454db19a76695d0d777a713",
+      "phase-d-preflight.json": "6a8e6f36bb7bd439574dcc57678421121e52a3e5d5fdb1d4ac1f92ff7914ebb7",
+      "phase-d-source-mapping.json": "c2839fea1fbb32f55ffc98fcab516f3002fc1d3e076558c26d2cc545de7e2d68",
+      "phase-d-summary.json": "1c44fbeba1cef55705ef2ba62b1ce616f9e85d274db41eeda32f7e597b3e2632"
+    }
+  },
+  "changedPaths": [
+    "scripts/phase-d-evidence-harness-repeat-test.mjs",
+    "scripts/phase-d-receipt-mapping-proof.mjs",
+    "scripts/phase-d-second-batch.mjs",
+    "reports/phase-d-evidence-runs/negative-proof-existing-2026-11-30T02-55-26-239Z/",
+    "reports/phase-d-evidence-runs/run-20261130T025107120Z-Fu7JvT/",
+    "reports/phase-d-evidence-runs/run-20261130T025431012Z-b1f6qr/",
+    "reports/phase-d-evidence-runs/run-20261130T025449746Z-v8F4lN/",
+    "reports/phase-d-evidence-runs/run-20261130T025508061Z-KhIK9N/",
+    "reports/phase-d-evidence-runs/run-20261130T025526679Z-LJ82MC/",
+    "reports/phase-d-evidence-runs/run-20261130T025526956Z-coKpzD/",
+    "reports/phase-d-evidence-runs/run-20261130T025544932Z-VrDGaw/",
+    "reports/phase-d-evidence-runs/run-20261130T025547880Z-7AtoQL/",
+    "reports/phase-d-harness-hardening/negative-path-proof-2026-11-30T02-55-26-239Z/",
+    "reports/phase-d-harness-hardening/receipt-independent-proof-r01-20261130T025107120Z.json",
+    "reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-24-012Z/",
+    "reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-30-689Z/",
+    "reports/phase-d-harness-hardening/repeat-run-proof-2026-11-30T02-54-49-606Z.json",
+    "reports/phase-d-harness-hardening/sentinel-2026-11-30T02-54-49-606Z/",
+    "scripts/phase-d-post-commit-validation.mjs",
+    "scripts/phase-d-receipt-remediation-validation.mjs"
+  ],
+  "nonTaskPaths": [],
+  "issues": [
+    {
+      "item": "tracked performance reports clean at baseline",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "original evidence exact before proofs",
+      "status": "PASS",
+      "detail": "aa01b89fdca7788340533f61ca23a1d436ee9ef5dfdc333959899d7dc8bbc543"
+    },
+    {
+      "item": "syntax:syntax-harness",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "syntax:syntax-repeat-proof",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "syntax:syntax-receipt-proof",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "syntax:syntax-post-commit-proof",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "harness normal exit",
+      "status": "PASS",
+      "detail": "(node:24736) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nEVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-wDae5I\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-qa-wDae5I\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T025431012Z-b1f6qr\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}"
+    },
+    {
+      "item": "harness evidence dir emitted",
+      "status": "PASS",
+      "detail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-wDae5I\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-qa-wDae5I\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T025431012Z-b1f6qr\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}"
+    },
+    {
+      "item": "case verdicts unchanged",
+      "status": "PASS",
+      "detail": "{\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}"
+    },
+    {
+      "item": "R-01 harness receipt verdict PASS",
+      "status": "PASS",
+      "detail": "{\"totalOriginal\":1559,\"totalTransformed\":1559,\"traversed\":1559,\"verified\":1559,\"missing\":0,\"errors\":0,\"unverified\":0,\"duplicateOriginalIds\":0,\"duplicateTransformedIds\":0,\"duplicateTransformedKeys\":0,\"extraTransformedKeys\":0,\"digest\":\"f979dd84f5c327b918277b0a3bea1d305042fab1de7ed1a7d0497215318240a4\",\"verdict\":\"PASS\"}"
+    },
+    {
+      "item": "R-01 all 1559 sources derived with fields+key",
+      "status": "PASS",
+      "detail": "verified=1559 unverified=0"
+    },
+    {
+      "item": "R-01 actual fixture has 1559 scoped receipt objects",
+      "status": "PASS",
+      "detail": "fixtureCount=1559"
+    },
+    {
+      "item": "R-02 receipt proof exit",
+      "status": "PASS",
+      "detail": "\nRECEIPT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\receipt-independent-proof.json"
+    },
+    {
+      "item": "R-02 verdict PASS",
+      "status": "PASS",
+      "detail": "PASS"
+    },
+    {
+      "item": "R-02 checked actual fixture, not harness validation JSON",
+      "status": "PASS",
+      "detail": "[\"original external R1550 backup (raw JSON)\",\"actual mapped QA fixture receipts emitted by the harness\"]"
+    },
+    {
+      "item": "R-02 all 1559 per-record checks pass",
+      "status": "PASS",
+      "detail": "{\"totalOriginal\":1559,\"totalFixtureReceipts\":1559,\"traversed\":1559,\"verified\":1559,\"unverifiedSource\":0,\"failed\":0,\"missing\":0,\"duplicateOriginalIds\":0,\"duplicateExpectedKeys\":0,\"extraFixtureKeys\":0,\"idMismatches\":0,\"sourceScopeMismatches\":0,\"sourceRefMismatches\":0,\"sourceEventIdMismatches\":0,\"contentMismatches\":0,\"fullObjectMismatches\":0,\"digest\":\"91ac810a01e0e54cdf6d66ce3da7fa2858069f170597cec8f0e3752f5fff6025\"}"
+    },
+    {
+      "item": "repeat proof exit",
+      "status": "PASS",
+      "detail": "\nREPEAT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-54-49-606Z.json\nRUN1_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025449746Z-v8F4lN\nRUN2_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025508061Z-KhIK9N"
+    },
+    {
+      "item": "repeat proof verdict PASS",
+      "status": "PASS",
+      "detail": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-54-49-606Z.json"
+    },
+    {
+      "item": "negative proof exit",
+      "status": "PASS",
+      "detail": "(node:80984) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nNEGATIVE-PATH-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-55-26-239Z\\negative-path-proof.json"
+    },
+    {
+      "item": "negative proof verdict PASS",
+      "status": "PASS",
+      "detail": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-55-26-239Z\\negative-path-proof.json"
+    },
+    {
+      "item": "npm test exit",
+      "status": "PASS",
+      "detail": "\n  ...\n# Subtest: 归档分片缺失或损坏必须拒绝分页\nok 165 - 归档分片缺失或损坏必须拒绝分页\n  ---\n  duration_ms: 497.4502\n  type: 'test'\n  ...\n# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切\nok 166 - 发布状态机 build→verify→activate 与 V2 指针回切\n  ---\n  duration_ms: 839.7462\n  type: 'test'\n  ...\n# Subtest: checkpoint 缺片时归档必须 fail-closed\nok 167 - checkpoint 缺片时归档必须 fail-closed\n  ---\n  duration_ms: 889.7379\n  type: 'test'\n  ...\n# Subtest: 冻结阶段回切 V2，原库保留且可写\nok 168 - 冻结阶段回切 V2，原库保留且可写\n  ---\n  duration_ms: 251.2992\n  type: 'test'\n  ...\n# Subtest: Recall 全量扫描可命中后部实体与属性文本\nok 169 - Recall 全量扫描可命中后部实体与属性文本\n  ---\n  duration_ms: 442.9335\n  type: 'test'\n  ...\n1..169\n# tests 169\n# suites 0\n# pass 169\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 252198.3978"
+    },
+    {
+      "item": "npm test counts 169/169/0",
+      "status": "PASS",
+      "detail": "{\"total\":169,\"pass\":169,\"fail\":0}"
+    },
+    {
+      "item": "perf side effects restored",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "no tracked perf changes remain",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "git diff check clean",
+      "status": "PASS",
+      "detail": "warning: in the working copy of 'reports/v21-performance.json', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-evidence-harness-repeat-test.mjs', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-receipt-mapping-proof.mjs', LF will be replaced by CRLF the next time Git touches it\n"
+    },
+    {
+      "item": "business/GT/original evidence zero changes",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "item": "no non-task workspace changes",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "item": "original evidence exact after proofs",
+      "status": "PASS",
+      "detail": "aa01b89fdca7788340533f61ca23a1d436ee9ef5dfdc333959899d7dc8bbc543"
+    }
+  ],
+  "failedCount": 0,
+  "commands": [
+    {
+      "name": "perf-baseline",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-baseline.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-baseline.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-harness",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-second-batch.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-harness.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-harness.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-repeat-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-evidence-harness-repeat-test.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-repeat-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-repeat-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-receipt-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-receipt-mapping-proof.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-receipt-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-receipt-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "syntax-post-commit-proof",
+      "command": [
+        "node",
+        "--check",
+        "scripts/phase-d-post-commit-validation.mjs"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-post-commit-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\syntax-post-commit-proof.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "harness-normal",
+      "command": [
+        "node",
+        "scripts/phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-wDae5I\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-qa-wDae5I\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T025431012Z-b1f6qr\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}\n",
+      "stderr": "(node:24736) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\harness-normal.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\harness-normal.stderr.txt",
+      "stdoutTail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-wDae5I\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-qa-wDae5I\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T025431012Z-b1f6qr\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}",
+      "stderrTail": "(node:24736) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    },
+    {
+      "name": "receipt-independent-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-receipt-mapping-proof.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+        "--evidence-dir=D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025431012Z-b1f6qr",
+        "--out=D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\receipt-independent-proof.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "RECEIPT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\receipt-independent-proof.json\n",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\receipt-independent-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\receipt-independent-proof.stderr.txt",
+      "stdoutTail": "RECEIPT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\receipt-independent-proof.json",
+      "stderrTail": ""
+    },
+    {
+      "name": "repeat-run-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-evidence-harness-repeat-test.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "REPEAT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-54-49-606Z.json\nRUN1_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025449746Z-v8F4lN\nRUN2_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025508061Z-KhIK9N\n",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\repeat-run-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\repeat-run-proof.stderr.txt",
+      "stdoutTail": "REPEAT-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\repeat-run-proof-2026-11-30T02-54-49-606Z.json\nRUN1_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025449746Z-v8F4lN\nRUN2_EVIDENCE D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T025508061Z-KhIK9N",
+      "stderrTail": ""
+    },
+    {
+      "name": "negative-path-proof",
+      "command": [
+        "node",
+        "scripts/phase-d-harness-negative-path-proof.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "NEGATIVE-PATH-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-55-26-239Z\\negative-path-proof.json\n",
+      "stderr": "(node:80984) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\negative-path-proof.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\negative-path-proof.stderr.txt",
+      "stdoutTail": "NEGATIVE-PATH-PROOF PASS D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-55-26-239Z\\negative-path-proof.json",
+      "stderrTail": "(node:80984) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    },
+    {
+      "name": "npm-test",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "\n> noa-library@0.3.0 test\n> node --test tests/*.test.ts\n\nTAP version 13\n# (node:44512) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 1. 新会话冷启动恢复人格及状态\nok 1 - 1. 新会话冷启动恢复人格及状态\n  ---\n  duration_ms: 20499.1936\n  type: 'test'\n  ...\n# Subtest: 2. 根据人物 ID 召回相关经历与关系\nok 2 - 2. 根据人物 ID 召回相关经历与关系\n  ---\n  duration_ms: 13339.5483\n  type: 'test'\n  ...\n# Subtest: 3. 多跳图谱检索\nok 3 - 3. 多跳图谱检索\n  ---\n  duration_ms: 10780.9619\n  type: 'test'\n  ...\n# Subtest: 4. 历史关系修正与失效\nok 4 - 4. 历史关系修正与失效\n  ---\n  duration_ms: 12743.5716\n  type: 'test'\n  ...\n# Subtest: 5. NPC 秘密情报隔离\nok 5 - 5. NPC 秘密情报隔离\n  ---\n  duration_ms: 9924.0832\n  type: 'test'\n  ...\n# Subtest: 6. 世界线分叉与回档\nok 6 - 6. 世界线分叉与回档\n  ---\n  duration_ms: 9280.9815\n  type: 'test'\n  ...\n# Subtest: 7. 并发版本冲突检测\nok 7 - 7. 并发版本冲突检测\n  ---\n  duration_ms: 9013.2186\n  type: 'test'\n  ...\n# Subtest: 8. 重复请求幂等处理\nok 8 - 8. 重复请求幂等处理\n  ---\n  duration_ms: 5881.6166\n  type: 'test'\n  ...\n# Subtest: 9. 确定性状态与语义记忆冲突处理\nok 9 - 9. 确定性状态与语义记忆冲突处理\n  ---\n  duration_ms: 4337.6489\n  type: 'test'\n  ...\n# Subtest: 10. 服务重启后数据完整恢复\nok 10 - 10. 服务重启后数据完整恢复\n  ---\n  duration_ms: 5250.3766\n  type: 'test'\n  ...\n# Subtest: 11. 非法写入与越权访问拒绝\nok 11 - 11. 非法写入与越权访问拒绝\n  ---\n  duration_ms: 4981.0313\n  type: 'test'\n  ...\n# Subtest: 12. 存档导入、导出及恢复\nok 12 - 12. 存档导入、导出及恢复\n  ---\n  duration_ms: 5594.9449\n  type: 'test'\n  ...\n# (node:56976) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 统一 MCP 协议兼容 main 点分名与 Sites snake_case\nok 13 - 统一 MCP 协议兼容 main 点分名与 Sites snake_case\n  ---\n  duration_ms: 1.9092\n  type: 'test'\n  ...\n# Subtest: D1 分片契约可编码/解码同一快照\nok 14 - D1 分片契约可编码/解码同一快照\n  ---\n  duration_ms: 25.5436\n  type: 'test'\n  ...\n# Subtest: 跨平台契约：FS / SQLite / Memory 三后端业务结果一致\nok 15 - 跨平台契约：FS / SQLite / Memory 三后端业务结果一致\n  ---\n  duration_ms: 20259.5177\n  type: 'test'\n  ...\n# (node:76588) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: LocalD1 contract: prepare/bind/all/first/run/batch 语义\nok 16 - LocalD1 contract: prepare/bind/all/first/run/batch 语义\n  ---\n  duration_ms: 43.4834\n  type: 'test'\n  ...\n# (node:77780) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: local host 可启动、重启并读取真实 V3 SQLite\nok 17 - local host 可启动、重启并读取真实 V3 SQLite\n  ---\n  duration_ms: 245.8187\n  type: 'test'\n  ...\n# (node:20072) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: local HTTP MCP 可发现并调用真实工具\nok 18 - local HTTP MCP 可发现并调用真实工具\n  ---\n  duration_ms: 252.3284\n  type: 'test'\n  ...\n# (node:70592) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Miniflare workerd D1 Binding 复用 Worker 契约\nok 19 - Miniflare workerd D1 Binding 复用 Worker 契约\n  ---\n  duration_ms: 23257.3387\n  type: 'test'\n  ...\n# (node:24004) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000\nok 20 - P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000\n  ---\n  duration_ms: 14735.3324\n  type: 'test'\n  ...\n# Subtest: P1 artifact: exact read, continuation and unsupported operations are explicit\nok 21 - P1 artifact: exact read, continuation and unsupported operations are explicit\n  ---\n  duration_ms: 289.4982\n  type: 'test'\n  ...\n# Subtest: P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker\nok 22 - P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker\n  ---\n  duration_ms: 310.0009\n  type: 'test'\n  ...\n# Subtest: GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation\nok 23 - GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation\n  ---\n  duration_ms: 2425.0689\n  type: 'test'\n  ...\n# (node:66016) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: P0-1: /api/admin is matrix-driven default-deny at the real Worker route\nok 24 - P0-1: /api/admin is matrix-driven default-deny at the real Worker route\n  ---\n  duration_ms: 1514.1681\n  type: 'test'\n  ...\n# Subtest: P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed\nok 25 - P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed\n  ---\n  duration_ms: 332.6848\n  type: 'test'\n  ...\n# Subtest: P0-3: checkpoint CAS rejects interleaved writes and publishes atomically\nok 26 - P0-3: checkpoint CAS rejects interleaved writes and publishes atomically\n  ---\n  duration_ms: 4695.2558\n  type: 'test'\n  ...\n# Subtest: P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM\nok 27 - P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM\n  ---\n  duration_ms: 849.5069\n  type: 'test'\n  ...\n# Subtest: P1: registry/handler contracts require explicit scope, revision and expectedRevision\nok 28 - P1: registry/handler contracts require explicit scope, revision and expectedRevision\n  ---\n  duration_ms: 654.6339\n  type: 'test'\n  ...\n# (node:53236) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope\nok 29 - ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope\n  ---\n  duration_ms: 877.1123\n  type: 'test'\n  ...\n# Subtest: ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations\nok 30 - ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations\n  ---\n  duration_ms: 752.9226\n  type: 'test'\n  ...\n# Subtest: ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically\nok 31 - ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically\n  ---\n  duration_ms: 231.4066\n  type: 'test'\n  ...\n# Subtest: ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split\nok 32 - ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split\n  ---\n  duration_ms: 302.6551\n  type: 'test'\n  ...\n# Subtest: ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze\nok 33 - ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze\n  ---\n  duration_ms: 262.5076\n  type: 'test'\n  ...\n# (node:73872) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: A1: correct personaId reads and updates; wrong personaId read is rejected\nok 34 - A1: correct personaId reads and updates; wrong personaId read is rejected\n  ---\n  duration_ms: 580.8085\n  type: 'test'\n  ...\n# Subtest: A1: wrong personaId write is rejected with no receipt, tx or collection side effects\nok 35 - A1: wrong personaId write is rejected with no receipt, tx or collection side effects\n  ---\n  duration_ms: 808.4117\n  type: 'test'\n  ...\n# Subtest: A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values\nok 36 - A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values\n  ---\n  duration_ms: 316.3431\n  type: 'test'\n  ...\n# Subtest: A3: protected and undeclared top-level patch fields are rejected without writes\nok 37 - A3: protected and undeclared top-level patch fields are rejected without writes\n  ---\n  duration_ms: 224.7225\n  type: 'test'\n  ...\n# Subtest: A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId\nok 38 - A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId\n  ---\n  duration_ms: 247.2987\n  type: 'test'\n  ...\n# (node:72768) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 1: registry rejects unknown parameters and declares fields/asOf aliases\nok 39 - Task 1: registry rejects unknown parameters and declares fields/asOf aliases\n  ---\n  duration_ms: 1.9973\n  type: 'test'\n  ...\n# Subtest: Task 1: tools/list schema is strict and registry-backed\nok 40 - Task 1: tools/list schema is strict and registry-backed\n  ---\n  duration_ms: 1032.5208\n  type: 'test'\n  ...\n# Subtest: Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback\nok 41 - Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback\n  ---\n  duration_ms: 458.6297\n  type: 'test'\n  ...\n# Subtest: Task 1: fields and paths project exactly; unknown fields fail\nok 42 - Task 1: fields and paths project exactly; unknown fields fail\n  ---\n  duration_ms: 283.7982\n  type: 'test'\n  ...\n# Subtest: Task 1: Node MCP transport uses the same strict schema\nok 43 - Task 1: Node MCP transport uses the same strict schema\n  ---\n  duration_ms: 0.6709\n  type: 'test'\n  ...\n# Subtest: Task 1: canonical error vocabulary and aliases are deterministic\nok 44 - Task 1: canonical error vocabulary and aliases are deterministic\n  ---\n  duration_ms: 0.327\n  type: 'test'\n  ...\n# (node:22148) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 2: discover returns metadata and no world body\nok 45 - Task 2: discover returns metadata and no world body\n  ---\n  duration_ms: 838.258\n  type: 'test'\n  ...\n# Subtest: Task 2: clock read does not reconstruct unrelated state shards\nok 46 - Task 2: clock read does not reconstruct unrelated state shards\n  ---\n  duration_ms: 639.5999\n  type: 'test'\n  ...\n# Subtest: Task 2: collection section reads are bounded and resumable\nok 47 - Task 2: collection section reads are bounded and resumable\n  ---\n  duration_ms: 272.8553\n  type: 'test'\n  ...\n# Subtest: Task 2: generic component sections are served without a full-state fallback\nok 48 - Task 2: generic component sections are served without a full-state fallback\n  ---\n  duration_ms: 214.9732\n  type: 'test'\n  ...\n# Subtest: Task 2: missing and unknown sections fail explicitly\nok 49 - Task 2: missing and unknown sections fail explicitly\n  ---\n  duration_ms: 198.1141\n  type: 'test'\n  ...\n# (node:74592) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 3: server caps and caller shrink semantics\nok 50 - Task 3: server caps and caller shrink semantics\n  ---\n  duration_ms: 1.0032\n  type: 'test'\n  ...\n# Subtest: Task 3: finalization measures UTF-8 bytes and pages list data\nok 51 - Task 3: finalization measures UTF-8 bytes and pages list data\n  ---\n  duration_ms: 9.5731\n  type: 'test'\n  ...\n# Subtest: Task 3: sub-envelope and impossible mandatory results fail with budget_too_small\nok 52 - Task 3: sub-envelope and impossible mandatory results fail with budget_too_small\n  ---\n  duration_ms: 0.4227\n  type: 'test'\n  ...\n# Subtest: Task 3: bootstrap honors maxBytes and reports actual bytes\nok 53 - Task 3: bootstrap honors maxBytes and reports actual bytes\n  ---\n  duration_ms: 1241.8591\n  type: 'test'\n  ...\n# Subtest: Task 3: state and receipt reads expose bounded UTF-8 payloads\nok 54 - Task 3: state and receipt reads expose bounded UTF-8 payloads\n  ---\n  duration_ms: 330.3927\n  type: 'test'\n  ...\n# (node:71856) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 4: explicit campaign without worldline does not guess a worldline\nok 55 - Task 4: explicit campaign without worldline does not guess a worldline\n  ---\n  duration_ms: 1179.8637\n  type: 'test'\n  ...\n# Subtest: Task 4: identical memory IDs remain isolated by campaign\nok 56 - Task 4: identical memory IDs remain isolated by campaign\n  ---\n  duration_ms: 330.8456\n  type: 'test'\n  ...\n# Subtest: Task 4: relation recall does not expose a hidden endpoint\nok 57 - Task 4: relation recall does not expose a hidden endpoint\n  ---\n  duration_ms: 252.1598\n  type: 'test'\n  ...\n# Subtest: Task 4: invalid asOf and GM-only knowledge are enforced\nok 58 - Task 4: invalid asOf and GM-only knowledge are enforced\n  ---\n  duration_ms: 216.7381\n  type: 'test'\n  ...\n# (node:33356) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 5: alias and event resolution return provenance and sourceRefs\nok 59 - Task 5: alias and event resolution return provenance and sourceRefs\n  ---\n  duration_ms: 1213.9892\n  type: 'test'\n  ...\n# Subtest: Task 5: deterministic cursor is stable across pages and rejects stale state\nok 60 - Task 5: deterministic cursor is stable across pages and rejects stale state\n  ---\n  duration_ms: 363.3629\n  type: 'test'\n  ...\n# Subtest: Task 5: keyword miss is reported as coverage, not as absence of history\nok 61 - Task 5: keyword miss is reported as coverage, not as absence of history\n  ---\n  duration_ms: 217.1036\n  type: 'test'\n  ...\n# Subtest: Task 5: bounded compatibility fallback is labelled and still scoped\nok 62 - Task 5: bounded compatibility fallback is labelled and still scoped\n  ---\n  duration_ms: 213.9485\n  type: 'test'\n  ...\n# (node:66368) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 6: every V3 write adapter rejects a frozen authority before writing\nok 63 - Task 6: every V3 write adapter rejects a frozen authority before writing\n  ---\n  duration_ms: 1177.8172\n  type: 'test'\n  ...\n# Subtest: Task 6: archive import is idempotent and rejects key reuse for another archive\nok 64 - Task 6: archive import is idempotent and rejects key reuse for another archive\n  ---\n  duration_ms: 304.1728\n  type: 'test'\n  ...\n# Subtest: Task 6: activation evidence is single-use under repeated activation\nok 65 - Task 6: activation evidence is single-use under repeated activation\n  ---\n  duration_ms: 223.4599\n  type: 'test'\n  ...\n# Subtest: Task 7: plan validates an isolated QA target without network access\nok 66 - Task 7: plan validates an isolated QA target without network access\n  ---\n  duration_ms: 54.495\n  type: 'test'\n  ...\n# Subtest: Task 7: non-allowlisted host, production owner and QA scope violations are refused\nok 67 - Task 7: non-allowlisted host, production owner and QA scope violations are refused\n  ---\n  duration_ms: 307.4287\n  type: 'test'\n  ...\n# Subtest: Task 7: real replay refuses to start without the isolation attestation\nok 68 - Task 7: real replay refuses to start without the isolation attestation\n  ---\n  duration_ms: 257.9358\n  type: 'test'\n  ...\n# Subtest: Task 7: configured production owner/campaign are rejected even with QA-like names\nok 69 - Task 7: configured production owner/campaign are rejected even with QA-like names\n  ---\n  duration_ms: 44.3222\n  type: 'test'\n  ...\n# Subtest: Task 8: local acceptance report is auditable and explicit about blocked Hosted QA\nok 70 - Task 8: local acceptance report is auditable and explicit about blocked Hosted QA\n  ---\n  duration_ms: 1339.8941\n  type: 'test'\n  ...\n# Subtest: Task 8: acceptance case IDs and verdicts are repeatable\nok 71 - Task 8: acceptance case IDs and verdicts are repeatable\n  ---\n  duration_ms: 2103.1546\n  type: 'test'\n  ...\n# (node:67260) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Task 9: persona load returns a bounded core, not the full history\nok 72 - Task 9: persona load returns a bounded core, not the full history\n  ---\n  duration_ms: 757.2995\n  type: 'test'\n  ...\n# Subtest: Task 9: exact persona subcomponents and ledger pages are bounded\nok 73 - Task 9: exact persona subcomponents and ledger pages are bounded\n  ---\n  duration_ms: 662.7679\n  type: 'test'\n  ...\n# Subtest: Task 9: persona update uses independent revision, CAS and idempotency\nok 74 - Task 9: persona update uses independent revision, CAS and idempotency\n  ---\n  duration_ms: 945.5937\n  type: 'test'\n  ...\n# Subtest: Task 9: persona authority is not reset by a worldline checkpoint restore\nok 75 - Task 9: persona authority is not reset by a worldline checkpoint restore\n  ---\n  duration_ms: 296.353\n  type: 'test'\n  ...\n# Subtest: Task 9: persona_update is exposed only through the V3 Sites tool and respects freeze\nok 76 - Task 9: persona_update is exposed only through the V3 Sites tool and respects freeze\n  ---\n  duration_ms: 239.3599\n  type: 'test'\n  ...\n# (node:38472) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: INFRA-003 白名单拒绝任意表与字段\nok 77 - INFRA-003 白名单拒绝任意表与字段\n  ---\n  duration_ms: 285.1745\n  type: 'test'\n  ...\n# Subtest: INFRA-003 owner/session/abort 安全与事务边界\nok 78 - INFRA-003 owner/session/abort 安全与事务边界\n  ---\n  duration_ms: 91.6407\n  type: 'test'\n  ...\n# Subtest: INFRA-003 默认 DEMO 清理仅在隔离鉴权、内容精确匹配且原子条件下执行\nok 79 - INFRA-003 默认 DEMO 清理仅在隔离鉴权、内容精确匹配且原子条件下执行\n  ---\n  duration_ms: 126.2498\n  type: 'test'\n  ...\n# Subtest: INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲突拒绝\nok 80 - INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲突拒绝\n  ---\n  duration_ms: 401.9646\n  type: 'test'\n  ...\n# Subtest: INFRA-003 隔离环境与真实 MCP 身份映射不可绕过\nok 81 - INFRA-003 隔离环境与真实 MCP 身份映射不可绕过\n  ---\n  duration_ms: 170.6377\n  type: 'test'\n  ...\n# Subtest: INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固定 owner 与权限边界\nok 82 - INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固定 owner 与权限边界\n  ---\n  duration_ms: 170.8804\n  type: 'test'\n  ...\n# Subtest: INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 finalize\nok 83 - INFRA-003 独立 Node 进程经 Machine API 完成真实 R1550 校验与 finalize\n  ---\n  duration_ms: 103873.8774\n  type: 'test'\n  ...\n# Subtest: INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟\nok 84 - INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟\n  ---\n  duration_ms: 144432.9585\n  type: 'test'\n  ...\n# (node:76900) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: INFRA-004 applying 期间普通业务接口不初始化 DEMO，恢复工具仍可用\nok 85 - INFRA-004 applying 期间普通业务接口不初始化 DEMO，恢复工具仍可用\n  ---\n  duration_ms: 146.1787\n  type: 'test'\n  ...\n# Subtest: INFRA-004 精确 DEMO 清理：其他分段/owner 不变，单段重验与重复执行安全\nok 86 - INFRA-004 精确 DEMO 清理：其他分段/owner 不变，单段重验与重复执行安全\n  ---\n  duration_ms: 107.1431\n  type: 'test'\n  ...\n# Subtest: INFRA-004 非标准 DEMO、非目标 owner、非零版本与异常前置条件均拒绝且无部分提交\nok 87 - INFRA-004 非标准 DEMO、非目标 owner、非零版本与异常前置条件均拒绝且无部分提交\n  ---\n  duration_ms: 1482.3753\n  type: 'test'\n  ...\n# Subtest: INFRA-004 finalize 原子护栏：额外记录重现时拒绝发布权威指针\nok 88 - INFRA-004 finalize 原子护栏：额外记录重现时拒绝发布权威指针\n  ---\n  duration_ms: 109.3325\n  type: 'test'\n  ...\n# Subtest: 1. 仅通过仓库入口恢复指定 campaign\nok 89 - 1. 仅通过仓库入口恢复指定 campaign\n  ---\n  duration_ms: 18501.113\n  type: 'test'\n  ...\n# Subtest: 2. 通过实体索引检索人物相关记忆\nok 90 - 2. 通过实体索引检索人物相关记忆\n  ---\n  duration_ms: 13091.1884\n  type: 'test'\n  ...\n# Subtest: 3. 模拟 1000 情景与 10000 关系后的按需读取\nok 91 - 3. 模拟 1000 情景与 10000 关系后的按需读取\n  ---\n  duration_ms: 13057.1045\n  type: 'test'\n  ...\n# Subtest: 4. GitHub Native 变更请求与执行回执\nok 92 - 4. GitHub Native 变更请求与执行回执\n  ---\n  duration_ms: 10815.4264\n  type: 'test'\n  ...\n# Subtest: 5. 拒绝过期 revision\nok 93 - 5. 拒绝过期 revision\n  ---\n  duration_ms: 9423.1811\n  type: 'test'\n  ...\n# Subtest: 6. 并发请求不覆盖权威状态\nok 94 - 6. 并发请求不覆盖权威状态\n  ---\n  duration_ms: 9468.4073\n  type: 'test'\n  ...\n# Subtest: 7. 重复请求不会重复结算\nok 95 - 7. 重复请求不会重复结算\n  ---\n  duration_ms: 9951.0235\n  type: 'test'\n  ...\n# Subtest: 8. 历史存档 dry-run 导入与冲突报告\nok 96 - 8. 历史存档 dry-run 导入与冲突报告\n  ---\n  duration_ms: 4671.042\n  type: 'test'\n  ...\n# Subtest: 9. 诺娅独立记忆不受游戏回档影响\nok 97 - 9. 诺娅独立记忆不受游戏回档影响\n  ---\n  duration_ms: 4751.3949\n  type: 'test'\n  ...\n# Subtest: 10. 世界线之间不泄露记忆\nok 98 - 10. 世界线之间不泄露记忆\n  ---\n  duration_ms: 5171.0009\n  type: 'test'\n  ...\n# Subtest: 11. 恶意请求与记忆文本不能触发代码执行\nok 99 - 11. 恶意请求与记忆文本不能触发代码执行\n  ---\n  duration_ms: 4775.4343\n  type: 'test'\n  ...\n# Subtest: 12. 公开仓与私有仓分离后仍可运行\nok 100 - 12. 公开仓与私有仓分离后仍可运行\n  ---\n  duration_ms: 8882.5718\n  type: 'test'\n  ...\n# Subtest: 13. HTTP Streamable MCP 与生产 token 行为\nok 101 - 13. HTTP Streamable MCP 与生产 token 行为\n  ---\n  duration_ms: 3685.968\n  type: 'test'\n  ...\n# (node:78480) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 1. 正式档案迁移：validate/dry-run/apply/verify\nok 102 - 1. 正式档案迁移：validate/dry-run/apply/verify\n  ---\n  duration_ms: 18017.0396\n  type: 'test'\n  ...\n# Subtest: 2. 资产层：内容寻址、去重、授权解析与 GC dry-run\nok 103 - 2. 资产层：内容寻址、去重、授权解析与 GC dry-run\n  ---\n  duration_ms: 13336.6507\n  type: 'test'\n  ...\n# Subtest: 3. 图谱性能：邻接查询不反序列化完整世界线\nok 104 - 3. 图谱性能：邻接查询不反序列化完整世界线\n  ---\n  duration_ms: 13009.385\n  type: 'test'\n  ...\n# Subtest: 4. 备份：全量/增量、校验、差异与 authorityEpoch\nok 105 - 4. 备份：全量/增量、校验、差异与 authorityEpoch\n  ---\n  duration_ms: 10814.9952\n  type: 'test'\n  ...\n# (node:71260) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 1. Campaign ID 映射与旧迁移包覆盖保护\nok 106 - 1. Campaign ID 映射与旧迁移包覆盖保护\n  ---\n  duration_ms: 18138.9904\n  type: 'test'\n  ...\n# Subtest: 2. 增量对账：父链、幂等、落后权威报告\nok 107 - 2. 增量对账：父链、幂等、落后权威报告\n  ---\n  duration_ms: 13148.3078\n  type: 'test'\n  ...\n# Subtest: 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新\nok 108 - 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新\n  ---\n  duration_ms: 11048.0236\n  type: 'test'\n  ...\n# Subtest: 4. 图谱 BFS 等价性、预算与权限隔离\nok 109 - 4. 图谱 BFS 等价性、预算与权限隔离\n  ---\n  duration_ms: 12292.0348\n  type: 'test'\n  ...\n# Subtest: 5. 资产权限、原始证据保护与 GC 引用覆盖\nok 110 - 5. 资产权限、原始证据保护与 GC 引用覆盖\n  ---\n  duration_ms: 10371.7914\n  type: 'test'\n  ...\n# Subtest: 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致\nok 111 - 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致\n  ---\n  duration_ms: 26823.2142\n  type: 'test'\n  ...\n# Subtest: 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入\nok 112 - 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入\n  ---\n  duration_ms: 13562.0933\n  type: 'test'\n  ...\n# (node:80996) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: SAVE-481 同结构同规模本地生命周期\nok 113 - SAVE-481 同结构同规模本地生命周期\n  ---\n  duration_ms: 16398.4839\n  type: 'test'\n  ...\n# (node:69804) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 真实 Sites Worker + 隔离 D1：工具链可调用\nok 114 - 真实 Sites Worker + 隔离 D1：工具链可调用\n  ---\n  duration_ms: 861.9866\n  type: 'test'\n  ...\n# Subtest: 真实 D1 event_commit：幂等、CAS 冲突与重启后回执\nok 115 - 真实 D1 event_commit：幂等、CAS 冲突与重启后回执\n  ---\n  duration_ms: 293.4194\n  type: 'test'\n  ...\n# Subtest: 真实 D1：并发 CAS 冲突只有一个成功\nok 116 - 真实 D1：并发 CAS 冲突只有一个成功\n  ---\n  duration_ms: 168.693\n  type: 'test'\n  ...\n# Subtest: 真实 D1：50 轮事件提交后普通召回不返回 L3 原文\nok 117 - 真实 D1：50 轮事件提交后普通召回不返回 L3 原文\n  ---\n  duration_ms: 799.4789\n  type: 'test'\n  ...\n# (node:13836) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Storage contract: LocalD1\nok 118 - Storage contract: LocalD1\n  ---\n  duration_ms: 128.1889\n  type: 'test'\n  ...\n# Subtest: Storage contract: D1Sqlite\nok 119 - Storage contract: D1Sqlite\n  ---\n  duration_ms: 300.2083\n  type: 'test'\n  ...\n# (node:69828) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: batch 原子性：LocalD1\nok 120 - batch 原子性：LocalD1\n  ---\n  duration_ms: 77.1475\n  type: 'test'\n  ...\n# Subtest: batch 原子性：D1Sqlite\nok 121 - batch 原子性：D1Sqlite\n  ---\n  duration_ms: 150.0473\n  type: 'test'\n  ...\n# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\nok 122 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\n  ---\n  duration_ms: 16913.4613\n  type: 'test'\n  ...\n# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\nok 123 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\n  ---\n  duration_ms: 12479.7342\n  type: 'test'\n  ...\n# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\nok 124 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\n  ---\n  duration_ms: 11320.7159\n  type: 'test'\n  ...\n# Subtest: 5. 所有常规读取接口具备服务端硬预算\nok 125 - 5. 所有常规读取接口具备服务端硬预算\n  ---\n  duration_ms: 12220.6526\n  type: 'test'\n  ...\n# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整\nok 126 - 6. 封存事件仍可审计，原始骰值与回执完整\n  ---\n  duration_ms: 9607.6547\n  type: 'test'\n  ...\n# Subtest: 7. checkpoint 恢复与历史时序校验\nok 127 - 7. checkpoint 恢复与历史时序校验\n  ---\n  duration_ms: 9117.6076\n  type: 'test'\n  ...\n# Subtest: 8. 1万/10万轮合成数据的读取趋势\nok 128 - 8. 1万/10万轮合成数据的读取趋势\n  ---\n  duration_ms: 110.2181\n  type: 'test'\n  ...\n# Subtest: 9. 人格独立记忆不受世界线归档影响\nok 129 - 9. 人格独立记忆不受世界线归档影响\n  ---\n  duration_ms: 9011.683\n  type: 'test'\n  ...\n# Subtest: 10. SAVE-481 迁移基准校验项不被改写\nok 130 - 10. SAVE-481 迁移基准校验项不被改写\n  ---\n  duration_ms: 0.9755\n  type: 'test'\n  ...\n# Subtest: 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\nok 131 - 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\n  ---\n  duration_ms: 1.5883\n  type: 'test'\n  ...\n# Subtest: HTTP MCP：只读 Token 调用全部写工具返回 403\nok 132 - HTTP MCP：只读 Token 调用全部写工具返回 403\n  ---\n  duration_ms: 16615.4883\n  type: 'test'\n  ...\n# Subtest: 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\nok 133 - 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\n  ---\n  duration_ms: 12415.2027\n  type: 'test'\n  ...\n# Subtest: 叙述交付状态来自显式回执标记，不从摘要推断\nok 134 - 叙述交付状态来自显式回执标记，不从摘要推断\n  ---\n  duration_ms: 11000.0175\n  type: 'test'\n  ...\n# Subtest: 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\nok 135 - 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\n  ---\n  duration_ms: 12503.6902\n  type: 'test'\n  ...\n# Subtest: checkpoint 真实增量恢复并校验状态/记忆哈希\nok 136 - checkpoint 真实增量恢复并校验状态/记忆哈希\n  ---\n  duration_ms: 9484.2122\n  type: 'test'\n  ...\n# Subtest: memory.layers 按世界线隔离、权限过滤与陈旧检测\nok 137 - memory.layers 按世界线隔离、权限过滤与陈旧检测\n  ---\n  duration_ms: 9168.941\n  type: 'test'\n  ...\n# Subtest: 投影覆盖 Sites 业务分片与全部待办状态\nok 138 - 投影覆盖 Sites 业务分片与全部待办状态\n  ---\n  duration_ms: 9218.9997\n  type: 'test'\n  ...\n# (node:29272) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取\nok 139 - V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取\n  ---\n  duration_ms: 1458.0307\n  type: 'test'\n  ...\n# Subtest: V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG\nok 140 - V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG\n  ---\n  duration_ms: 277.6955\n  type: 'test'\n  ...\n# Subtest: V3 双世界线与双 owner 隔离\nok 141 - V3 双世界线与双 owner 隔离\n  ---\n  duration_ms: 277.2445\n  type: 'test'\n  ...\n# Subtest: 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执\nok 142 - 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执\n  ---\n  duration_ms: 209.297\n  type: 'test'\n  ...\n# (node:80712) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 通用组件 Schema、精确读取、CAS 与集合独立增长\nok 143 - 通用组件 Schema、精确读取、CAS 与集合独立增长\n  ---\n  duration_ms: 1400.7259\n  type: 'test'\n  ...\n# Subtest: V3 写入对所有 V3 读取接口立即可见\nok 144 - V3 写入对所有 V3 读取接口立即可见\n  ---\n  duration_ms: 301.8798\n  type: 'test'\n  ...\n# Subtest: 统计分别报告 V2 与 V3 数据\nok 145 - 统计分别报告 V2 与 V3 数据\n  ---\n  duration_ms: 211.8002\n  type: 'test'\n  ...\n# Subtest: 契约版本存在且不暴露执行器\nok 146 - 契约版本存在且不暴露执行器\n  ---\n  duration_ms: 0.269\n  type: 'test'\n  ...\n# (node:74900) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\nok 147 - V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint\n  ---\n  duration_ms: 463.2539\n  type: 'test'\n  ...\n# Subtest: 迁移保持数组顺序与空集合\nok 148 - 迁移保持数组顺序与空集合\n  ---\n  duration_ms: 178.7965\n  type: 'test'\n  ...\n# Subtest: checkpoint 恢复不倒退 revision，且幂等\nok 149 - checkpoint 恢复不倒退 revision，且幂等\n  ---\n  duration_ms: 175.3393\n  type: 'test'\n  ...\n# Subtest: P1 协议：clock 分片、工具注册、冷启动与 GM 召回\nok 150 - P1 协议：clock 分片、工具注册、冷启动与 GM 召回\n  ---\n  duration_ms: 163.0793\n  type: 'test'\n  ...\n# (node:26296) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\nok 151 - 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致\n  ---\n  duration_ms: 1.3037\n  type: 'test'\n  ...\n# Subtest: V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\nok 152 - V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变\n  ---\n  duration_ms: 258.1677\n  type: 'test'\n  ...\n# Subtest: 已适配写入 V3 后所有 V3 读取立即可见\nok 153 - 已适配写入 V3 后所有 V3 读取立即可见\n  ---\n  duration_ms: 177.7704\n  type: 'test'\n  ...\n# Subtest: Checkpoint 元数据完整且恢复 revision 不倒退\nok 154 - Checkpoint 元数据完整且恢复 revision 不倒退\n  ---\n  duration_ms: 136.5957\n  type: 'test'\n  ...\n# Subtest: Bootstrap 显式 scope 优先且不存在时拒绝\nok 155 - Bootstrap 显式 scope 优先且不存在时拒绝\n  ---\n  duration_ms: 149.6588\n  type: 'test'\n  ...\n# Subtest: 归档完整分页、哈希、结束标记与往返导入\nok 156 - 归档完整分页、哈希、结束标记与往返导入\n  ---\n  duration_ms: 331.6878\n  type: 'test'\n  ...\n# Subtest: 迁移中途故障后可恢复且不重复\nok 157 - 迁移中途故障后可恢复且不重复\n  ---\n  duration_ms: 103.549\n  type: 'test'\n  ...\n# Subtest: 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\nok 158 - 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变\n  ---\n  duration_ms: 133.497\n  type: 'test'\n  ...\n# Subtest: Recall 按稳定身份去重，不误删不同来源\nok 159 - Recall 按稳定身份去重，不误删不同来源\n  ---\n  duration_ms: 100.0692\n  type: 'test'\n  ...\n# Subtest: state_read fields/limit 生效且 traverse 返回多跳边\nok 160 - state_read fields/limit 生效且 traverse 返回多跳边\n  ---\n  duration_ms: 96.9214\n  type: 'test'\n  ...\n# Subtest: 旧库无邻接表时仍返回全部同向关系\nok 161 - 旧库无邻接表时仍返回全部同向关系\n  ---\n  duration_ms: 94.2255\n  type: 'test'\n  ...\n# Subtest: 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\nok 162 - 旧库邻接回填从 family 解析 scope 且部分邻接不漏边\n  ---\n  duration_ms: 100.7336\n  type: 'test'\n  ...\n# Subtest: 大型 checkpoint 自动分片且可恢复\nok 163 - 大型 checkpoint 自动分片且可恢复\n  ---\n  duration_ms: 896.8605\n  type: 'test'\n  ...\n# Subtest: 事件历史与回执同步增长，归档缓存随权威写入失效\nok 164 - 事件历史与回执同步增长，归档缓存随权威写入失效\n  ---\n  duration_ms: 862.7744\n  type: 'test'\n  ...\n# Subtest: 归档分片缺失或损坏必须拒绝分页\nok 165 - 归档分片缺失或损坏必须拒绝分页\n  ---\n  duration_ms: 497.4502\n  type: 'test'\n  ...\n# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切\nok 166 - 发布状态机 build→verify→activate 与 V2 指针回切\n  ---\n  duration_ms: 839.7462\n  type: 'test'\n  ...\n# Subtest: checkpoint 缺片时归档必须 fail-closed\nok 167 - checkpoint 缺片时归档必须 fail-closed\n  ---\n  duration_ms: 889.7379\n  type: 'test'\n  ...\n# Subtest: 冻结阶段回切 V2，原库保留且可写\nok 168 - 冻结阶段回切 V2，原库保留且可写\n  ---\n  duration_ms: 251.2992\n  type: 'test'\n  ...\n# Subtest: Recall 全量扫描可命中后部实体与属性文本\nok 169 - Recall 全量扫描可命中后部实体与属性文本\n  ---\n  duration_ms: 442.9335\n  type: 'test'\n  ...\n1..169\n# tests 169\n# suites 0\n# pass 169\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 252198.3978\n",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\npm-test.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\npm-test.stderr.txt",
+      "stdoutTail": "  ...\n# Subtest: 归档分片缺失或损坏必须拒绝分页\nok 165 - 归档分片缺失或损坏必须拒绝分页\n  ---\n  duration_ms: 497.4502\n  type: 'test'\n  ...\n# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切\nok 166 - 发布状态机 build→verify→activate 与 V2 指针回切\n  ---\n  duration_ms: 839.7462\n  type: 'test'\n  ...\n# Subtest: checkpoint 缺片时归档必须 fail-closed\nok 167 - checkpoint 缺片时归档必须 fail-closed\n  ---\n  duration_ms: 889.7379\n  type: 'test'\n  ...\n# Subtest: 冻结阶段回切 V2，原库保留且可写\nok 168 - 冻结阶段回切 V2，原库保留且可写\n  ---\n  duration_ms: 251.2992\n  type: 'test'\n  ...\n# Subtest: Recall 全量扫描可命中后部实体与属性文本\nok 169 - Recall 全量扫描可命中后部实体与属性文本\n  ---\n  duration_ms: 442.9335\n  type: 'test'\n  ...\n1..169\n# tests 169\n# suites 0\n# pass 169\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 252198.3978",
+      "stderrTail": ""
+    },
+    {
+      "name": "perf-after-test",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": " M reports/performance.json\n M reports/v21-scale.json\n",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-after-test.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-after-test.stderr.txt",
+      "stdoutTail": "M reports/performance.json\n M reports/v21-scale.json",
+      "stderrTail": ""
+    },
+    {
+      "name": "restore-test-generated-perf",
+      "command": [
+        "git",
+        "restore",
+        "--source=HEAD",
+        "--worktree",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\restore-test-generated-perf.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\restore-test-generated-perf.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "perf-final",
+      "command": [
+        "git",
+        "status",
+        "--short",
+        "--",
+        "reports/performance.json",
+        "reports/v21-scale.json"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-final.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\perf-final.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-diff-check",
+      "command": [
+        "git",
+        "-c",
+        "core.whitespace=cr-at-eol",
+        "diff",
+        "--check"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "warning: in the working copy of 'reports/v21-performance.json', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-evidence-harness-repeat-test.mjs', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-receipt-mapping-proof.mjs', LF will be replaced by CRLF the next time Git touches it\n",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\git-diff-check.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\git-diff-check.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": "warning: in the working copy of 'reports/v21-performance.json', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-evidence-harness-repeat-test.mjs', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'scripts/phase-d-receipt-mapping-proof.mjs', LF will be replaced by CRLF the next time Git touches it"
+    },
+    {
+      "name": "scope-diff",
+      "command": [
+        "git",
+        "diff",
+        "--name-only",
+        "7f1f93125d6276c0ea593f7ddc7785558244fddf",
+        "--",
+        "apps",
+        "packages",
+        "schemas",
+        "runtime",
+        "config",
+        "docs/noa-adapt-002-golden-ground-truth.md",
+        "reports/phase-d-evidence"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": "",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\scope-diff.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\scope-diff.stderr.txt",
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    {
+      "name": "git-status",
+      "command": [
+        "git",
+        "status",
+        "--short"
+      ],
+      "cwd": "D:\\CODE\\noa-library",
+      "exitCode": 0,
+      "spawnError": null,
+      "stdout": " M scripts/phase-d-evidence-harness-repeat-test.mjs\n M scripts/phase-d-receipt-mapping-proof.mjs\n M scripts/phase-d-second-batch.mjs\n?? reports/phase-d-evidence-runs/negative-proof-existing-2026-11-30T02-55-26-239Z/\n?? reports/phase-d-evidence-runs/run-20261130T025107120Z-Fu7JvT/\n?? reports/phase-d-evidence-runs/run-20261130T025431012Z-b1f6qr/\n?? reports/phase-d-evidence-runs/run-20261130T025449746Z-v8F4lN/\n?? reports/phase-d-evidence-runs/run-20261130T025508061Z-KhIK9N/\n?? reports/phase-d-evidence-runs/run-20261130T025526679Z-LJ82MC/\n?? reports/phase-d-evidence-runs/run-20261130T025526956Z-coKpzD/\n?? reports/phase-d-evidence-runs/run-20261130T025544932Z-VrDGaw/\n?? reports/phase-d-evidence-runs/run-20261130T025547880Z-7AtoQL/\n?? reports/phase-d-harness-hardening/negative-path-proof-2026-11-30T02-55-26-239Z/\n?? reports/phase-d-harness-hardening/receipt-independent-proof-r01-20261130T025107120Z.json\n?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-24-012Z/\n?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-30-689Z/\n?? reports/phase-d-harness-hardening/repeat-run-proof-2026-11-30T02-54-49-606Z.json\n?? reports/phase-d-harness-hardening/sentinel-2026-11-30T02-54-49-606Z/\n?? scripts/phase-d-post-commit-validation.mjs\n?? scripts/phase-d-receipt-remediation-validation.mjs\n",
+      "stderr": "",
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\git-status.stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z\\raw\\git-status.stderr.txt",
+      "stdoutTail": "M scripts/phase-d-evidence-harness-repeat-test.mjs\n M scripts/phase-d-receipt-mapping-proof.mjs\n M scripts/phase-d-second-batch.mjs\n?? reports/phase-d-evidence-runs/negative-proof-existing-2026-11-30T02-55-26-239Z/\n?? reports/phase-d-evidence-runs/run-20261130T025107120Z-Fu7JvT/\n?? reports/phase-d-evidence-runs/run-20261130T025431012Z-b1f6qr/\n?? reports/phase-d-evidence-runs/run-20261130T025449746Z-v8F4lN/\n?? reports/phase-d-evidence-runs/run-20261130T025508061Z-KhIK9N/\n?? reports/phase-d-evidence-runs/run-20261130T025526679Z-LJ82MC/\n?? reports/phase-d-evidence-runs/run-20261130T025526956Z-coKpzD/\n?? reports/phase-d-evidence-runs/run-20261130T025544932Z-VrDGaw/\n?? reports/phase-d-evidence-runs/run-20261130T025547880Z-7AtoQL/\n?? reports/phase-d-harness-hardening/negative-path-proof-2026-11-30T02-55-26-239Z/\n?? reports/phase-d-harness-hardening/receipt-independent-proof-r01-20261130T025107120Z.json\n?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-24-012Z/\n?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-30-689Z/\n?? reports/phase-d-harness-hardening/repeat-run-proof-2026-11-30T02-54-49-606Z.json\n?? reports/phase-d-harness-hardening/sentinel-2026-11-30T02-54-49-606Z/\n?? scripts/phase-d-post-commit-validation.mjs\n?? scripts/phase-d-receipt-remediation-validation.mjs",
+      "stderrTail": ""
+    }
+  ],
+  "outDir": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\remediation-validation-2026-11-30T02-54-30-689Z"
+}

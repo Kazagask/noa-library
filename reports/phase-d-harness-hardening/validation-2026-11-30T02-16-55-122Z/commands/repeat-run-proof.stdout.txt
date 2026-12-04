@@ -1,0 +1,3 @@
+REPEAT-PROOF PASS D:\CODE\noa-library\reports\phase-d-harness-hardening\repeat-run-proof-2026-11-30T02-17-15-034Z.json
+RUN1_EVIDENCE D:\CODE\noa-library\reports\phase-d-evidence-runs\run-20261130T021715180Z-93Dl0j
+RUN2_EVIDENCE D:\CODE\noa-library\reports\phase-d-evidence-runs\run-20261130T021733360Z-1a7jXv

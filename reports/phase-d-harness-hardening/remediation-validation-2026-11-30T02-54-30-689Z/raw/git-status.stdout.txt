@@ -1,0 +1,20 @@
+ M scripts/phase-d-evidence-harness-repeat-test.mjs
+ M scripts/phase-d-receipt-mapping-proof.mjs
+ M scripts/phase-d-second-batch.mjs
+?? reports/phase-d-evidence-runs/negative-proof-existing-2026-11-30T02-55-26-239Z/
+?? reports/phase-d-evidence-runs/run-20261130T025107120Z-Fu7JvT/
+?? reports/phase-d-evidence-runs/run-20261130T025431012Z-b1f6qr/
+?? reports/phase-d-evidence-runs/run-20261130T025449746Z-v8F4lN/
+?? reports/phase-d-evidence-runs/run-20261130T025508061Z-KhIK9N/
+?? reports/phase-d-evidence-runs/run-20261130T025526679Z-LJ82MC/
+?? reports/phase-d-evidence-runs/run-20261130T025526956Z-coKpzD/
+?? reports/phase-d-evidence-runs/run-20261130T025544932Z-VrDGaw/
+?? reports/phase-d-evidence-runs/run-20261130T025547880Z-7AtoQL/
+?? reports/phase-d-harness-hardening/negative-path-proof-2026-11-30T02-55-26-239Z/
+?? reports/phase-d-harness-hardening/receipt-independent-proof-r01-20261130T025107120Z.json
+?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-24-012Z/
+?? reports/phase-d-harness-hardening/remediation-validation-2026-11-30T02-54-30-689Z/
+?? reports/phase-d-harness-hardening/repeat-run-proof-2026-11-30T02-54-49-606Z.json
+?? reports/phase-d-harness-hardening/sentinel-2026-11-30T02-54-49-606Z/
+?? scripts/phase-d-post-commit-validation.mjs
+?? scripts/phase-d-receipt-remediation-validation.mjs

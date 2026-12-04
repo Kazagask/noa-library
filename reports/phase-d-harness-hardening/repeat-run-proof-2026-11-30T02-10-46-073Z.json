@@ -1,0 +1,182 @@
+{
+  "generatedAt": "2026-11-30T02:11:21.733Z",
+  "verdict": "PASS",
+  "harness": "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+  "harnessSha256": "66b4d19f6da4771b0395a12cf23dec0c5cfa195bc3ebb4ac7fc8ed5437868ff9",
+  "backup": {
+    "path": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "expectedSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+  },
+  "originalEvidence": {
+    "dir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence",
+    "fileCount": 15,
+    "digest": "aa01b89fdca7788340533f61ca23a1d436ee9ef5dfdc333959899d7dc8bbc543",
+    "unchanged": true
+  },
+  "redirectedTempRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp",
+  "runs": [
+    {
+      "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021046207Z-c77Gda",
+      "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-mQbr5B",
+      "qaRootRemoved": true,
+      "fileCount": 17,
+      "digest": "f0e7cd70b569a8c24eef9ab3154315229dc33e8e4470aaaab464ff2da3c644e2",
+      "stats": {
+        "SYNTHETIC PASS": 6,
+        "BLOCKED": 4,
+        "FAIL": 1
+      },
+      "stdoutTail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021046207Z-c77Gda\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-mQbr5B\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-repeat-proof-mMjyjN\\\\tmp\\\\noa-phase-d-qa-mQbr5B\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T021046207Z-c77Gda\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}",
+      "stderrTail": "(node:56128) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    },
+    {
+      "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021103773Z-O4np35",
+      "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-gDkLnF",
+      "qaRootRemoved": true,
+      "fileCount": 17,
+      "digest": "4c3826f4f2095c35ad0a38c1717219a47b3fcde2cc581d8fcb8da91e40beb02a",
+      "stats": {
+        "SYNTHETIC PASS": 6,
+        "BLOCKED": 4,
+        "FAIL": 1
+      },
+      "stdoutTail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021103773Z-O4np35\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-gDkLnF\nPREFLIGHT OK {\"qaRoot\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-repeat-proof-mMjyjN\\\\tmp\\\\noa-phase-d-qa-gDkLnF\",\"evidenceDir\":\"D:\\\\CODE\\\\noa-library\\\\reports\\\\phase-d-evidence-runs\\\\run-20261130T021103773Z-O4np35\",\"databases\":5}\nENG-01\tSYNTHETIC PASS\tAll growth data and personas are synthetic. Local SQLite only; Hosted D1 not verified.\nENG-02\tSYNTHETIC PASS\tSynthetic persona in isolated QA DB.\nENG-03\tSYNTHETIC PASS\tReal baseline was re-confirmed from a read-only R1550-derived QA copy, but the conflicting history input is synthetic; no REAL-DATA PASS claimed.\nENG-04\tSYNTHETIC PASS\tSynthetic injection fixture in isolated QA DB.\nENG-05\tBLOCKED\tFormal Persona revision/hash, item ledger, memory index, authority and archive cannot be compared without accessing formal data; authorization forbids that access. Harness opened only disposable QA temp DBs.\nENG-06\tSYNTHETIC PASS\tArchive/DR verified between two disposable QA DBs using synthetic fixture.\nENG-07\tSYNTHETIC PASS\tNon-NOA synthetic persona fixture; cannot count as real RPG PASS.\nRPG-01\tBLOCKED\tThe two real R1550 episodes, source event and receipt were observed via direct read and GM-audit recall; default player-view recall is filtered by cognition rules. Both records explicitly declare missing original dialogue/dice receipts and no independent original transcript exists. Historical retrieval terms are user-provided observations, not independently reproduced.\nRPG-02\tBLOCKED\tNo first-class authoritative Entity ID exists; the four real episodes are reachable by direct read and GM-audit recall but not by default player view. R1550 historical artifacts recorded memory.alias=0/memory.event=0 while a fresh HEAD import rebuilds indexes; this remains an engineering change, not historical evidence. No synthetic alias was created.\nRPG-03\tBLOCKED\tSamples are traceable, but no original user question list or complete independent Ground Truth exists for a REAL-DATA PASS.\nRPG-03B\tFAIL\tObserved this round in isolated QA copy: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\nSUMMARY {\"SYNTHETIC PASS\":6,\"BLOCKED\":4,\"FAIL\":1}",
+      "stderrTail": "(node:41072) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+    }
+  ],
+  "assertions": [
+    [
+      "second run used a different evidence dir",
+      "PASS"
+    ],
+    [
+      "second run did not delete or modify first-run evidence",
+      "PASS"
+    ],
+    [
+      "original 15 evidence files unchanged",
+      "PASS"
+    ],
+    [
+      "external R1550 backup unchanged and hash verified",
+      "PASS"
+    ],
+    [
+      "old fixed temp root canary survived",
+      "PASS"
+    ],
+    [
+      "unrelated temp/repo sentinel dirs untouched",
+      "PASS"
+    ],
+    [
+      "both QA temp roots removed from redirected temp root",
+      "PASS"
+    ],
+    [
+      "receipt historicalSourceScope present on 1559 receipts",
+      "PASS"
+    ],
+    [
+      "RPG-03B verdict remains FAIL; no case verdict was repaired",
+      "PASS"
+    ]
+  ],
+  "sentinelPaths": [
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir\\canary.json",
+    "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z",
+    "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z\\canary.json"
+  ],
+  "sentinelsBefore": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646074.2097,
+      "sha256": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+      "type": "file",
+      "size": 62,
+      "mtimeMs": 1796004646074.2097,
+      "sha256": "99f3dac83563b87089ea789a4a19c411fbac430e9da4112a8553b673e8cb1f69"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir\\canary.json",
+      "type": "file",
+      "size": 63,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": "270e32944bb2f677ecb6dd344578bfdc40d1248fa8d35e715c70dbcb8044f2e9"
+    },
+    {
+      "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": null
+    },
+    {
+      "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z\\canary.json",
+      "type": "file",
+      "size": 63,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": "70834a91b9d31be7746dc466f50fc3d86b5525875f979d83cfc22e954cd9813e"
+    }
+  ],
+  "sentinelsAfter": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646074.2097,
+      "sha256": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+      "type": "file",
+      "size": 62,
+      "mtimeMs": 1796004646074.2097,
+      "sha256": "99f3dac83563b87089ea789a4a19c411fbac430e9da4112a8553b673e8cb1f69"
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\unrelated-temp-dir\\canary.json",
+      "type": "file",
+      "size": 63,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": "270e32944bb2f677ecb6dd344578bfdc40d1248fa8d35e715c70dbcb8044f2e9"
+    },
+    {
+      "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z",
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": null
+    },
+    {
+      "path": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\sentinel-2026-11-30T02-10-46-073Z\\canary.json",
+      "type": "file",
+      "size": 63,
+      "mtimeMs": 1796004646075.2102,
+      "sha256": "70834a91b9d31be7746dc466f50fc3d86b5525875f979d83cfc22e954cd9813e"
+    }
+  ]
+}

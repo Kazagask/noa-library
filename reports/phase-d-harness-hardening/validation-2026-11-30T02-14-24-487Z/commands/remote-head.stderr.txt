@@ -1,0 +1,1 @@
+fatal: unable to access 'https://github.com/Kazagask/noa-library.git/': Recv failure: Connection was reset

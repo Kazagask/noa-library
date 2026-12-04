@@ -30,7 +30,7 @@ assert.equal(report.pass,true);
 assert.equal((await send('/api/health',undefined,null)).status,401);
 assert.equal((await send('/api/admin',{action:'overview'},null)).status,401);
 const methods = async (method,params,owner) => (await send('/mcp',{jsonrpc:'2.0',id:1,method,params},owner)).json();
-assert.equal((await methods('tools/list')).result.tools.length,20);
+assert.equal((await methods('tools/list')).result.tools.length,21);
 assert.equal((await methods('tools/call',{name:'state_read'},null)).error.code,-32001);
 const consoleRequest={name:'state_read',arguments:{campaignId:'demo',worldlineId:'wl-main'}};
 assert.equal((await send('/api/tools',consoleRequest,null)).status,401);

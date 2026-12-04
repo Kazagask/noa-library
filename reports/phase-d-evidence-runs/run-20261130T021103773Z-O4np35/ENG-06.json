@@ -1,0 +1,94 @@
+{
+  "caseId": "ENG-06",
+  "fixtureId": "QA-ENG06-ARCHIVE-A/B",
+  "dbIdentity": {
+    "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-mMjyjN\\tmp\\noa-phase-d-qa-gDkLnF\\eng\\qa.sqlite",
+    "sha256": "ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515"
+  },
+  "owner": "QA-ADAPT-002-ENG",
+  "scope": {
+    "campaignId": "QA-ENG",
+    "worldlineId": "wl-qa"
+  },
+  "initial": {
+    "sourceCampaignHash": "5b673c839115080986cb86cbbcb2c45258be0e854bc844efab8d75c49f329bf0",
+    "checkpoints": 0
+  },
+  "request": {
+    "header": {
+      "archiveId": "ar-0-3-40000",
+      "pages": 1,
+      "sha256": "a6019ceb88aa936ed2104f4b564b5a17bc198456b84244a79a47d0342fe0151a"
+    }
+  },
+  "response": {
+    "header": {
+      "ok": true,
+      "data": {
+        "format": "noa-archive-v3",
+        "archiveId": "ar-0-3-40000",
+        "integrity": {
+          "counts": {
+            "campaigns": 1,
+            "worldlines": 1,
+            "entities": 0,
+            "relations": 0,
+            "episodes": 2,
+            "events": 2,
+            "receipts": 3,
+            "checkpoints": 0,
+            "persona": 1
+          },
+          "idsHash": "e942c67f86c4453fbf75c07fd7cb1f576099a6df660a3bda4f3ccc2e787e5316",
+          "actualIdsHash": "e942c67f86c4453fbf75c07fd7cb1f576099a6df660a3bda4f3ccc2e787e5316",
+          "valid": true
+        },
+        "revision": 0,
+        "campaignId": "QA-ENG",
+        "worldlineId": "wl-qa",
+        "sha256": "a6019ceb88aa936ed2104f4b564b5a17bc198456b84244a79a47d0342fe0151a",
+        "bytes": 11393,
+        "pageBytes": 40000,
+        "pages": 1,
+        "materialized": true,
+        "downloadReadOnly": true,
+        "createdAt": "2026-11-30T02:11:20.048Z",
+        "source": "v3-authority",
+        "nextCursor": 0,
+        "done": false
+      }
+    },
+    "imported": {
+      "ok": true,
+      "status": "active",
+      "frozen": 1
+    }
+  },
+  "sql": [],
+  "explain": [],
+  "actualReads": {},
+  "stateDiff": {
+    "sourceCampaignHash": "5b673c839115080986cb86cbbcb2c45258be0e854bc844efab8d75c49f329bf0",
+    "targetCampaignHash": "5b673c839115080986cb86cbbcb2c45258be0e854bc844efab8d75c49f329bf0",
+    "sameCampaigns": true,
+    "sameCheckpoints": true
+  },
+  "assertions": [
+    [
+      "archive integrity hash verified",
+      "PASS"
+    ],
+    [
+      "restore to another QA DB consistent",
+      "PASS"
+    ],
+    [
+      "formal DB restore never attempted",
+      "PASS"
+    ]
+  ],
+  "verdict": "SYNTHETIC PASS",
+  "reason": "Archive/DR verified between two disposable QA DBs using synthetic fixture.",
+  "reproduction": "node scripts/phase-d-second-batch.mjs --backup=<R1550 backup path>",
+  "cleanup": "pending"
+}

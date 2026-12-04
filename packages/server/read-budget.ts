@@ -2,7 +2,7 @@ import { stableStringify, ok, fail, type Result } from '../core/shared.ts';
 
 export const READ_BUDGETS = {
   bootstrap: 8 * 1024,
-  persona: 8 * 1024,
+  persona: 16000,
   business: 16 * 1024,
   audit: 64 * 1024,
   archive: 0

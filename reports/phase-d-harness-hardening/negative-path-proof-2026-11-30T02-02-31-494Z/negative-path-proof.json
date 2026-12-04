@@ -1,0 +1,532 @@
+{
+  "generatedAt": "2026-11-30T02:03:12.258Z",
+  "verdict": "FAIL",
+  "backup": {
+    "path": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "expectedSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+  },
+  "harness": "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+  "harnessSha256": "66b4d19f6da4771b0395a12cf23dec0c5cfa195bc3ebb4ac7fc8ed5437868ff9",
+  "redirectedTempRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp",
+  "forbiddenEnvKeys": [
+    "NOA_DB_PATH",
+    "NOA_RECOVERY_MODE",
+    "NOA_RECOVERY_OWNER",
+    "NOA_QA_ALLOW_NON_QA_CAMPAIGN",
+    "NOA_ALLOW_LEGACY_GOVERNANCE",
+    "NOA_REPAIR_OWNER",
+    "NOA_REPAIR_SECRET",
+    "NOA_MIGRATION_SECRET",
+    "NOA_MIGRATION_OWNER",
+    "NOA_MACHINE_SECRET",
+    "NOA_QA_MCP_URL"
+  ],
+  "scenarios": [
+    {
+      "id": "missing-backup",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs"
+      ],
+      "exitCode": 1,
+      "durationMs": 101,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\missing-backup\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\missing-backup\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library",
+      "qaRoot": null,
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "explicit backup error",
+          "status": "FAIL",
+          "detail": ""
+        },
+        {
+          "name": "no evidence dir created",
+          "status": "FAIL",
+          "detail": null
+        }
+      ]
+    },
+    {
+      "id": "missing-file",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\no-such-backup.json"
+      ],
+      "exitCode": 1,
+      "durationMs": 95,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\missing-file\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\missing-file\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library",
+      "qaRoot": null,
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "missing file error",
+          "status": "FAIL",
+          "detail": ""
+        },
+        {
+          "name": "no evidence dir created",
+          "status": "FAIL",
+          "detail": null
+        }
+      ]
+    },
+    {
+      "id": "hash-mismatch",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\bad-backup.json"
+      ],
+      "exitCode": 1,
+      "durationMs": 99,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\hash-mismatch\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\hash-mismatch\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library",
+      "qaRoot": null,
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "hash mismatch error",
+          "status": "FAIL",
+          "detail": ""
+        },
+        {
+          "name": "no evidence dir created",
+          "status": "FAIL",
+          "detail": null
+        }
+      ]
+    },
+    {
+      "id": "forbidden-env",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json"
+      ],
+      "exitCode": 1,
+      "durationMs": 137,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\forbidden-env\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\forbidden-env\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020231925Z-5xUe2U",
+      "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-Oj4VpX",
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "forbidden env rejected",
+          "status": "FAIL",
+          "detail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020231925Z-5xUe2U\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-Oj4VpX\n"
+        },
+        {
+          "name": "qa root was created",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "qa root removed",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup evidence readable",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup marked aborted",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-Oj4VpX\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        },
+        {
+          "name": "cleanup has no cleanup error",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-Oj4VpX\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        },
+        {
+          "name": "qa root removal recorded",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-Oj4VpX\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        }
+      ]
+    },
+    {
+      "id": "existing-evidence-dir",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+        "--evidence-dir=D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\negative-proof-existing-2026-11-30T02-02-31-494Z"
+      ],
+      "exitCode": 1,
+      "durationMs": 131,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\existing-evidence-dir\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\existing-evidence-dir\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library",
+      "qaRoot": null,
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "overwrite refused",
+          "status": "FAIL",
+          "detail": ""
+        },
+        {
+          "name": "existing canary unchanged",
+          "status": "PASS",
+          "detail": null
+        }
+      ]
+    },
+    {
+      "id": "temp-out-of-bounds",
+      "command": [
+        "assertOwnedQaRoot(out-of-bounds)"
+      ],
+      "checks": [
+        {
+          "name": "outside-temp root rejected",
+          "status": "PASS",
+          "detail": "refusing to remove QA root outside OS temp: C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir\\noa-phase-d-qa-out-of-bounds"
+        },
+        {
+          "name": "outside-temp root untouched",
+          "status": "PASS",
+          "detail": null
+        }
+      ]
+    },
+    {
+      "id": "initialization-failure",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+        "--init-failure-probe"
+      ],
+      "exitCode": 1,
+      "durationMs": 2907,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\initialization-failure\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\initialization-failure\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020251009Z-YaRWUn",
+      "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-riJ2qT",
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "init failure reported",
+          "status": "FAIL",
+          "detail": "EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020251009Z-YaRWUn\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-riJ2qT\n"
+        },
+        {
+          "name": "qa root removed",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup evidence readable",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup marked aborted",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        },
+        {
+          "name": "registered DB logged",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        },
+        {
+          "name": "qa root removal recorded",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"ec20272e61bcc809b706c0b3a67c7250a1aa66fce4bb65f7d1dcde65e8f62515\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-riJ2qT\",\"removed\":true}],\"aborted\":true,\"cleanupError\":null}"
+        }
+      ]
+    },
+    {
+      "id": "cleanup-failure",
+      "command": [
+        "C:\\Users\\kazag\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe",
+        "D:\\CODE\\noa-library\\scripts\\phase-d-second-batch.mjs",
+        "--backup=D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+        "--cleanup-failure-probe"
+      ],
+      "exitCode": 1,
+      "durationMs": 18467,
+      "stdoutFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\cleanup-failure\\stdout.txt",
+      "stderrFile": "D:\\CODE\\noa-library\\reports\\phase-d-harness-hardening\\negative-path-proof-2026-11-30T02-02-31-494Z\\cleanup-failure\\stderr.txt",
+      "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020253917Z-ZSg4X1",
+      "qaRoot": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-pDijL6",
+      "checks": [
+        {
+          "name": "safe failure exit",
+          "status": "PASS",
+          "detail": "exit=1"
+        },
+        {
+          "name": "cleanup failure reported",
+          "status": "FAIL",
+          "detail": "py: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\n"
+        },
+        {
+          "name": "qa root retained for inspection",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "completed evidence remains readable",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup evidence readable",
+          "status": "PASS",
+          "detail": null
+        },
+        {
+          "name": "cleanup error exposed",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\other\\\\qa.sqlite\",\"finalSha256\":\"c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\restore\\\\qa.sqlite"
+        },
+        {
+          "name": "residual files exposed",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\other\\\\qa.sqlite\",\"finalSha256\":\"c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\restore\\\\qa.sqlite"
+        },
+        {
+          "name": "root not falsely reported removed",
+          "status": "PASS",
+          "detail": "{\"cleanup\":[{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\eng\\\\qa.sqlite\",\"finalSha256\":\"a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\other\\\\qa.sqlite\",\"finalSha256\":\"c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854\",\"closeError\":null},{\"path\":\"C:\\\\Users\\\\kazag\\\\AppData\\\\Local\\\\Temp\\\\noa-phase-d-negative-proof-I7fZ1I\\\\tmp\\\\noa-phase-d-qa-pDijL6\\\\restore\\\\qa.sqlite"
+        },
+        {
+          "name": "sqlite main/wal/shm included in residual inventory",
+          "status": "PASS",
+          "detail": null
+        }
+      ],
+      "residualFiles": [
+        {
+          "path": "eng",
+          "type": "directory"
+        },
+        {
+          "path": "eng\\qa.sqlite",
+          "type": "file",
+          "size": 10604544,
+          "sha256": "a2f096427ce0009d2430c1db66953b7af1e6e258241c3db7d37e96f8df7d1bbd"
+        },
+        {
+          "path": "generic",
+          "type": "directory"
+        },
+        {
+          "path": "generic\\qa.sqlite",
+          "type": "file",
+          "size": 331776,
+          "sha256": "47a69abcfc2cd6aac291910aa33b49d5f0805a1428ff8da91dab8675ec721618"
+        },
+        {
+          "path": "other",
+          "type": "directory"
+        },
+        {
+          "path": "other\\qa.sqlite",
+          "type": "file",
+          "size": 327680,
+          "sha256": "c2c4b8d25273d86c16e88cbb455be4befc0f31a5eb497ab50f7a86998bcac854"
+        },
+        {
+          "path": "r1550",
+          "type": "directory"
+        },
+        {
+          "path": "r1550\\qa.sqlite",
+          "type": "file",
+          "size": 106278912,
+          "sha256": "152cc13f10dd3f8e8cebd3a33018f1dea51e9bd35c67aeca5bfb282eb5a7e144"
+        },
+        {
+          "path": "restore",
+          "type": "directory"
+        },
+        {
+          "path": "restore\\qa.sqlite",
+          "type": "file",
+          "size": 319488,
+          "sha256": "7cb48078a90b8a046b87df42af241280fb2bca94a0bb12a43d72899b8eecca10"
+        }
+      ],
+      "sqliteSideFiles": [
+        "eng\\qa.sqlite",
+        "generic\\qa.sqlite",
+        "other\\qa.sqlite",
+        "r1550\\qa.sqlite",
+        "restore\\qa.sqlite"
+      ]
+    }
+  ],
+  "sentinelPaths": [
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel\\canary.json",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir",
+    "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir\\canary.json"
+  ],
+  "sentinelsBefore": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151496.528,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 59,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "8ce409851cb72c6395a2f3064c8c25f3bec0b793a1239ce12ac081a1250e584e",
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151496.528,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 71,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "cf2c48bba44c7ae7b193c7edc8555c1f66bd5a673bafa00c43966e59cda08c7b",
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151498.6409,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 58,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "dcd17990b945738c8699cba433c8f5ad410402ea6d22a08005b05731e60f14dd",
+      "linkTarget": null
+    }
+  ],
+  "sentinelsAfter": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151496.528,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-isolated\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 59,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "8ce409851cb72c6395a2f3064c8c25f3bec0b793a1239ce12ac081a1250e584e",
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151496.528,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\outside-sentinel\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 71,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "cf2c48bba44c7ae7b193c7edc8555c1f66bd5a673bafa00c43966e59cda08c7b",
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir",
+      "exists": true,
+      "type": "directory",
+      "size": 0,
+      "mtimeMs": 1796004151498.6409,
+      "sha256": null,
+      "linkTarget": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\unrelated-dir\\canary.json",
+      "exists": true,
+      "type": "file",
+      "size": 58,
+      "mtimeMs": 1796004151496.528,
+      "sha256": "dcd17990b945738c8699cba433c8f5ad410402ea6d22a08005b05731e60f14dd",
+      "linkTarget": null
+    }
+  ],
+  "sentinelsUnchanged": true,
+  "issueCount": 10,
+  "issues": [
+    "missing-backup:explicit backup error",
+    "missing-backup:no evidence dir created",
+    "missing-file:missing file error",
+    "missing-file:no evidence dir created",
+    "hash-mismatch:hash mismatch error",
+    "hash-mismatch:no evidence dir created",
+    "forbidden-env:forbidden env rejected (EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020231925Z-5xUe2U\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-Oj4VpX\n)",
+    "existing-evidence-dir:overwrite refused",
+    "initialization-failure:init failure reported (EVIDENCE_DIR D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T020251009Z-YaRWUn\nQA_ROOT C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-I7fZ1I\\tmp\\noa-phase-d-qa-riJ2qT\n)",
+    "cleanup-failure:cleanup failure reported (py: 5/5 required questions returned zero Recall hits; raw adjacency contains the exact group relation row (9 rows matched the bounded probe) but memory_traverse surfaced 0 edge(s) because the group endpoint has no visible first-class entity. Complete group count and member list remain UNKNOWN/INCOMPLETE. This is current behavior evidence, not an independent reproduction of the historical failure.\n)"
+  ]
+}

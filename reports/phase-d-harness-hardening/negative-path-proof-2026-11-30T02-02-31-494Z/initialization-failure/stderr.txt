@@ -1,0 +1,5 @@
+PHASE-D-SECOND-BATCH-ABORT Error: injected initialization failure probe after first DB creation
+    at main (file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:997:38)
+    at file:///D:/CODE/noa-library/scripts/phase-d-second-batch.mjs:1099:3
+(node:40080) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

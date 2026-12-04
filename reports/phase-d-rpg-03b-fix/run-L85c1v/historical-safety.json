@@ -1,0 +1,11 @@
+{
+  "head": "437a4d3fc14994e477643485eeaf9fec6f9f7351",
+  "worktreeStatus": "M apps/sites/src/storage-v3.js\n?? apps/sites/src/world-extension-chat-group.js\n?? docs/noa-adapt-002-rpg-03b-root-cause.md\n?? reports/phase-d-rpg-03b-fix/\n?? reports/phase-d-rpg-03b-rca/\n?? scripts/phase-d-rpg-03b-golden-acceptance.mjs\n?? scripts/phase-d-rpg-03b-rca.mjs\n?? tests/noa-adapt-002-rpg-03b-chat-group.test.ts",
+  "historicalEvidenceBaseline": "673c107be4191b737c3c71d60847b1858b7e36d6",
+  "historicalEvidenceGitDiffExit": 0,
+  "historicalEvidenceFileCount": 15,
+  "historicalRpg03bVerdict": "FAIL",
+  "groundTruthUnmodified": true,
+  "formalArchiveUnmodified": true,
+  "backupSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+}

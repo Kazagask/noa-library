@@ -1,0 +1,22 @@
+{
+  "sourceFile": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+  "sourceSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+  "sourceDocumentSha256": "15a342d16ab53c4ac572f7881a239e778fc235d73bed39e200eebb4ec0b6a51e",
+  "transformedDocumentSha256": "a0042d6f2a512e7a4124267cf298c0f46e683ecba3048893396248fa1cf9e637",
+  "mapping": {
+    "owner": "QA-ADAPT-002-R1550",
+    "campaign": "SAVE-481 -> QA-R1550",
+    "worldline": "wl-main -> wl-qa",
+    "altWorldline": "wl-qa-alt",
+    "preserved": [
+      "episode/relation/event/receipt IDs",
+      "sourceEventId",
+      "sourceRef strings",
+      "all document bodies except scope fields"
+    ],
+    "addedField": "historicalSourceScope on events/receipts/memory docs",
+    "receiptScopesAdded": 1559,
+    "note": "Namespace remap only; no fact or sourceRef content was rewritten. This is a derived QA copy, not the formal archive."
+  },
+  "sourceVersion": "99"
+}

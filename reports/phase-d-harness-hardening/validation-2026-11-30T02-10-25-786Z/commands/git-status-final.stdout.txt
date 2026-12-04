@@ -1,0 +1,9 @@
+ M scripts/phase-d-second-batch.mjs
+?? docs/noa-adapt-002-phase-d-evidence-harness-hardening.md
+?? docs/noa-adapt-002-phase-d-harness-validation.md
+?? reports/phase-d-evidence-runs/
+?? reports/phase-d-harness-hardening/
+?? scripts/phase-d-evidence-harness-repeat-test.mjs
+?? scripts/phase-d-harness-final-validation.mjs
+?? scripts/phase-d-harness-negative-path-proof.mjs
+?? scripts/phase-d-receipt-mapping-proof.mjs

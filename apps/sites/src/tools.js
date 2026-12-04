@@ -43,7 +43,7 @@ const definitions = {
   vault_compact:['检查可安全回收的分片。',{dryRun:bool},[]],
   vault_migrate:['校验旧库哈希并迁移到 V2。',{expectedHash:str,expectedVersion:int,dryRun:bool},['expectedHash','expectedVersion'],true],
   qa_create:['创建隔离合成 QA Campaign。',{},scope,true],
-  archive_export:['所有者全库备份，省略 page/cursor 返回清单，从 0 开始分页获取 base64、逐页原始字节 SHA-256 与总 SHA-256。',{cursor:int,page:int,pageBytes:int,archiveId:str},[]],
+  archive_export:['所有者全库备份。首次调用为授权物化（写入分片），后续 page/cursor 为只读下载；materialize=false 时绝不隐式物化。',{cursor:int,page:int,pageBytes:int,archiveId:str,materialize:{type:'boolean'}},[]],
   runtime_init: ['显式创建新随机流，持久化种子和 cursor=0。没有检定。',{...revision,...idem},[...scope,'expectedRevision','idempotencyKey'],initializeRng],
   campaign_list: ['列出正式及 DEMO Campaign 与当前世界线。', {}, []],
   campaign_import: ['导入四份 SAVE-481 GitHub 原始 blob。默认只检查；dryRun=false 正式迁移。', {sources:obj,dryRun:bool}, [...scope,'sources'], importCampaign],
@@ -57,9 +57,10 @@ const definitions = {
   state_commit: ['用 expectedRevision 原子提交状态，必须读取回执。', {...revision,...idem,changes:obj,resolution:{type:'string',enum:['state-authoritative','memory-authoritative']},reason:str}, ['expectedRevision','changes','idempotencyKey'], ops.commitState],
   memory_recall: ['按世界线、角色认知及时间检索记忆，返回来源。',{...view,query:str,cursor:int,limit:{type:'integer',minimum:1,maximum:100}},['query']],
   memory_traverse: ['检索当前视角可见的 1–4 跳关系子图。',{...view,start:str,hops:{type:'integer',minimum:1,maximum:4}},['start']],
+  extension_refresh: ['从当前权威状态重建 Chat Group World Extension 对象与索引（幂等，仅派生数据）。',{...scope},['campaignId','worldlineId']],
   memory_record: ['记录实体、关系或情景。请提供来源事件 ID。',{...idem,kind,data:obj},['kind','data','idempotencyKey'],ops.recordMemory],
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
-  runtime_execute: ['执行一项 Mulberry32 检定，原子推进 RNG cursor。',{...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','idempotencyKey'],ops.executeRoll],
+  runtime_execute: ['执行一项 Mulberry32 检定并原子推进 RNG。显式 expectedRevision 校验客户端观察版本；已认证隔离 V3 旧客户端可省略，由服务端取执行时版本。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint]
 };
 
@@ -67,19 +68,24 @@ const definitions = {
 for (const reg of registryFor('sites')) {
   for (const name of reg.aliases) {
     const entry=definitions[name];
-    if (entry) { entry[1]=reg.schema; if (reg.required?.length) entry[2]=reg.required; }
+    if (entry) { entry[1]=reg.schema; if (reg.required?.length) entry[2]=name==='runtime_execute' ? reg.required.filter(key=>key!=='expectedRevision') : reg.required; }
     else definitions[name]=[reg.description,reg.schema,reg.required ?? [],null];
   }
 }
 
+// Registry-backed tools advertise exactly the schema used by validation.
+// Legacy `common` fields are only injected into platform-specific tools that
+// the registry does not own; otherwise tools/list and tools/call diverge.
+const registryNames = new Set(registryFor('sites').flatMap(tool => [...tool.aliases, tool.canonical]));
 export const tools = Object.entries(definitions).map(([name,[description,properties,required,execute]]) => ({
-  name,description,inputSchema:{type:'object',properties:{...common,...properties},required,additionalProperties:false},
+  name,description,inputSchema:{type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false},
   annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['campaign_import','event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
 }));
 const toolByName = new Map(tools.map(tool => [tool.name,tool]));
 
 export function verifyToolArguments(name,raw) {
-  if (registryFor('sites').some(reg => reg.aliases.includes(name) || reg.canonical === name)) {
+  // Sites alone advertises the legacy omission. The Worker enforces its scope.
+  if (name!=='runtime_execute' && registryFor('sites').some(reg => reg.aliases.includes(name) || reg.canonical === name)) {
     const checked=validateRegistryArgs(name,raw);
     return checked.ok ? null : {ok:false,code:checked.code,message:checked.message,details:checked.details};
   }

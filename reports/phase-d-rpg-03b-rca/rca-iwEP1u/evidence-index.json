@@ -1,0 +1,29 @@
+{
+  "generatedAt": "2026-11-30T03:12:25.862Z",
+  "verdict": "ROOT_CAUSE_SUPPORTED",
+  "outputDir": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u",
+  "files": {
+    "baseline": {
+      "path": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u\\baseline.json",
+      "sha256": "7bf14f97f7923b9bec32506f759b4a9c4b9612b2baf43b9758b092f4518a4e7d"
+    },
+    "callChain": {
+      "path": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u\\call-chain.json",
+      "sha256": "84f2e0c3043d09bb3c570d7350e67d21772113f12a0b06e0092d98c3aaeda67f"
+    },
+    "replay": {
+      "path": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u\\recall-traverse-replay.json",
+      "sha256": "4bc2e994b0b1c5ba648b3502d2d9fd75dc4e38968eeb01561d04886902c6ec47"
+    },
+    "scopeImpact": {
+      "path": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u\\scope-impact.json",
+      "sha256": "395314a6676774cd7840b5c3f97c2779879b73e15065521f17254aa46a7c1028"
+    },
+    "memberProjection": {
+      "path": "reports\\phase-d-rpg-03b-rca\\rca-iwEP1u\\member-projection.json",
+      "sha256": "749dd2aa2106f2aaac1047ed9827d70b8ee6015f63bdcc3176f8ace01e31b07d"
+    }
+  },
+  "script": "scripts\\phase-d-rpg-03b-rca.mjs",
+  "scriptSha256": "23055a097863a6ddf45a42ff74102968eac9fbfea5afbc6cee3df38c985e7d2c"
+}

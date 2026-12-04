@@ -1,0 +1,35 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1\\eng\\qa.sqlite",
+      "finalSha256": "368a60a59f94514704d52ea0ecd43f71a2addad75e4d171b54d6e4bfce26d1e6",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1\\other\\qa.sqlite",
+      "finalSha256": "c5537761ac456873a6453abc9fe68b0a2325b11d4cff014ae0f3206fa5c041e2",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1\\restore\\qa.sqlite",
+      "finalSha256": "d758727af94fe4c64c077cee6483df02d16edc01083ee18f076f790bb5214d04",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1\\generic\\qa.sqlite",
+      "finalSha256": "e2a367e7ff9a57482e976c0c10673508d53f71e96e1e484a99924f1631082d5a",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1\\r1550\\qa.sqlite",
+      "finalSha256": "37eeb57331fa47bfefcb0f521894177f665b3d60bedec8cbdb2392a9138c613b",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-repeat-proof-NBIyW8\\tmp\\noa-phase-d-qa-NX9nH1",
+      "removed": true
+    }
+  ],
+  "aborted": false,
+  "cleanupError": null
+}

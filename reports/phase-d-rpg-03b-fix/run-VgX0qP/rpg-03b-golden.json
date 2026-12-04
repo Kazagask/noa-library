@@ -1,0 +1,427 @@
+{
+  "caseId": "RPG-03B-GOLDEN",
+  "backupSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+  "scope": {
+    "campaignId": "QA-R1550",
+    "worldlineId": "wl-qa"
+  },
+  "owner": "QA-ADAPT-002-RPG03B-GOLDEN",
+  "authorizedViewerMap": {
+    "person.player": [
+      "xiao_yan"
+    ]
+  },
+  "originalVerdict": "FAIL",
+  "verdicts": {
+    "historicalVerdict": "FAIL",
+    "newVerdict": "REVIEW_REQUIRED",
+    "historicalVerdictUnchanged": true,
+    "noFormalDataAccess": true
+  },
+  "cases": [
+    {
+      "query": "有几个群聊？",
+      "originalHits": 0,
+      "fixedHits": 0,
+      "fixedHitSummary": [],
+      "coverage": {
+        "query": "有几个群聊？",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 4,
+        "scanned": 0,
+        "returned": 0,
+        "truncated": false,
+        "keywordMiss": true,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "诸天万界聊天群有几个人？",
+      "originalHits": 0,
+      "fixedHits": 0,
+      "fixedHitSummary": [],
+      "coverage": {
+        "query": "诸天万界聊天群有几个人？",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 4,
+        "scanned": 0,
+        "returned": 0,
+        "truncated": false,
+        "keywordMiss": true,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "诸天万界聊天群有哪些成员？",
+      "originalHits": 0,
+      "fixedHits": 0,
+      "fixedHitSummary": [],
+      "coverage": {
+        "query": "诸天万界聊天群有哪些成员？",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 4,
+        "scanned": 0,
+        "returned": 0,
+        "truncated": false,
+        "keywordMiss": true,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "诺娅在群里是什么身份？",
+      "originalHits": 0,
+      "fixedHits": 0,
+      "fixedHitSummary": [],
+      "coverage": {
+        "query": "诺娅在群里是什么身份？",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 4,
+        "scanned": 0,
+        "returned": 0,
+        "truncated": false,
+        "keywordMiss": true,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "萧炎和五条悟是否属于同一个群聊？",
+      "originalHits": 0,
+      "fixedHits": 0,
+      "fixedHitSummary": [],
+      "coverage": {
+        "query": "萧炎和五条悟是否属于同一个群聊？",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 4,
+        "scanned": 0,
+        "returned": 0,
+        "truncated": false,
+        "keywordMiss": true,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "诸天万界聊天群",
+      "originalHits": null,
+      "fixedHits": 2,
+      "fixedHitSummary": [
+        {
+          "kind": "extension",
+          "id": "biz-chat-group-7281080cd918",
+          "title": "诸天万界聊天群",
+          "match": "alias",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "text": "业务对象 诸天万界聊天群；已知恢复成员(7): 韩立、方源、叶凡、五条悟、两面宿傩、澪、灶门炭治郎；member_list_complete=false；sourceState成员(6): 韩立、方源、叶凡、五条悟、两面宿傩、澪；待处理事件: MULTIVERSE-GROUP-1-TANJIRO-01"
+        },
+        {
+          "kind": "episode",
+          "id": "ep-GROUP-RESEARCH-SHARE-01",
+          "title": "诸天研讨·进化与领域",
+          "match": "tier",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "text": "萧炎在诸天万界聊天群分享抽象生命进化临界条件理论及DOMAIN非保密成果：断界·伏魔御厨子、万象天域、君临天下、方寸乾坤（毫米级、双路并行）。仅公开理论假说：破坏可能是达到临界条件的手段而非目的，稳定供能、外部能量调节和反馈控制可能降低本源损耗；适用范围待独立验证。不分享MEDUSA合作方、个体血脉、进化结果、观测档案或未经共同授权的专有技术。宿傩提出多术式并行稳定性问题；五条悟提出选择性必中；韩立提出领域炼丹；方源提出生命极限与衰老；叶凡区分返祖与创造新潜力；澪认可保留自我的进化理念。诺娅提醒群规。"
+        }
+      ],
+      "coverage": {
+        "query": "诸天万界聊天群",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 8,
+        "scanned": 3,
+        "returned": 2,
+        "truncated": true,
+        "keywordMiss": false,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "一群",
+      "originalHits": null,
+      "fixedHits": 2,
+      "fixedHitSummary": [
+        {
+          "kind": "extension",
+          "id": "biz-chat-group-7281080cd918",
+          "title": "诸天万界聊天群",
+          "match": "alias",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "text": "业务对象 诸天万界聊天群；已知恢复成员(7): 韩立、方源、叶凡、五条悟、两面宿傩、澪、灶门炭治郎；member_list_complete=false；sourceState成员(6): 韩立、方源、叶凡、五条悟、两面宿傩、澪；待处理事件: MULTIVERSE-GROUP-1-TANJIRO-01"
+        },
+        {
+          "kind": "episode",
+          "id": "ep-LI-FEIYU-TANJIRO-COUNCIL-01",
+          "title": "厉飞雨·沉思与诸天议魂",
+          "match": "tier",
+          "sourceEventId": "LI-FEIYU-TANJIRO-COUNCIL-01",
+          "text": "厉飞雨要求白袍安静，药尘一星斗圣接受同世界兜底请求在途未抵达。炭治郎自主入诸天一群，讨论明镜问魂与净业归元的可逆温和方向，无实际搜魂或炼化；5分钟回气120MP。"
+        }
+      ],
+      "coverage": {
+        "query": "一群",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 7,
+        "scanned": 2,
+        "returned": 2,
+        "truncated": false,
+        "keywordMiss": false,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "韩立",
+      "originalHits": null,
+      "fixedHits": 1,
+      "fixedHitSummary": [
+        {
+          "kind": "extension",
+          "id": "biz-person-b206455e22a4",
+          "title": "韩立",
+          "match": "alias",
+          "sourceEventId": null,
+          "text": "韩立：群 诸天万界聊天群 的已知恢复成员引用；成员角色为 restored_member。"
+        }
+      ],
+      "coverage": {
+        "query": "韩立",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 18,
+        "scanned": 7,
+        "returned": 1,
+        "truncated": true,
+        "keywordMiss": false,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    },
+    {
+      "query": "灶门炭治郎",
+      "originalHits": null,
+      "fixedHits": 2,
+      "fixedHitSummary": [
+        {
+          "kind": "extension",
+          "id": "biz-person-cf70787be5fa",
+          "title": "灶门炭治郎",
+          "match": "alias",
+          "sourceEventId": null,
+          "text": "灶门炭治郎：群 诸天万界聊天群 的已知恢复成员引用；成员角色为 restored_member。"
+        },
+        {
+          "kind": "episode",
+          "id": "ep-GROUP-SPRING-DREAMS-RELAY-V1",
+          "title": "诸天群·诸天万界的黎明",
+          "match": "tier",
+          "sourceEventId": "GROUP-SPRING-DREAMS-RELAY-V1",
+          "text": "萧炎主动邀请诸天群观看金曦灵泉营地畅谈理想的片段。诺娅以现有信息交流渠道转播经在场者同意的非保密对话，仅分享萧炎宣言及众人愿望，不公开营地坐标、阵法、科研、实力或私人隐秘。群内韩立、方源、叶凡、五条悟、两面宿傩、澪、灶门炭治郎可见；未跨界传物传功召唤，不建立同行契约或数值奖励。零剧情时间、资源、随机变化。"
+        }
+      ],
+      "coverage": {
+        "query": "灶门炭治郎",
+        "campaignId": "QA-R1550",
+        "worldlineId": "wl-qa",
+        "viewer": "person.player",
+        "rowsRead": 7,
+        "scanned": 2,
+        "returned": 2,
+        "truncated": false,
+        "keywordMiss": false,
+        "compatibility": "bounded-LIKE",
+        "cursor": "recall-v1"
+      }
+    }
+  ],
+  "groupId": "biz-chat-group-7281080cd918",
+  "traverse": {
+    "edges": [
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-b206455e22a4:extrel-chat-group-member-b5d146e05842",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-b206455e22a4",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-b5d146e05842",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-245a9e9c5f6b:extrel-chat-group-member-853667feffa7",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-245a9e9c5f6b",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-853667feffa7",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-5e3b5cda1660:extrel-chat-group-member-e256ee45e0f4",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-5e3b5cda1660",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-e256ee45e0f4",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-b79220542bca:extrel-chat-group-member-b38bd00fc8c0",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-b79220542bca",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-b38bd00fc8c0",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-8ef9dde1e23f:extrel-chat-group-member-49cc1fafd92d",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-8ef9dde1e23f",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-49cc1fafd92d",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-47353b60ed55:extrel-chat-group-member-6adf3ee21fea",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-47353b60ed55",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-6adf3ee21fea",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      },
+      {
+        "key": "biz-chat-group-7281080cd918->biz-person-cf70787be5fa:extrel-chat-group-member-3ea1fd56a883",
+        "from": "biz-chat-group-7281080cd918",
+        "to": "biz-person-cf70787be5fa",
+        "hop": 1,
+        "relationId": "extrel-chat-group-member-3ea1fd56a883",
+        "derived": true,
+        "sourceRef": {
+          "tool": "world_extension/chat_group",
+          "campaignId": "QA-R1550",
+          "worldlineId": "wl-qa",
+          "sourcePath": "state.extension.business.chat_group.restored_members",
+          "sourceEventId": "GROUP-RESEARCH-SHARE-01",
+          "historicalSourceScope": null
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "biz-chat-group-7281080cd918"
+      },
+      {
+        "id": "biz-person-b206455e22a4"
+      },
+      {
+        "id": "biz-person-245a9e9c5f6b"
+      },
+      {
+        "id": "biz-person-5e3b5cda1660"
+      },
+      {
+        "id": "biz-person-b79220542bca"
+      },
+      {
+        "id": "biz-person-8ef9dde1e23f"
+      },
+      {
+        "id": "biz-person-47353b60ed55"
+      },
+      {
+        "id": "biz-person-cf70787be5fa"
+      }
+    ],
+    "viewer": "person.player"
+  },
+  "denied": {
+    "recallHits": 0,
+    "traverseEdges": 0
+  },
+  "gm": {
+    "hits": [
+      {
+        "kind": "extension",
+        "id": "biz-chat-group-7281080cd918",
+        "text": "业务对象 诸天万界聊天群；已知恢复成员(7): 韩立、方源、叶凡、五条悟、两面宿傩、澪、灶门炭治郎；member_list_complete=false；sourceState成员(6): 韩立、方源、叶凡、五条悟、两面宿傩、澪；待处理事件: MULTIVERSE-GROUP-1-TANJIRO-01"
+      },
+      {
+        "kind": "episode",
+        "id": "ep-GROUP-RESEARCH-SHARE-01",
+        "text": "萧炎在诸天万界聊天群分享抽象生命进化临界条件理论及DOMAIN非保密成果：断界·伏魔御厨子、万象天域、君临天下、方寸乾坤（毫米级、双路并行）。仅公开理论假说：破坏可能是达到临界条件的手段而非目的，稳定供能、外部能量调节和反馈控制可能降低本源损耗；适用范围待独立验证。不分享MEDUSA合作方、个体血脉、进化结果、观测档案或未经共同授权的专有技术。宿傩提出多术式并行稳定性问题；五条悟提出选择性必中；韩立提出领域炼丹；方源提出生命极限与衰老；叶凡区分返祖与创造新潜力；澪认可保留自我的进化理念。诺娅提醒群规。"
+      }
+    ]
+  },
+  "projection": {
+    "historicalBusinessCount": 7,
+    "historicalSourceCount": 6,
+    "businessComplete": false,
+    "sourceComplete": false,
+    "businessAlias": "一群",
+    "preservedDifference": [
+      "灶门炭治郎"
+    ],
+    "pendingEvent": "MULTIVERSE-GROUP-1-TANJIRO-01"
+  }
+}

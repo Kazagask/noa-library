@@ -1,0 +1,17 @@
+{
+  "generatedAt": "2026-11-30T04:56:31.446Z",
+  "runDir": "reports\\phase-d-rpg-03b-fix\\run-L85c1v",
+  "verdict": "GOLDEN ACCEPTANCE PASS (isolated QA fixture; independent review required)",
+  "files": {
+    "golden": {
+      "path": "reports\\phase-d-rpg-03b-fix\\run-L85c1v\\rpg-03b-golden.json",
+      "sha256": "c75e4b9440de5819b4ad2a9662cf21704ba031a95b5ff76b77ce37585a97b045"
+    },
+    "safety": {
+      "path": "reports\\phase-d-rpg-03b-fix\\run-L85c1v\\historical-safety.json",
+      "sha256": "0ddf963b94e46572dfb04a1083fa48e33f9afaca38480ed8e09c4609a1ac0481"
+    }
+  },
+  "script": "scripts\\phase-d-rpg-03b-golden-acceptance.mjs",
+  "scriptSha256": "c14dba18d7545a76a282436ff82cd0ab1a6550c10eaf7651b124c25d70de44be"
+}

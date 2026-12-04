@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-11-30T02:12:53.410Z",
+  "verdict": "PASS",
+  "backup": {
+    "path": "D:\\CODE\\noa-library\\backups\\R1550\\noa-library-backup.json",
+    "sha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3",
+    "expectedSha256": "80babb0ba6e5cab6166558c7dc1120791477a557f0508dda2b2b104823eb36f3"
+  },
+  "evidenceDir": "D:\\CODE\\noa-library\\reports\\phase-d-evidence-runs\\run-20261130T021235014Z-0L9run",
+  "mapping": {
+    "from": {
+      "campaignId": "SAVE-481",
+      "worldlineId": "wl-main"
+    },
+    "to": {
+      "campaignId": "QA-R1550",
+      "worldlineId": "wl-qa"
+    }
+  },
+  "summary": {
+    "totalOriginal": 1559,
+    "totalTransformed": 1559,
+    "traversed": 1559,
+    "verified": 1559,
+    "missing": 0,
+    "errors": 0,
+    "unverified": 0,
+    "duplicateOriginalIds": 0,
+    "duplicateTransformedIds": 0,
+    "duplicateTransformedKeys": 0,
+    "extraTransformedKeys": 0,
+    "digest": "e7820f8d064a3818a827dafc113586814ed519aeeb4cbff99050bb4e3388bc8c"
+  },
+  "recomputedSummaryDigest": "e7820f8d064a3818a827dafc113586814ed519aeeb4cbff99050bb4e3388bc8c",
+  "checkedReceipts": 1559,
+  "issueCount": 0,
+  "issues": [],
+  "note": "Source scope is derived from each original receipt campaignId/worldlineId and the SAVE-481 -> QA-R1550 / wl-main -> wl-qa mapping, not filled unconditionally."
+}

@@ -1,0 +1,1 @@
+NEGATIVE-PATH-PROOF PASS D:\CODE\noa-library\reports\phase-d-harness-hardening\negative-path-proof-2026-11-30T02-15-39-429Z\negative-path-proof.json

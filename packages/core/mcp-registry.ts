@@ -9,29 +9,39 @@ export interface RegistryTool {
 const obj = { type: 'object' };
 const str = { type: 'string' };
 const int = { type: 'integer', minimum: 0 };
+const cursorValue = { type: ['integer', 'string'] };
 const scopeFields = { campaignId: str, worldlineId: str };
 const idem = { idempotencyKey: { type: 'string', pattern: '^[a-zA-Z0-9_.:-]{4,128}$' } };
 
 /** Node 与 Sites 共用的声明式工具注册表：名称/Schema/权限/后端唯一来源。 */
 export const MCP_REGISTRY: RegistryTool[] = [
-  { canonical: 'session.bootstrap', aliases: ['session_bootstrap'], scope: 'read', backends: ['node', 'sites'], description: '恢复最小冷启动上下文', schema: { ...scopeFields, viewer: str, maxChars: int, maxBytes: int, asOf: str } },
+  { canonical: 'session.bootstrap', aliases: ['session_bootstrap'], scope: 'read', backends: ['node', 'sites'], description: '恢复最小冷启动上下文', schema: { ...scopeFields, viewer: str, maxChars: int, maxBytes: int, asOf: str, limit: int } },
   { canonical: 'session.recover', aliases: ['session_recover'], scope: 'read', backends: ['node', 'sites'], description: '轻量事务恢复', schema: { ...scopeFields, limit: int, maxBytes: int } },
-  { canonical: 'persona.load', aliases: ['persona_load'], scope: 'read', backends: ['node', 'sites'], description: '读取诺娅人格', schema: { maxBytes: int } },
-  { canonical: 'state.read', aliases: ['state_read'], scope: 'read', backends: ['node', 'sites'], description: '读取权威状态或业务分片', schema: { ...scopeFields, section: str, paths: { type: 'array' }, maxBytes: int, cursor: int }, required: [] },
-  { canonical: 'state.commit', aliases: ['state_commit'], scope: 'write', backends: ['node'], description: '原子提交状态', schema: { ...scopeFields, expectedRevision: int, changes: obj, ...idem }, required: ['expectedRevision', 'changes', 'idempotencyKey'] },
-  { canonical: 'memory.recall', aliases: ['memory_recall'], scope: 'read', backends: ['node', 'sites'], description: '按认知权限召回记忆', schema: { ...scopeFields, viewer: str, query: str, limit: int, maxBytes: int, cursor: int, includeL3: { type: 'boolean' } }, required: ['query'] },
-  { canonical: 'memory.traverse', aliases: ['memory_traverse'], scope: 'read', backends: ['node', 'sites'], description: '遍历认知图谱子图', schema: { ...scopeFields, viewer: str, start: str, hops: int, maxBytes: int }, required: ['start'] },
-  { canonical: 'memory.record', aliases: ['memory_record'], scope: 'write', backends: ['node', 'sites'], description: '记录实体/关系/情景', schema: { ...scopeFields, kind: str, data: obj, ...idem }, required: ['kind', 'data', 'idempotencyKey'] },
-  { canonical: 'memory.revise', aliases: ['memory_revise'], scope: 'write', backends: ['node', 'sites'], description: '修订记忆', schema: { ...scopeFields, kind: str, id: str, patch: obj, expectedRevision: int, ...idem }, required: ['kind', 'id', 'patch', 'expectedRevision', 'idempotencyKey'] },
+  { canonical: 'persona.load', aliases: ['persona_load'], scope: 'read', backends: ['node', 'sites'], description: '读取诺娅人格', schema: { campaignId: str, personaId: str, part: str, cursor: cursorValue, limit: int, maxBytes: int, artifactId: str, itemKey: str, op: str, includeContent: { type: 'boolean' } } },
+  { canonical: 'persona.update', aliases: ['persona_update'], scope: 'write', backends: ['sites'], description: '以独立 Persona revision 更新全局人格档案', schema: { personaId: str, expectedRevision: int, patch: obj, ...idem }, required: ['personaId', 'expectedRevision', 'patch', 'idempotencyKey'] },
+  { canonical: 'state.read', aliases: ['state_read'], scope: 'read', backends: ['node', 'sites'], description: '读取权威状态或业务分片', schema: { ...scopeFields, section: str, paths: { type: 'array' }, fields: { type: 'array' }, maxBytes: int, cursor: cursorValue, limit: int, itemKey: str, entityId: str }, required: [] },
+  { canonical: 'state.commit', aliases: ['state_commit'], scope: 'write', backends: ['node'], description: '原子提交状态', schema: { ...scopeFields, expectedRevision: int, changes: obj, ...idem }, required: ['campaignId', 'worldlineId', 'expectedRevision', 'changes', 'idempotencyKey'] },
+  { canonical: 'memory.recall', aliases: ['memory_recall'], scope: 'read', backends: ['node', 'sites'], description: '按认知权限召回记忆', schema: { ...scopeFields, viewer: str, query: str, limit: int, maxBytes: int, cursor: cursorValue, asOf: str, includeL3: { type: 'boolean' } }, required: ['query'] },
+  { canonical: 'memory.traverse', aliases: ['memory_traverse'], scope: 'read', backends: ['node', 'sites'], description: '遍历认知图谱子图', schema: { ...scopeFields, viewer: str, start: str, hops: int, maxBytes: int, asOf: str }, required: ['start'] },
+  { canonical: 'memory.record', aliases: ['memory_record'], scope: 'write', backends: ['node', 'sites'], description: '记录实体/关系/情景', schema: { ...scopeFields, kind: str, data: obj, ...idem }, required: ['campaignId', 'worldlineId', 'kind', 'data', 'idempotencyKey'] },
+  { canonical: 'memory.revise', aliases: ['memory_revise'], scope: 'write', backends: ['node', 'sites'], description: '修订记忆', schema: { ...scopeFields, kind: str, id: str, patch: obj, expectedRevision: int, ...idem }, required: ['campaignId', 'worldlineId', 'kind', 'id', 'patch', 'expectedRevision', 'idempotencyKey'] },
   { canonical: 'event.receipt', aliases: ['event_receipt'], scope: 'read', backends: ['node', 'sites'], description: '按索引查询事务回执', schema: { ...scopeFields, lookup: str, maxBytes: int }, required: ['campaignId', 'worldlineId', 'lookup'] },
-  { canonical: 'runtime.execute', aliases: ['runtime_execute'], scope: 'write', backends: ['node', 'sites'], description: '执行确定性检定', schema: { ...scopeFields, skill: { type: 'number' }, difficulty: { type: 'number' }, ...idem }, required: ['skill', 'difficulty', 'idempotencyKey'] },
-  { canonical: 'save.checkpoint', aliases: ['save_checkpoint'], scope: 'write', backends: ['node', 'sites'], description: '创建 checkpoint', schema: { ...scopeFields, label: str, ...idem }, required: ['label', 'idempotencyKey'] },
-  { canonical: 'archive.import', aliases: ['archive_import'], scope: 'admin', backends: ['sites'], description: '重新导入 V3 完整归档', schema: { format: str, sha256: str, document: obj, ...idem }, required: ['format', 'sha256', 'document', 'idempotencyKey'] },
-  { canonical: 'save.restore', aliases: ['save_restore'], scope: 'admin', backends: ['node', 'sites'], description: '恢复 checkpoint', schema: { ...scopeFields, checkpointId: str, ...idem }, required: ['checkpointId', 'idempotencyKey'] },
-  { canonical: 'memory.summarize', aliases: ['memory_summarize'], scope: 'write', backends: ['node', 'sites'], description: '提交结构化章节摘要', schema: { ...scopeFields, instanceId: str, keyCausality: { type: 'array' }, characterChanges: { type: 'array' }, resourceChanges: { type: 'array' }, unresolved: { type: 'array' }, decisions: { type: 'array' }, sourceEventIds: { type: 'array' }, ...idem } },
+  { canonical: 'runtime.execute', aliases: ['runtime_execute'], scope: 'write', backends: ['node', 'sites'], description: '执行确定性检定', schema: { ...scopeFields, expectedRevision: int, skill: { type: 'number' }, difficulty: { type: 'number' }, ...idem }, required: ['campaignId', 'worldlineId', 'expectedRevision', 'skill', 'difficulty', 'idempotencyKey'] },
+  { canonical: 'save.checkpoint', aliases: ['save_checkpoint'], scope: 'write', backends: ['node', 'sites'], description: '创建 checkpoint', schema: { ...scopeFields, label: str, parentId: str, ...idem }, required: ['campaignId', 'worldlineId', 'label', 'idempotencyKey'] },
+  { canonical: 'archive.import', aliases: ['archive_import'], scope: 'admin', backends: ['sites'], description: '重新导入 V3 完整归档', schema: { ...scopeFields, revision: int, format: str, sha256: str, document: obj, ...idem }, required: ['campaignId', 'worldlineId', 'revision', 'format', 'sha256', 'document', 'idempotencyKey'] },
+  { canonical: 'save.restore', aliases: ['save_restore'], scope: 'admin', backends: ['node', 'sites'], description: '恢复 checkpoint', schema: { ...scopeFields, checkpointId: str, ...idem }, required: ['campaignId', 'worldlineId', 'checkpointId', 'idempotencyKey'] },
+  { canonical: 'memory.summarize', aliases: ['memory_summarize'], scope: 'write', backends: ['node', 'sites'], description: '提交结构化章节摘要', schema: { ...scopeFields, instanceId: str, title: str, at: str, turn: int, knownBy: { type: 'array' }, keyCausality: { type: 'array' }, characterChanges: { type: 'array' }, resourceChanges: { type: 'array' }, unresolved: { type: 'array' }, decisions: { type: 'array' }, sourceEventIds: { type: 'array' }, ...idem }, required: ['campaignId', 'worldlineId', 'instanceId', 'idempotencyKey'] },
   { canonical: 'memory.layers', aliases: ['memory_layers'], scope: 'read', backends: ['node', 'sites'], description: '读取或重建分层记忆索引', schema: { ...scopeFields, apply: { type: 'boolean' }, tiers: { type: 'array' }, maxBytes: int } },
-  { canonical: 'todo.status', aliases: ['todo_status'], scope: 'write', backends: ['node', 'sites'], description: '迁移待办状态', schema: { ...scopeFields, id: str, status: str, ...idem } },
-  { canonical: 'event.commit', aliases: ['event_commit'], scope: 'write', backends: ['sites'], description: '生产事件原子提交', schema: { ...scopeFields, eventId: str, expectedRevision: int, statePatch: obj, episodes: { type: 'array' }, entities: { type: 'array' }, relations: { type: 'array' }, pendingEvents: { type: 'array' }, runtimeReceipt: { type: ['object', 'null'] }, ...idem }, required: ['campaignId', 'worldlineId', 'eventId', 'expectedRevision', 'idempotencyKey'] }
+  { canonical: 'todo.status', aliases: ['todo_status'], scope: 'write', backends: ['node', 'sites'], description: '迁移待办状态', schema: { ...scopeFields, id: str, status: str, ...idem }, required: ['campaignId', 'worldlineId', 'id', 'status', 'idempotencyKey'] },
+  { canonical: 'event.commit', aliases: ['event_commit'], scope: 'write', backends: ['sites'], description: '生产事件原子提交', schema: { ...scopeFields, eventId: str, expectedRevision: int, statePatch: obj, episodes: { type: 'array' }, entities: { type: 'array' }, relations: { type: 'array' }, pendingEvents: { type: 'array' }, runtimeReceipt: { type: ['object', 'null'] }, ...idem }, required: ['campaignId', 'worldlineId', 'eventId', 'expectedRevision', 'idempotencyKey'] },
+  { canonical: 'recovery.begin', aliases: ['recovery_begin'], scope: 'admin', backends: ['sites'], description: '开始隔离环境下的结构化批量恢复会话', schema: { manifestSha256: str, manifest: obj, sessionId: str }, required: ['manifestSha256', 'manifest'] },
+  { canonical: 'recovery.push', aliases: ['recovery_push'], scope: 'admin', backends: ['sites'], description: '提交一批白名单表记录', schema: { sessionId: str, batchId: str, sha256: str, batch: obj }, required: ['sessionId', 'batchId', 'sha256', 'batch'] },
+  { canonical: 'recovery.status', aliases: ['recovery_status'], scope: 'admin', backends: ['sites'], description: '查询恢复会话进度', schema: { sessionId: str }, required: ['sessionId'] },
+  { canonical: 'recovery.verify', aliases: ['recovery_verify'], scope: 'admin', backends: ['sites'], description: '分页执行有界完整性校验并持久化游标', schema: { sessionId: str, segment: str, pageSize: int }, required: ['sessionId'] },
+  { canonical: 'recovery.finalize', aliases: ['recovery_finalize'], scope: 'admin', backends: ['sites'], description: '全量核验后发布 V3 权威指针（保持冻结）', schema: { sessionId: str }, required: ['sessionId'] },
+  { canonical: 'recovery.unfreeze', aliases: ['recovery_unfreeze'], scope: 'admin', backends: ['sites'], description: '隔离实例解冻 V3 权威并写入 smoke 标记（仅授权所有者）', schema: {}, required: [] },
+  { canonical: 'recovery.repairDemo', aliases: ['recovery_repair_demo'], scope: 'admin', backends: ['sites'], description: '单次清理托管验收残留的标准 initialVault DEMO 记录', schema: { sessionId: str, manifestSha256: str }, required: ['sessionId', 'manifestSha256'] },
+  { canonical: 'recovery.abort', aliases: ['recovery_abort'], scope: 'admin', backends: ['sites'], description: '中止恢复会话并清理该 owner 数据', schema: { sessionId: str }, required: ['sessionId'] }
 ];
 
 const byName = new Map<string, RegistryTool>();
@@ -53,6 +63,8 @@ export function registryScope(name: string, args: Record<string, any> = {}): Too
 export function validateRegistryArgs(name: string, args: Record<string, any>): Result<Record<string, any>> {
   const tool = registryTool(name);
   if (!tool) return fail('unknown_tool', `工具 ${name} 未注册`);
-  const errors = validateSchema(args ?? {}, { type: 'object', properties: tool.schema, required: tool.required ?? [], additionalProperties: true });
+  // The registry is the contract: undeclared parameters are rejected rather
+  // than silently ignored. Sites' tools/list schema is generated from this map.
+  const errors = validateSchema(args ?? {}, { type: 'object', properties: tool.schema, required: tool.required ?? [], additionalProperties: false });
   return errors.length ? fail('invalid_arguments', '参数校验失败', errors) : ok(args ?? {});
 }

@@ -1,0 +1,10 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-negative-proof-0x5ZhO\\tmp\\noa-phase-d-qa-ZaO4i3",
+      "removed": true
+    }
+  ],
+  "aborted": true,
+  "cleanupError": null
+}

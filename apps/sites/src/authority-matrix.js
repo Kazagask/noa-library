@@ -16,10 +16,12 @@ export const AUTHORITY_MATRIX = {
   event_receipt: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   session_bootstrap: { access: 'read', backend: 'v3', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   persona_load: { access: 'read', backend: 'v3-persona', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
+  persona_update: { access: 'write', backend: 'v3-persona', status: 'adapted', scope: 'write', revision: 'personaRevision', idempotency: 'required' },
   state_read: { access: 'read', backend: 'v3-components', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   state_commit: { access: 'write', backend: 'v3-event', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
   memory_recall: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   memory_traverse: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
+  extension_refresh: { access: 'write', backend: 'v3-extension', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
   memory_record: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
   memory_revise: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
   runtime_execute: { access: 'write', backend: 'v3-rng', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
@@ -28,10 +30,40 @@ export const AUTHORITY_MATRIX = {
   save_restore: { access: 'write', backend: 'v3-checkpoint', status: 'adapted', scope: 'admin', revision: 'monotonic', idempotency: 'required' },
   memory_summarize: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
   memory_layers: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
-  todo_status: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' }
+  todo_status: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'memoryRevision', idempotency: 'required' },
+  recovery_begin: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
+  recovery_push: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'sha256', idempotency: 'required' },
+  recovery_status: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
+  recovery_verify: { access: 'read', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'cursor', idempotency: 'required' },
+  recovery_finalize: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'evidence', idempotency: 'required' },
+  recovery_unfreeze: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'generation', idempotency: 'duplicate-ok' },
+  recovery_repair_demo: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
+  recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' }
 };
 
 export const ADMIN_API_MATRIX = {
+  '/api/admin': {
+    access: 'write', status: 'adapted',
+    actions: {
+      overview: { access: 'read', status: 'adapted' },
+      backup: { access: 'read', status: 'adapted' },
+      export: { access: 'read', status: 'adapted' },
+      persona: { access: 'write', status: 'reject' },
+      restore_backup: { access: 'write', status: 'reject' },
+      activate: { access: 'write', status: 'reject' },
+      fork: { access: 'write', status: 'reject' },
+      restore_checkpoint: { access: 'write', status: 'reject' },
+      import: { access: 'write', status: 'reject' }
+    }
+  },
   '/api/migrate-save-481': { access: 'write', status: 'reject', reason: 'campaign import 未适配 V3' },
-  '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' }
+  '/api/repair-authority': { access: 'write', status: 'reject', reason: 'repair apply 未适配 V3' },
+  '/api/persona-migrate': { access: 'write', status: 'adapted', reason: '隔离维护：Persona 权威迁移，独立授权路径' },
+  '/api/maintenance': { access: 'write', status: 'adapted', reason: '隔离恢复机器接口，仅状态/校验/最终化' }
 };
+
+/** Unknown admin actions are rejected; no implicit V2 write path is allowed. */
+export function adminActionRule(action) {
+  return ADMIN_API_MATRIX['/api/admin'].actions[action]
+    ?? { access: 'write', status: 'reject' };
+}

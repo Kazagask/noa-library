@@ -1,0 +1,116 @@
+{
+  "generatedAt": "2026-12-03T02:40:50.819Z",
+  "evidenceSource": "deploy/data/private/r1550-persona.json (ignored)",
+  "declaredSourceHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+  "result": {
+    "ok": true,
+    "data": {
+      "domain": "persona_migration",
+      "op": "dry-run",
+      "applied": false,
+      "campaignId": "demo",
+      "migrationId": "personamig-e2a4bf608711",
+      "plan": {
+        "planId": "personamig-e2a4bf608711",
+        "plannedAt": "2026-12-03T00:00:00.000Z",
+        "sourceFingerprint": "d96d436d40dd7a9adfdd2e6cc1f268c43ba98bd5cee44cdd22d1bf2ddd190072",
+        "declaredSourceHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+        "expectedGlobalRevision": 1,
+        "targetHash": "30573295264abc193833bd9b04b67cbb5762fbeac88dc1385a6830e2101facc2",
+        "targetRevision": 2,
+        "targetSchemaVersion": 2,
+        "targetVersion": 2,
+        "insertedKeys": [
+          {
+            "kind": "bonds",
+            "key": "bond-9a6fee53e85b51d5",
+            "digest": "0a72472b05fbae4dbd3aa62114c4c2e62c65bcbab0583ac8cad55cbcef7f2f0c"
+          },
+          {
+            "kind": "bonds",
+            "key": "bond-cb8d90066661ccdc",
+            "digest": "0774c06fda234b7311ed9bd08107b5a66c6eebe1e8cf250adfa5fcd86b18b611"
+          },
+          {
+            "kind": "ledger",
+            "key": "NOA_BLUEBERRY_NECTAR_01",
+            "digest": "49998154961870d2f1a708b88a335edad9c4488afd85de4103ee48949c3cae14"
+          },
+          {
+            "kind": "artifacts",
+            "key": "c5f20cf9d541a374dc59d0949f21ed222a403638fec8b082f41f498215fc5f3a",
+            "digest": "17e2411696b8ead27faffd62d06e52b8861ebf9ff912cae17372a3d43f52d0df"
+          }
+        ],
+        "reusedKeys": [],
+        "planFingerprint": "790a35a40eec254b02940992a31fc9cc8b90aa4abe3d9c22baf4e3d9c75fe6c6"
+      },
+      "source": {
+        "version": 2,
+        "declaredHash": "274354c9e1b58dc309ec4505bf6c493be13d6fc1c497876703586bf6bd97f315",
+        "revision": 2,
+        "fingerprint": "d96d436d40dd7a9adfdd2e6cc1f268c43ba98bd5cee44cdd22d1bf2ddd190072"
+      },
+      "target": {
+        "personaId": "noa",
+        "previousRevision": 1,
+        "revision": 2,
+        "schemaVersion": 2,
+        "version": 2,
+        "status": "正式人格；独立于 Campaign 与 Worldline 持久化",
+        "hash": "30573295264abc193833bd9b04b67cbb5762fbeac88dc1385a6830e2101facc2",
+        "bytes": 6524
+      },
+      "records": [
+        {
+          "kind": "bonds",
+          "key": "bond-9a6fee53e85b51d5",
+          "digest": "0a72472b05fbae4dbd3aa62114c4c2e62c65bcbab0583ac8cad55cbcef7f2f0c",
+          "bytes": 243
+        },
+        {
+          "kind": "bonds",
+          "key": "bond-cb8d90066661ccdc",
+          "digest": "0774c06fda234b7311ed9bd08107b5a66c6eebe1e8cf250adfa5fcd86b18b611",
+          "bytes": 355
+        },
+        {
+          "kind": "ledger",
+          "key": "NOA_BLUEBERRY_NECTAR_01",
+          "digest": "49998154961870d2f1a708b88a335edad9c4488afd85de4103ee48949c3cae14",
+          "bytes": 537
+        },
+        {
+          "kind": "artifacts",
+          "key": "c5f20cf9d541a374dc59d0949f21ed222a403638fec8b082f41f498215fc5f3a",
+          "digest": "17e2411696b8ead27faffd62d06e52b8861ebf9ff912cae17372a3d43f52d0df",
+          "bytes": 542
+        }
+      ],
+      "insertedKeys": [
+        {
+          "kind": "bonds",
+          "key": "bond-9a6fee53e85b51d5",
+          "digest": "0a72472b05fbae4dbd3aa62114c4c2e62c65bcbab0583ac8cad55cbcef7f2f0c"
+        },
+        {
+          "kind": "bonds",
+          "key": "bond-cb8d90066661ccdc",
+          "digest": "0774c06fda234b7311ed9bd08107b5a66c6eebe1e8cf250adfa5fcd86b18b611"
+        },
+        {
+          "kind": "ledger",
+          "key": "NOA_BLUEBERRY_NECTAR_01",
+          "digest": "49998154961870d2f1a708b88a335edad9c4488afd85de4103ee48949c3cae14"
+        },
+        {
+          "kind": "artifacts",
+          "key": "c5f20cf9d541a374dc59d0949f21ed222a403638fec8b082f41f498215fc5f3a",
+          "digest": "17e2411696b8ead27faffd62d06e52b8861ebf9ff912cae17372a3d43f52d0df"
+        }
+      ],
+      "reusedKeys": [],
+      "collectionFingerprint": "050db6e9c6489a0e6d3dc964939017423cc6d0be63a11e0d04d24d03509ba056"
+    }
+  }
+}

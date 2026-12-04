@@ -1,0 +1,3 @@
+warning: in the working copy of 'reports/v21-performance.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/phase-d-evidence-harness-repeat-test.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/phase-d-receipt-mapping-proof.mjs', LF will be replaced by CRLF the next time Git touches it

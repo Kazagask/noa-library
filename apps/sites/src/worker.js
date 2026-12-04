@@ -12,7 +12,10 @@ import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats, promoteVault, compactVault } from './storage-v2.js';
 import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3 } from './storage-v3.js';
+import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3 } from './storage-v3.js';
+import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
+import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
+import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -60,6 +63,15 @@ async function mcp(request,env,owner) {
   return rpc(id,toolResult(await executeTool(env,owner,params)));
 }
 
+/** Applying recovery owns the target D1: never let business reads initialize V2 DEMO data. */
+async function applyingRecoverySession(db, owner) {
+  if (!owner) return null;
+  try {
+    const row = await db.prepare('SELECT session_id FROM noa_recovery_session WHERE owner_id=? AND state=? LIMIT 1').bind(owner, 'applying').first();
+    return row?.session_id ?? null;
+  } catch { return null; }
+}
+
 async function executeTool(env,owner,params) {
   try {
     const name=params?.name;
@@ -69,10 +81,32 @@ async function executeTool(env,owner,params) {
     // Sites authenticates this identity at the owner-only gateway. The configured
     // GM identity additionally ties privileged tools to the canonical owner.
     const allowGM=owner===(env.NOA_REPAIR_OWNER);
+    const legacyRoll=name==='runtime_execute' && !Object.hasOwn(args,'expectedRevision');
+    if (legacyRoll && (!allowGM || env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER))
+      return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
+    // Structured recovery is owner-only and only exists in a disposable isolated D1.
+    // The authenticated MCP identity (oai-authenticated-user-id) is mapped to the
+    // fixed data owner by NOA_RECOVERY_OWNER; callers cannot choose the data owner.
+    if (name.startsWith('recovery_')) {
+      if (!allowGM || !env.NOA_REPAIR_OWNER || owner!==env.NOA_REPAIR_OWNER) throw new VaultError('forbidden','恢复接口需要 Sites 验证的所有者身份',403);
+      if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return fail('recovery_not_allowed','恢复接口仅允许隔离恢复环境执行');
+      const result=await recoveryTool(env.DB,env.NOA_RECOVERY_OWNER,name,args,{ isolated:env.NOA_RECOVERY_MODE==='isolated', ownerAuthenticated:allowGM });
+      return result.ok?ok(withRelease(result.data)):result;
+    }
     const isQA=isQaId(args.campaignId);
-    const vaultOwner=isQA?owner+'/qa/'+args.campaignId:owner;
+    // In an isolated recovery instance the gateway-authenticated caller is mapped
+    // to the fixed recovery data owner. Authentication still uses the header owner.
+    const effectiveOwner=env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER && allowGM ? env.NOA_RECOVERY_OWNER : owner;
+    if (env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER && effectiveOwner===env.NOA_RECOVERY_OWNER) {
+      const active=await applyingRecoverySession(env.DB,effectiveOwner);
+      if (active) return fail('recovery_in_progress',`恢复会话 ${active} 正在执行，业务接口暂不可用`);
+    }
+    const vaultOwner=isQA?effectiveOwner+'/qa/'+args.campaignId:effectiveOwner;
     if (isQA && (args.worldlineId!==undefined && args.worldlineId!=='wl-qa')) {
       throw new VaultError('invalid_qa_scope','QA 仅支持 wl-qa');
+    }
+    if (name==='persona_update' && !(await hasV3(env.DB,vaultOwner))) {
+      return fail('v3_governance_not_adapted','persona_update 仅支持 V3 权威');
     }
     const section=name==='state_read'?args.section:null;
     const legacyMigration=section?.match(/^storage\.migrate\.(dry-run|apply)\.([0-9]+)\.([a-f0-9]{64})$/);
@@ -91,7 +125,7 @@ async function executeTool(env,owner,params) {
       if (isQA) throw new VaultError('invalid_qa_scope','请使用 qa_create');
       const request=legacyMigration?{dryRun:legacyMigration[1]==='dry-run',
         expectedVersion:Number(legacyMigration[2]),expectedHash:legacyMigration[3]}:args;
-      return ok(withRelease(await promoteVault(env.DB,owner,request,migrateProjections)));
+      return ok(withRelease(await promoteVault(env.DB,vaultOwner,request,migrateProjections)));
     }
     if (name==='qa_create' || qaCompat) {
       const seed=qaSeed(args.campaignId,args.worldlineId);
@@ -105,13 +139,31 @@ async function executeTool(env,owner,params) {
     if (name==='vault_compact' || section==='storage-compact-plan') {
       return ok(withRelease(await compactVault(env.DB,vaultOwner,section==='storage-compact-plan' || args.dryRun!==false)));
     }
+    if (name==='archive_import' && !(await hasV3(env.DB,vaultOwner))) {
+      const result=await archiveImportV3(env.DB,vaultOwner,args);
+      return result.ok?ok(withRelease(result.data)):result;
+    }
     // V2.2：常规 event_commit / event_receipt / session_recover / bootstrap 使用增量内核，
     // 不再 inflate/flatten 整个 Vault。
     if (await hasV3(env.DB,vaultOwner)) {
-      if (new Set(['event_commit','state_commit','runtime_execute','memory_record','memory_revise','memory_summarize','todo_status','runtime_init']).has(name) && await authorityFrozen(env.DB,vaultOwner)) return fail('authority_frozen','V3 冒烟期业务写入已冻结，禁止新增业务数据');
+      // Generic matrix-driven default deny: unlisted/rejected tools, admin scope
+      // and every authority write are gated here, not by a tool-name blacklist.
+      const matrix = AUTHORITY_MATRIX[name];
+      if (!matrix || matrix.status === 'reject') return fail('unsupported_operation', `工具 ${name} 未在 V3 权威矩阵中登记或已拒绝`);
+      if (matrix.scope === 'admin' && !allowGM) return fail('permission_denied', '该操作需要所有者权限');
+      if (args.viewer === 'gm' && !allowGM) return fail('permission_denied', 'viewer=gm 必须携带已验证的所有者身份');
+      // Persona is a global domain, not a Campaign/Worldline resource; its own
+      // personaId/expectedRevision contract is validated by the adapter.
+      if (matrix.access === 'write' && name !== 'persona_update' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
+      const frozen = await authorityFrozen(env.DB,vaultOwner);
+      if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
+      // archive_export is read-only only in download mode; materialization is a
+      // write and must be explicitly authorized while frozen.
+      if (frozen && name === 'archive_export' && args.materialize !== false) return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
       if (name==='archive_export') { const result=await archiveExportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='archive_import') { const result=await archiveImportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='persona_load') { const result=await personaLoadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='persona_update') { const result=await personaUpdateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='campaign_list') { const result=await campaignListV3(env.DB,vaultOwner); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_record') { const result=await memoryRecordV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_revise') { const result=await memoryReviseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
@@ -121,16 +173,18 @@ async function executeTool(env,owner,params) {
       if (name==='memory_layers') { const result=await memoryLayersV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='state_read') { const result=await stateReadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='extension_refresh') { const result=await extensionRefreshV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='event_commit') { const result=await commitEventV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId,args.campaignId,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args); return result.ok?ok(withRelease(result.data)):result; }
     }
+    if (legacyRoll) return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
     const storage=privileged || isQA?await storageStats(env.DB,vaultOwner):null;
     if (isQA && storage?.schemaVersion!==2) throw new VaultError('qa_not_found','请先使用 qa_create',404);
     const readMode=name==='state_read' && !section?.startsWith('archive_export.')?(section?.split('/')[0]==='pendingHistory'?'pendingHistory':'state')
@@ -179,6 +233,53 @@ export default {
         if (input.action==='verify') return json(await verifyRepair(env.DB,env.NOA_REPAIR_OWNER));
         return json({error:'未知操作'},400);
       }
+      // Maintenance-only Persona authority migration. It uses an independent
+      // secret and never falls back to the older repair secret. The
+      // Sites-authenticated repair identity and isolated-recovery gate are
+      // still required; this is never an MCP tool and never changes the
+      // ordinary persona_update whitelist.
+      if (url.pathname==='/api/persona-migrate' && request.method==='POST') {
+        if (!env.NOA_PERSONA_MIGRATION_SECRET
+          || request.headers.get('x-noa-persona-migration-secret')!==env.NOA_PERSONA_MIGRATION_SECRET
+          || !env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER)) return json({error:'禁止访问',code:'forbidden'},403);
+        if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'Persona 迁移仅允许隔离恢复环境执行',code:'persona_migration_not_allowed'},403);
+        const input=await payload(request);
+        if (!PERSONA_MIGRATION_STATUS.OPS.includes(String(input?.op ?? 'apply'))) return json({error:'不支持的 Persona 迁移操作',code:'unsupported_operation'},400);
+        // The repair owner authenticates the maintenance call; the fixed recovery
+        // owner owns the isolated D1 data. Caller-supplied owner fields never
+        // participate in the engine call.
+        const migrationInput={ ...input };
+        delete migrationInput.owner;
+        delete migrationInput.ownerId;
+        delete migrationInput.dataOwner;
+        const result=await personaMigrateV3(env.DB,env.NOA_RECOVERY_OWNER,migrationInput,{maintenance:true,isolated:true});
+        return json(result,result.ok?200:400);
+      }
+      // Independent machine route for the isolated recovery owner. The Sites
+      // Service Access gateway consumes and validates the service token before
+      // proxying; the Worker validates only NOA_MACHINE_SECRET. No MCP user
+      // identity is read or forged.
+      if (url.pathname==='/api/maintenance' && request.method==='POST') {
+        const machineKey = request.headers.get('x-noa-machine-key');
+        if (!env.NOA_MACHINE_SECRET || machineKey!==env.NOA_MACHINE_SECRET) return json({error:'禁止访问',code:'forbidden'},403);
+        if (env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER) return json({error:'恢复接口仅允许隔离恢复环境执行',code:'recovery_not_allowed'},403);
+        const input=await payload(request);
+        const allowed=new Set(['recovery_status','recovery_verify','recovery_finalize','recovery_repair_demo','recovery_unfreeze']);
+        if (!allowed.has(input?.op)) return json({error:'机器接口不允许该操作',code:'machine_op_not_allowed'},403);
+        const isUnfreeze=input.op==='recovery_unfreeze';
+        if (isUnfreeze && (!env.NOA_REPAIR_OWNER || (owner && owner!==env.NOA_REPAIR_OWNER))) {
+          return json({error:'禁止访问',code:'forbidden'},403);
+        }
+        if (isUnfreeze) {
+          const invalid=verifyToolArguments(input.op,input.args ?? {});
+          if (invalid) return json(invalid,400);
+        }
+        const authorization=isUnfreeze
+          ? {isolated:true,machineAuthenticated:true}
+          : {isolated:true,ownerAuthenticated:true};
+        const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},authorization);
+        return json(result,result.ok?200:400);
+      }
       if (!owner) return json({error:'需要 Sites 登录'},401);
       if (url.pathname==='/' && request.method==='GET') return new Response(page,{headers:{
         ...headers,'content-type':'text/html; charset=utf-8',
@@ -193,7 +294,27 @@ export default {
           vault:status?'ready':'not_initialized',checkedAt:new Date().toISOString()});
       }
       if (url.pathname==='/api/admin' && request.method==='POST') {
+        if (env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER) {
+          const active=await applyingRecoverySession(env.DB,env.NOA_RECOVERY_OWNER);
+          if (active) return json({error:`恢复会话 ${active} 正在执行，业务接口暂不可用`,code:'recovery_in_progress'},409);
+        }
         const input = await payload(request);
+        // The admin route is matrix-driven. Unknown actions default-deny, and
+        // V3/frozen authorities only admit explicitly whitelisted pure reads.
+        const adminMatrix = ADMIN_API_MATRIX['/api/admin'];
+        const rule = adminActionRule(input?.action);
+        if (!adminMatrix) {
+          return json({error:'管理 API 未登记',code:'unsupported_operation'},409);
+        }
+        if (rule.access === 'write' && await authorityFrozen(env.DB,owner)) {
+          return json({error:'权威已冻结，禁止后台写入',code:'authority_frozen'},409);
+        }
+        if (rule.status !== 'adapted') {
+          return json({error:`管理操作 ${input?.action ?? '(未指定)'} 未登记或已拒绝`,code:'unsupported_operation'},409);
+        }
+        if (rule.access === 'write' && await hasV3(env.DB,owner)) {
+          return json({error:`管理操作 ${input.action} 尚未适配 V3，已默认拒绝`,code:'unsupported_operation'},409);
+        }
         return json(await transactVault(env.DB,owner,(document,version)=>manage(document,version,input ?? {},owner)));
       }
       return json({error:'找不到路径'},404);

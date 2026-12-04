@@ -1,0 +1,1 @@
+RECEIPT-PROOF PASS D:\CODE\noa-library\reports\phase-d-harness-hardening\remediation-validation-2026-11-30T02-54-30-689Z\receipt-independent-proof.json

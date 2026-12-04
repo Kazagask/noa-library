@@ -1,0 +1,35 @@
+{
+  "cleanup": [
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv\\eng\\qa.sqlite",
+      "finalSha256": "144076ffe02f30ae720e611ea90e977b568089c1edad5d6c5642111acf93d96d",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv\\other\\qa.sqlite",
+      "finalSha256": "f0ca35eb41dae12f11f8aa3d3b0642216ea80fefdc37016993b66c35479418d5",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv\\restore\\qa.sqlite",
+      "finalSha256": "31d91eb1e2708755a1d63bfbef9e4fbd8d56f3d753d07d5d8e0c126b430eafdd",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv\\generic\\qa.sqlite",
+      "finalSha256": "0339be4692935cfec1489924c1dadfd95e1a766bdaff220e83e1917d8edcd4ff",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv\\r1550\\qa.sqlite",
+      "finalSha256": "ed5f7ea08e86f7b6a44d3036ae151a9865fad9bb4ba1f5a9c4e0ebcca17eccb1",
+      "closeError": null
+    },
+    {
+      "path": "C:\\Users\\kazag\\AppData\\Local\\Temp\\noa-phase-d-qa-s9Melv",
+      "removed": true
+    }
+  ],
+  "aborted": false,
+  "cleanupError": null
+}

@@ -226,7 +226,10 @@ test('全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变', 
     assert.ok(memAfter > memBefore, `memoryRevision 必须单调: ${memBefore} -> ${memAfter}`);
     const recallEntity = await s.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '探针', limit: 10 });
     assert.equal(recallEntity.data.hits.some((h: any) => h.id === 'entity.probe'), true);
-    const revise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '探针修订' }, expectedRevision: 0, idempotencyKey: 'PROBE-MREV' });
+    const staleRevise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '不应写入' }, expectedRevision: 0, idempotencyKey: 'PROBE-MREV-STALE' });
+    assert.equal(staleRevise.ok, false);
+    assert.equal(staleRevise.code, 'revision_conflict');
+    const revise = await s.call('memory_revise', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', id: 'entity.probe', patch: { name: '探针修订' }, expectedRevision: memAfter, idempotencyKey: 'PROBE-MREV' });
     assert.equal(revise.ok, true, JSON.stringify(revise));
     const summarize = await s.call('memory_summarize', { campaignId: 'demo', worldlineId: 'wl-main', instanceId: 'chapter-1', keyCausality: ['因果'], characterChanges: ['角色'], resourceChanges: [], unresolved: [], decisions: ['决定'], sourceEventIds: ['ep-001'], idempotencyKey: 'PROBE-SUM' });
     assert.equal(summarize.ok, true, JSON.stringify(summarize));
@@ -292,8 +295,9 @@ test('state_read fields/limit 生效且 traverse 返回多跳边', async () => {
     const bounded = await s.call('state_read', { campaignId: 'demo', worldlineId: 'wl-main', fields: ['clock'], maxBytes: 400 });
     assert.equal(bounded.ok, true, JSON.stringify(bounded));
     assert.ok(Buffer.byteLength(JSON.stringify(bounded.data), 'utf8') <= 400);
-    const oneHop = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1 });
-    assert.deepEqual(oneHop.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen', 'place.library']);
+    const oneHop = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1, asOf: '2026-11-25T14:00:00.000Z' });
+    assert.deepEqual(oneHop.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen']);
+    assert.equal(oneHop.data.nodes.some((n: any) => n.id === 'place.library'), false, '失效关系必须被时间过滤');
     const traverse = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 3 });
     assert.equal(traverse.ok, true);
     assert.ok(Array.isArray(traverse.data.edges));
@@ -308,9 +312,9 @@ test('旧库无邻接表时仍返回全部同向关系', async () => {
   const s = await setup();
   try {
     await s.db.prepare('DELETE FROM noa_v3_adjacency WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(s.owner, 'demo', 'wl-main').run();
-    const traverse = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1 });
-    assert.deepEqual(traverse.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen', 'place.library']);
-    assert.ok(traverse.data.edges.length >= 4);
+    const traverse = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1, asOf: '2026-11-25T14:00:00.000Z' });
+    assert.deepEqual(traverse.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen']);
+    assert.ok(traverse.data.edges.length >= 3);
     assert.equal(new Set(traverse.data.edges.map((e: any) => e.relationId)).size, traverse.data.edges.length, '同一关系不得重复');
   } finally { s.close(); }
 });
@@ -326,8 +330,8 @@ test('旧库邻接回填从 family 解析 scope 且部分邻接不漏边', async
     assert.ok(rows.results.every((r: any) => r.campaign_id === 'demo' && r.worldline_id === 'wl-main'));
     // 仅保留一条邻接，模拟旧库部分回填。
     await s.db.prepare('DELETE FROM noa_v3_adjacency WHERE owner_id=? AND from_id=? AND relation_id<>?').bind(s.owner, 'person.player', 'rel-001').run();
-    const partial = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1 });
-    assert.deepEqual(partial.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen', 'place.library']);
+    const partial = await s.call('memory_traverse', { campaignId: 'demo', worldlineId: 'wl-main', start: 'person.player', hops: 1, asOf: '2026-11-25T14:00:00.000Z' });
+    assert.deepEqual(partial.data.nodes.map((n: any) => n.id).sort(), ['item.brass-key', 'person.mira', 'person.player', 'person.shen']);
   } finally { s.close(); }
 });
 
