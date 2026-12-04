@@ -83,7 +83,11 @@ async function executeTool(env,owner,params) {
     // GM identity additionally ties privileged tools to the canonical owner.
     const allowGM=owner===(env.NOA_REPAIR_OWNER);
     const legacyRoll=name==='runtime_execute' && !Object.hasOwn(args,'expectedRevision');
-    if (legacyRoll && (!allowGM || env.NOA_RECOVERY_MODE!=='isolated' || !env.NOA_RECOVERY_OWNER))
+    const isolatedLegacyRoll=env.NOA_RECOVERY_MODE==='isolated' && !!env.NOA_RECOVERY_OWNER;
+    const productionLegacyRoll=env.NOA_RECOVERY_MODE!=='isolated'
+      && env.NOA_ALLOW_PRODUCTION_LEGACY_RNG==='1' && !!env.NOA_PRODUCTION_OWNER
+      && owner===env.NOA_PRODUCTION_OWNER;
+    if (legacyRoll && (!allowGM || !(isolatedLegacyRoll || productionLegacyRoll)))
       return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
     // Structured recovery is owner-only and only exists in a disposable isolated D1.
     // The authenticated MCP identity (oai-authenticated-user-id) is mapped to the
