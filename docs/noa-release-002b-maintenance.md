@@ -13,7 +13,7 @@
 
 1. `status` 只读。比对站点、D1、实际 owner 及现网 V2 epoch、Storage Revision，确认生产前置审批。
 2. `pause` 提交 `expectedEpoch`、`expectedStorageVersion`。成功回执给出 `sessionId`，其值等于此次幂等键。数据库触发器阻止该 owner 的旧版本及在途 V1/V2 写入。
-3. 通过 `backup` 操作完成键集分页下载。见 `node scripts/noa-release-v2-backup.mjs download <origin> <session-id> <new-path>`。保留页摘要、完整分片摘要、快照标识和重组后的逻辑源摘要；使用 `verify` 复核本地文件并在独立 D1 恢复验证。备份包含私有内容。
+3. 通过 `backup` 操作完成键集分页下载。见 `node scripts/noa-release-v2-backup.mjs download <origin> <session-id> <new-path>`。保留页摘要、完整分片摘要、快照标识和重组后的逻辑源摘要；使用 `verify` 复核本地文件。用 `restore-qa <backup-path> <new-sqlite-path> <qa-owner>` 还原独立 SQLite 兼容环境，保留源 epoch 和 Storage Revision，目标文件必须全新。备份包含私有内容。
 4. `build` 使用 `sessionId`、`expectedSourceDigest`。输入必须与已重组备份的逻辑源摘要一致。仅同一来源可以续跑。
 5. `verify` 绑定 owner、epoch、Storage Revision、文档摘要及目标 generation。返回 `verificationId` 和 `digest`。验证有效期 15 分钟。过期后在同一会话使用新幂等键重新验证。
 6. `activate` 提供 `verificationId` 和 `verificationDigest`。权限、源和验证记录在提交事务中重新约束。成功后 V3 仍冻结。
