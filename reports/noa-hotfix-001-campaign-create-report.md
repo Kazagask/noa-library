@@ -2,6 +2,8 @@
 
 角色边界：W 完成源码修复、专项测试、完整回归、提交与可复现构建证据；正式部署由 Sites 执行；真实 MCP 业务验收由 NOA 执行；main 回合并待验收通过后完成。
 
+本文件已按 Task 3 独立复核裁决（PASS WITH AMENDMENTS）更新：P0 Campaign 级并发唯一性、P1 真实事务中途失败验收、RNG 权威保护补证均已完成，未扩大整改范围。
+
 ---
 
 ## 1. Task 0 线上与 Git 同步结果（最终裁决已 PASS）
@@ -40,7 +42,13 @@
 4. `apps/sites/src/tools.js` — 新增 `campaign_create` 工具定义与严格 Schema。
 5. `packages/core/tool-protocol.ts` — 加入 `PRODUCTION_ONLY_TOOLS`。
 6. `apps/sites/src/vault.js` — 将既有的 `rng:null` 校验放宽从 `doupo` 特例推广到所有世界：新建 Campaign 在显式 `runtime_init` 之前 RNG 未初始化属于合法状态；仅用于校验占位，**不改写实际状态、不消耗随机数**。
-7. `tests/noa-hotfix-001-campaign-create.test.ts` — 新增 8 项专项测试。
+7. `tests/noa-hotfix-001-campaign-create.test.ts` — 新增专项测试；Task 3 整改后共 11 项。
+
+### Task 3 独立复核整改（裁决 PASS WITH AMENDMENTS）
+
+- **P0 Campaign 级并发唯一性**：`campaignCreateV3` 原先在读取 head 之前检查 Campaign 是否存在，存在 TOCTOU 窗口。现将「该 Campaign 不存在」断言并入现有 `noa_v3_cas_guard` 所在的同一个 D1 batch：head.version 匹配 + `noa_v3_revision` 无该 Campaign + `noa_v3_doc` 无 `*:<campaignId>:*` 分片 + 组件/索引/集合无该 Campaign 数据，全部同时成立才允许写入。批次内冲突由 CAS guard 的 `CHECK(success=1)` 拒绝；失败后按 revision 是否存在映射为 `campaign_exists` 或 `concurrent_write`。未新增表、未执行 schema migration。
+- **P1 真实事务中途失败**：专项测试改用真实 SQLite batch，通过 `noa_v3_component` 上的临时 trigger 在前 3 个组件写入后、第 4 个 INSERT 时 `RAISE(ABORT)`，并观测到 head 更新、manifest/working、revision 及部分组件 SQL 已实际执行；随后验证全部回滚、幂等键未占用、原键重试成功。
+- **RNG 保护补证**：专项测试确认 `rng:null` 仅是新 Campaign 创建时的合法未初始化状态；对已初始化 RNG，普通 `state_commit` / `event_commit` 尝试 `rng:null`、替换 seed 或 `rngCursor` 回退均被既有 `unsupported_state_field` 保护拒绝，seed 与 cursor 不变、revision 不推进。未新增机制。
 
 未新增数据库表、未执行迁移、未扩 Runtime、未引入 V4、未触碰 SAVE-481 数据。
 
@@ -70,7 +78,7 @@
 
 ## 4. 测试结果
 
-专项测试：`node --test tests/noa-hotfix-001-campaign-create.test.ts` — **8/8 通过**，覆盖：
+专项测试：`node --test tests/noa-hotfix-001-campaign-create.test.ts` — **11/11 通过**，覆盖：
 - 工具注册/Schema/矩阵一致性；
 - 创建成功 + `campaign_list` 发现 + `state_read` + `session_bootstrap` + `session_recover`；
 - 相同幂等键重放返回原回执且不推进 head；相同键不同请求 `idempotency_conflict`；不同键重复 ID `campaign_exists` 不覆盖；
@@ -80,14 +88,20 @@
 - 批次中途失败完整回滚且原幂等键可重试；
 - 并发不同幂等键创建同一 ID 仅一个成功（另一为 `campaign_exists` 或 `concurrent_write`），无重复世界线。
 
-完整回归：`NOA_GATE_COMMIT=4e1e77f… NOA_GATE_TIMEOUT_MS=1800000 node scripts/test-gate.mjs` — **ok=true，8/8 检查通过，267/267 测试、0 失败、0 跳过**，commit `4e1e77f7b2600bb8a87f8e07024e05bcba5345ab`，`worktreeDirty=false`。
+Task 3 新增/强化专项覆盖：
+- P0 可控交错：同 Campaign、不同 Worldline、不同幂等键的两个请求均完成预读取后再提交批次；仅一个成功，失败方的 revision / manifest / working / 组件 / 索引 / 集合 / 回执计数全部为 0；列表只显示获胜世界线，成功回执唯一；获胜方原幂等键重试返回原回执（`duplicate=true`）。
+- P0 相同请求并发：相同幂等键并发提交仅一个成功，原键重试取得原成功回执，revision 与回执各仅 1 条。
+- P1 真实 SQLite trigger 中途失败：确认部分 SQL 已执行后回滚，head 版本回到原值，全部 Campaign 分片无残留，原幂等键重试成功且非重放。
+- RNG 保护：`state_commit` / `event_commit` 的 6 种清空 / 换 seed / 回退 cursor 尝试全部返回 `unsupported_state_field`，RNG 对象逐字段不变。
+
+完整回归：`NOA_GATE_COMMIT=7a14ff0… NOA_GATE_TIMEOUT_MS=1800000 node scripts/test-gate.mjs` — **ok=true，8/8 检查通过，270/270 测试、0 失败、0 跳过**，commit `7a14ff026e808c65ee34619fb5a815485da01420`，`worktreeDirty=false`。
 
 ## 5. 构建与源码哈希
 
-- 热修复 commit：`4e1e77f7b2600bb8a87f8e07024e05bcba5345ab`
-- 源码清单：178 文件，根 SHA-256 `b2c2f71b258a9d802be02b96e7f79499776f830a4ca50fda77ccdf5d50ca083b`
-- 本地构建 Worker：`apps/sites/dist/server/index.js` SHA-256 `8027096cc4172ace62a5125d2d23b316db9f0248fc4d3f0ccea9860c72c5fba4`（662,775 字节）
-- 可复现性说明：在临时 worktree 从基线 `5c034011…` 用本环境 esbuild 0.28.2 重建得到 `c81d7aeb2029ba00b0b5eacc79fc245b20c63df26ff4679638e26986fe8d2a4a`，与 Sites 发布的 `926ce38d…` 不一致；按 NOA 裁决接受 Sites 发布包证据并不再追查。Sites 部署热修复时应以自身构建环境产物为准并记录新 SHA。
+- 热修复源码 commit：`7a14ff026e808c65ee34619fb5a815485da01420`（前序候选 `4e1e77f7b2600bb8a87f8e07024e05bcba5345ab` 已被本次整改取代）
+- 源码清单：178 文件，根 SHA-256 `d55cff004551c24839f0957be87d9e723d88270f1ccb24082ca579e841c570c0`
+- 从整改后源码显式重建的 Worker：`apps/sites/dist/server/index.js` SHA-256 `3e0595a73a9ad47c93381704a9e884666c6b3eb4510b1ae6815f28a1a4aca719`（663,778 字节）；上一候选产物 `8027096cc4172ace62a5125d2d23b316db9f0248fc4d3f0ccea9860c72c5fba4` 仅作历史对照，不得用于本次部署。
+- 说明：Gate 的 build 检查是源码导入图与清单校验（其 `sha256` 即清单根哈希），不生成 bundle；上述 Worker SHA 由 `node scripts/build.mjs` 从整改后源码显式重建得到。基线复现说明：在临时 worktree 从 `5c034011…` 用本环境 esbuild 0.28.2 重建得到 `c81d7aeb2029ba00b0b5eacc79fc245b20c63df26ff4679638e26986fe8d2a4a`，与 Sites 发布的 `926ce38d…` 不一致；按 NOA 裁决接受发布包证据并不再追查。Sites 部署时应以自身构建环境产物为准并记录实际 SHA。
 
 ## 6. 发布前后基线对照与线上冒烟
 
@@ -99,11 +113,12 @@
 ## 7. 迁移要求、回滚与交接
 
 - 迁移要求：无新增表、无迁移脚本、无配置变更；复用当前正式 Site、D1 绑定与 MCP endpoint。
-- 回滚：Sites 保留当前正式 Worker 产物 `926ce38d…` 与部署 `appgdep_6b124e7f…` 信息；异常时回退该产物，Authority/Persona/存档不回滚。
-- 交接：Sites 从 `hotfix/campaign-create@4e1e77f…` 干净检出构建，记录新 Worker SHA、部署回执、配置 revision 与 generation；核对 `tools/list` 暴露及三个已上线维护提交仍在祖先链。
+- 回滚：Sites 保留当前正式 Worker 产物 `926ce38d54977d18832ad17f9fd3445e6b0b55ee7d867cac9a9e6013e2c04` 与部署 `appgdep_6b124e7f808c8191b80df216f2e04c3b` 信息作为回滚产物；异常时回退该产物，Authority/Persona/存档不回滚。
+- 交接：Sites 在下一次部署批准后，从锁定源码 `hotfix/campaign-create@7a14ff0…` 干净检出构建，部署前记录实际 Worker SHA-256、部署回执、配置 revision 与 generation；核对 `tools/list` 暴露及三个已上线维护提交仍在祖先链。请勿使用上一候选产物 `8027096c…`。
 - main 合并：待 Sites 部署与 NOA 独立业务验收通过后，再将热修复与正式部署源码回并 main；本轮未合并、未推送 main。
 
 ## 8. 状态
 
-- 热修复 commit `4e1e77f…` 已提交于 `hotfix/campaign-create`；推送状态见最终交付消息。
+- 热修复源码 commit `7a14ff026e808c65ee34619fb5a815485da01420` 已提交于 `hotfix/campaign-create`；证据与本报告随后提交，推送状态见最终交付消息。
+- 本轮 W 未接触正式 D1/MCP、未部署、未合并 main；正式 SAVE-481（1550/876/657）、Authority（V3/frozen=0/generation）、Persona（V2/revision 2/哈希）保持 NOA 给出的基线值。
 - 待办：Sites 正式部署 + 部署前后基线核验；NOA 真实 MCP 业务验收；验收通过后 main 回并。
