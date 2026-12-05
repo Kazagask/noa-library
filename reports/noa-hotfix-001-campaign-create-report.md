@@ -99,7 +99,7 @@ Task 3 新增/强化专项覆盖：
 ### 最终测试补证（NOA 发布裁决要求）
 
 1. **精确 TOCTOU 交错**：`pauseBeforeFirstHeadRead` 在请求 B 完成「Campaign 不存在」预检查之后、读取 head 之前挂起；确认此时 revision 表仍无该 Campaign，随后请求 A 完整创建并推进 head 1 个版本；恢复 B，断言 B 读取的 head 等于 A 提交后的最新版本，但仍被写入批次内的 Campaign 唯一性 CAS 断言拒绝（`campaign_exists`），且 `wl-branch` 无任何分片残留，列表仅有 `wl-main`。
-2. **变异测试有效性证明**：临时把 `campaignCreateV3` 的 CAS guard 恢复为仅 `head.version` 断言后，同一用例失败（`expected: false / actual: true`，即 B 被错误放行）；恢复后源码与锁定提交逐字节一致（SHA-256 `f26ba56c8ec8e23484fa900cfd9cb16ec2420795bdf6694e4b63d259f92499fb`），12/12 专项测试再次通过。日志归档：`reports/noa-hotfix-001-toctou-mutation.log`、`reports/noa-hotfix-001-final-specialized-tests.log`。
+2. **变异测试有效性证明**：临时把 `campaignCreateV3` 的 CAS guard 恢复为仅 `head.version` 断言后，同一用例失败（`expected: false / actual: true`，即 B 被错误放行）；恢复后生产源码对锁定提交 `git diff` 为空，工作区文件恢复到补证前状态（工作区 SHA-256 `f26ba56c8ec8e23484fa900cfd9cb16ec2420795bdf6694e4b63d259f92499fb`；Git 按 autocrlf 规范化存储，故 blob 哈希不同属正常），12/12 专项测试再次通过。日志归档：`reports/noa-hotfix-001-toctou-mutation.log`、`reports/noa-hotfix-001-final-specialized-tests.log`。
 3. **residue() 修正与正向证明**：原 GLOB `*:<campaign>:<worldline>:*` 要求结尾冒号，无法命中 `manifest:<campaign>:<worldline>` / `working:<campaign>:<worldline>`，导致残留检查恒为 0；已改为 `*:<campaign>:<worldline>*`。并在创建成功用例中新增正向断言：`docs>=2`、`components>0`、`revision=1`、`receipts=1`，证明该辅助函数能真实检测已创建 Campaign 分片。
 
 ## 5. 构建与源码哈希
