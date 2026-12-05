@@ -1,0 +1,84 @@
+TAP version 13
+# (node:57856) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: campaign_create 已注册，Schema 严格且与权威矩阵一致
+ok 1 - campaign_create 已注册，Schema 严格且与权威矩阵一致
+  ---
+  duration_ms: 119.9772
+  type: 'test'
+  ...
+# Subtest: 正式创建原子落库，可被列表发现、独立读取并恢复
+ok 2 - 正式创建原子落库，可被列表发现、独立读取并恢复
+  ---
+  duration_ms: 99.442
+  type: 'test'
+  ...
+# Subtest: 幂等重放返回原回执，冲突与重复 ID 创建被拒绝
+ok 3 - 幂等重放返回原回执，冲突与重复 ID 创建被拒绝
+  ---
+  duration_ms: 97.1027
+  type: 'test'
+  ...
+# Subtest: RNG 不隐式初始化；显式 runtime_init 后可通过既有接口继续写入
+ok 4 - RNG 不隐式初始化；显式 runtime_init 后可通过既有接口继续写入
+  ---
+  duration_ms: 109.5482
+  type: 'test'
+  ...
+# Subtest: 全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状态与记忆隔离
+ok 5 - 全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状态与记忆隔离
+  ---
+  duration_ms: 111.2602
+  type: 'test'
+  ...
+# Subtest: V2、冻结、QA 作用域、非法参数与未授权调用正确拒绝
+ok 6 - V2、冻结、QA 作用域、非法参数与未授权调用正确拒绝
+  ---
+  duration_ms: 271.5307
+  type: 'test'
+  ...
+# Subtest: P1: 真实 SQLite 批次中途失败完整回滚，原幂等键可安全重试
+ok 7 - P1: 真实 SQLite 批次中途失败完整回滚，原幂等键可安全重试
+  ---
+  duration_ms: 99.0478
+  type: 'test'
+  ...
+# Subtest: P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Worldline、不同幂等键）
+ok 8 - P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Worldline、不同幂等键）
+  ---
+  duration_ms: 96.9095
+  type: 'test'
+  ...
+# Subtest: P0: 精确 TOCTOU 交错——B 预检后暂停、A 创建完成、B 读最新 head 仍被批次内断言拒绝
+ok 9 - P0: 精确 TOCTOU 交错——B 预检后暂停、A 创建完成、B 读最新 head 仍被批次内断言拒绝
+  ---
+  duration_ms: 91.037
+  type: 'test'
+  ...
+# Subtest: P0: 相同请求并发提交后，原幂等键重试取得原成功回执
+ok 10 - P0: 相同请求并发提交后，原幂等键重试取得原成功回执
+  ---
+  duration_ms: 78.7058
+  type: 'test'
+  ...
+# Subtest: RNG: 已初始化随机流不得被 state_commit / event_commit 清空、换 seed 或回退 cursor
+ok 11 - RNG: 已初始化随机流不得被 state_commit / event_commit 清空、换 seed 或回退 cursor
+  ---
+  duration_ms: 88.439
+  type: 'test'
+  ...
+# Subtest: 并发不同幂等键创建同一 ID 只有一个成功，不产生重复世界线
+ok 12 - 并发不同幂等键创建同一 ID 只有一个成功，不产生重复世界线
+  ---
+  duration_ms: 78.4952
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1533.3579

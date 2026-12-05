@@ -53,7 +53,10 @@ async function residue(s: any, campaignId: string, worldlineId: string) {
   const owner = s.owner;
   return {
     revision: await single('SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
-    docs: await single('SELECT count(*) n FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?', owner, `*:${campaignId}:${worldlineId}:*`),
+    // 分片 family 形如 manifest:<campaign>:<wl> / working:<campaign>:<wl> /
+    // entity:<campaign>:<wl>:<id>；结尾不能要求额外冒号，否则成功创建的
+    // manifest/working 永远不会被计数。
+    docs: await single('SELECT count(*) n FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?', owner, `*:${campaignId}:${worldlineId}*`),
     components: await single('SELECT count(*) n FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
     componentIndex: await single('SELECT count(*) n FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
     collectionItems: await single('SELECT count(*) n FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
@@ -75,6 +78,56 @@ function gateFirstTwoBatches(db: any) {
     return original(statements);
   };
   return () => { db.batch = original; };
+}
+
+/**
+ * 精确复现原 TOCTOU：在首个 campaign_create 完成「Campaign 不存在」预检查后、
+ * 读取 head 之前暂停；另一个请求可完整创建。恢复后前者读到最新 head，
+ * 唯一能阻止它的必须是写入批次内的 Campaign 唯一性断言。
+ */
+function pauseBeforeFirstHeadRead(db: any) {
+  const originalPrepare = db.prepare.bind(db);
+  const headSql = 'SELECT version FROM noa_v3_head WHERE owner_id=?';
+  let armed = false;
+  let hit = false;
+  let reachedResolve!: () => void;
+  const reached = new Promise<void>(resolve => { reachedResolve = resolve; });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let versionAfterResume: number | undefined;
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (sql !== headSql || !armed || hit) return statement;
+    hit = true;
+    return {
+      sql,
+      params: [],
+      bind(...params: any[]) {
+        const bound = statement.bind(...params);
+        return {
+          async all() { return bound.all(); },
+          async first() {
+            reachedResolve();
+            await gate;
+            const row = await bound.first();
+            versionAfterResume = row?.version;
+            return row;
+          },
+          async run() { return bound.run(); }
+        };
+      },
+      async all() { return statement.all(); },
+      async first() { return statement.first(); },
+      async run() { return statement.run(); }
+    };
+  };
+  return {
+    arm: () => { armed = true; },
+    reached,
+    resume: () => release(),
+    versionAfterResume: () => versionAfterResume,
+    restore: () => { db.prepare = originalPrepare; }
+  };
 }
 
 test('campaign_create 已注册，Schema 严格且与权威矩阵一致', async () => {
@@ -132,6 +185,12 @@ test('正式创建原子落库，可被列表发现、独立读取并恢复', as
     assert.equal(rows.results.length, 1);
     const components = await s.db.prepare('SELECT count(*) n FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(s.owner, 'FADING-STARS', 'wl-main').first();
     assert.ok(components.n > 0, '初始状态必须写入组件存储');
+    // 正向证明 residue() 能识别真实存在的 Campaign 分片，而不是恒定返回 0。
+    const found = await residue(s, NEW.campaignId, NEW.worldlineId);
+    assert.ok(found.docs >= 2, `residue() 必须检测到 manifest/working: ${JSON.stringify(found)}`);
+    assert.ok(found.components > 0, JSON.stringify(found));
+    assert.equal(found.revision, 1, JSON.stringify(found));
+    assert.equal(found.receipts, 1, JSON.stringify(found));
     const active = JSON.parse((await s.db.prepare('SELECT body FROM noa_v3_doc WHERE owner_id=? AND family=?').bind(s.owner, 'active').first()).body);
     assert.deepEqual(active, { campaignId: 'demo', worldlineId: 'wl-main' });
   } finally { s.close(); }
@@ -336,6 +395,44 @@ test('P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Wo
     assert.equal(retry.data.duplicate, true);
     assert.equal(retry.data.receipt.id, winner.data.receipt.id);
   } finally { restore(); s.close(); }
+});
+
+test('P0: 精确 TOCTOU 交错——B 预检后暂停、A 创建完成、B 读最新 head 仍被批次内断言拒绝', async () => {
+  const s = await setup();
+  const hook = pauseBeforeFirstHeadRead(s.db);
+  let bPromise: Promise<any> | undefined;
+  let resumed = false;
+  const resume = () => { if (!resumed) { resumed = true; hook.resume(); } };
+  try {
+    const headBefore = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
+    hook.arm();
+    bPromise = s.call('campaign_create', {
+      ...NEW, worldlineId: 'wl-branch', title: 'TOCTOU 分支', idempotencyKey: 'HS001-TOCTOU-B'
+    });
+    await hook.reached;
+    // B 已完成 Campaign 不存在预检查，但在读取 head 之前被精确暂停。
+    const beforeA = await s.db.prepare('SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?').bind(s.owner, NEW.campaignId).first();
+    assert.equal(beforeA.n, 0, '交错点必须在 B 预检确认 Campaign 不存在之后');
+    const a = await s.call('campaign_create', { ...NEW, idempotencyKey: 'HS001-TOCTOU-A' });
+    assert.equal(a.ok, true, JSON.stringify(a));
+    const headAfterA = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
+    assert.equal(headAfterA.version, headBefore.version + 1, 'A 必须完整推进 head');
+    resume();
+    const b = await bPromise;
+    assert.equal(b.ok, false, 'B 读取最新 head 后必须被 Campaign 唯一性断言拒绝');
+    assert.equal(b.code, 'campaign_exists', JSON.stringify(b));
+    assert.equal(hook.versionAfterResume(), headAfterA.version, 'B 必须读取到 A 已提交的最新 head');
+    assert.deepEqual(await residue(s, NEW.campaignId, 'wl-branch'), {
+      revision: 0, docs: 0, components: 0, componentIndex: 0, collectionItems: 0, entities: 0, receipts: 0
+    }, '被拒绝的 B 不得留下任何分片');
+    const list = await s.call('campaign_list');
+    assert.deepEqual(list.data.campaigns.find((c: any) => c.id === NEW.campaignId).worldlines, ['wl-main']);
+  } finally {
+    resume();
+    if (bPromise) await bPromise.catch(() => {});
+    hook.restore();
+    s.close();
+  }
 });
 
 test('P0: 相同请求并发提交后，原幂等键重试取得原成功回执', async () => {

@@ -78,7 +78,7 @@
 
 ## 4. 测试结果
 
-专项测试：`node --test tests/noa-hotfix-001-campaign-create.test.ts` — **11/11 通过**，覆盖：
+专项测试：`node --test tests/noa-hotfix-001-campaign-create.test.ts` — **12/12 通过**，覆盖：
 - 工具注册/Schema/矩阵一致性；
 - 创建成功 + `campaign_list` 发现 + `state_read` + `session_bootstrap` + `session_recover`；
 - 相同幂等键重放返回原回执且不推进 head；相同键不同请求 `idempotency_conflict`；不同键重复 ID `campaign_exists` 不覆盖；
@@ -94,7 +94,13 @@ Task 3 新增/强化专项覆盖：
 - P1 真实 SQLite trigger 中途失败：确认部分 SQL 已执行后回滚，head 版本回到原值，全部 Campaign 分片无残留，原幂等键重试成功且非重放。
 - RNG 保护：`state_commit` / `event_commit` 的 6 种清空 / 换 seed / 回退 cursor 尝试全部返回 `unsupported_state_field`，RNG 对象逐字段不变。
 
-完整回归：`NOA_GATE_COMMIT=7a14ff0… NOA_GATE_TIMEOUT_MS=1800000 node scripts/test-gate.mjs` — **ok=true，8/8 检查通过，270/270 测试、0 失败、0 跳过**，commit `7a14ff026e808c65ee34619fb5a815485da01420`，`worktreeDirty=false`。
+完整回归：`NOA_GATE_COMMIT=7a14ff0… NOA_GATE_TIMEOUT_MS=1800000 node scripts/test-gate.mjs` — **ok=true，8/8 检查通过，270/270 测试、0 失败、0 跳过**，commit `7a14ff026e808c65ee34619fb5a815485da01420`，`worktreeDirty=false`。最终测试补证未改动生产源码，故不重跑完整 Gate，原 270/270 门禁继续有效。
+
+### 最终测试补证（NOA 发布裁决要求）
+
+1. **精确 TOCTOU 交错**：`pauseBeforeFirstHeadRead` 在请求 B 完成「Campaign 不存在」预检查之后、读取 head 之前挂起；确认此时 revision 表仍无该 Campaign，随后请求 A 完整创建并推进 head 1 个版本；恢复 B，断言 B 读取的 head 等于 A 提交后的最新版本，但仍被写入批次内的 Campaign 唯一性 CAS 断言拒绝（`campaign_exists`），且 `wl-branch` 无任何分片残留，列表仅有 `wl-main`。
+2. **变异测试有效性证明**：临时把 `campaignCreateV3` 的 CAS guard 恢复为仅 `head.version` 断言后，同一用例失败（`expected: false / actual: true`，即 B 被错误放行）；恢复后源码与锁定提交逐字节一致（SHA-256 `f26ba56c8ec8e23484fa900cfd9cb16ec2420795bdf6694e4b63d259f92499fb`），12/12 专项测试再次通过。日志归档：`reports/noa-hotfix-001-toctou-mutation.log`、`reports/noa-hotfix-001-final-specialized-tests.log`。
+3. **residue() 修正与正向证明**：原 GLOB `*:<campaign>:<worldline>:*` 要求结尾冒号，无法命中 `manifest:<campaign>:<worldline>` / `working:<campaign>:<worldline>`，导致残留检查恒为 0；已改为 `*:<campaign>:<worldline>*`。并在创建成功用例中新增正向断言：`docs>=2`、`components>0`、`revision=1`、`receipts=1`，证明该辅助函数能真实检测已创建 Campaign 分片。
 
 ## 5. 构建与源码哈希
 
@@ -102,6 +108,7 @@ Task 3 新增/强化专项覆盖：
 - 源码清单：178 文件，根 SHA-256 `d55cff004551c24839f0957be87d9e723d88270f1ccb24082ca579e841c570c0`
 - 从整改后源码显式重建的 Worker：`apps/sites/dist/server/index.js` SHA-256 `3e0595a73a9ad47c93381704a9e884666c6b3eb4510b1ae6815f28a1a4aca719`（663,778 字节）；上一候选产物 `8027096cc4172ace62a5125d2d23b316db9f0248fc4d3f0ccea9860c72c5fba4` 仅作历史对照，不得用于本次部署。
 - 说明：Gate 的 build 检查是源码导入图与清单校验（其 `sha256` 即清单根哈希），不生成 bundle；上述 Worker SHA 由 `node scripts/build.mjs` 从整改后源码显式重建得到。基线复现说明：在临时 worktree 从 `5c034011…` 用本环境 esbuild 0.28.2 重建得到 `c81d7aeb2029ba00b0b5eacc79fc245b20c63df26ff4679638e26986fe8d2a4a`，与 Sites 发布的 `926ce38d…` 不一致；按 NOA 裁决接受发布包证据并不再追查。Sites 部署时应以自身构建环境产物为准并记录实际 SHA。
+- 最终测试补证只改测试与证据文件，生产源码提交、源码清单根哈希与上述 Worker SHA 均不变；Sites 必须以源码提交 `7a14ff0…` 构建，不得以证据提交替代。
 
 ## 6. 发布前后基线对照与线上冒烟
 
@@ -119,6 +126,6 @@ Task 3 新增/强化专项覆盖：
 
 ## 8. 状态
 
-- 热修复源码 commit `7a14ff026e808c65ee34619fb5a815485da01420` 已提交于 `hotfix/campaign-create`；证据与本报告随后提交，推送状态见最终交付消息。
+- 生产源码锁定提交 `7a14ff026e808c65ee34619fb5a815485da01420` 保持不变；最终补证仅新增测试与证据提交，推送状态见最终交付消息。
 - 本轮 W 未接触正式 D1/MCP、未部署、未合并 main；正式 SAVE-481（1550/876/657）、Authority（V3/frozen=0/generation）、Persona（V2/revision 2/哈希）保持 NOA 给出的基线值。
 - 待办：Sites 正式部署 + 部署前后基线核验；NOA 真实 MCP 业务验收；验收通过后 main 回并。
