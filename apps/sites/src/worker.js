@@ -13,7 +13,7 @@ import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats, promoteVault, compactVault } from './storage-v2.js';
 import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3 } from './storage-v3.js';
+import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -119,6 +119,12 @@ async function executeTool(env,owner,params) {
       && args.expectedRevision===0 && args.idempotencyKey==='qa-initialize'
       && Object.keys(args).length===5;
     if (name==='campaign_import' && await hasV3(env.DB,vaultOwner) && env.NOA_ALLOW_LEGACY_GOVERNANCE!=='1') return fail('v3_governance_not_adapted','campaign_import 尚未完成 V3 权威适配，已默认禁用');
+    // campaign_create 是正式 V3 业务创建能力：拒绝 QA 隔离作用域与一切 V2 回退路径。
+    if (name==='campaign_create') {
+      if (!allowGM) return fail('permission_denied','该操作需要所有者权限');
+      if (isQA || args.worldlineId==='wl-qa') return fail('invalid_arguments','campaign_create 不支持 QA 隔离作用域');
+      if (!(await hasV3(env.DB,vaultOwner))) return fail('v3_governance_not_adapted','campaign_create 仅支持 V3 权威');
+    }
     const v3UnadaptedWrites = new Set(['vault_migrate','qa_create','vault_compact']);
     if (v3UnadaptedWrites.has(name) && await hasV3(env.DB,vaultOwner) && env.NOA_ALLOW_LEGACY_GOVERNANCE!=='1') {
       return fail('v3_governance_not_adapted', `${name} 尚未完成 V3 权威适配，已默认禁用`);
@@ -172,6 +178,7 @@ async function executeTool(env,owner,params) {
       if (name==='persona_load') { const result=await personaLoadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='persona_update') { const result=await personaUpdateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='campaign_list') { const result=await campaignListV3(env.DB,vaultOwner); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='campaign_create') { const result=await campaignCreateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_record') { const result=await memoryRecordV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_revise') { const result=await memoryReviseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_summarize') { const result=await memorySummarizeV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }

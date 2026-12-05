@@ -99,7 +99,12 @@ export function validateSnapshot(snapshot,campaign,worldline) {
     requireData(isObject(clock) && ['turn','date','period'].every(key=>Object.hasOwn(clock,key)) && Object.keys(clock).every(key=>['turn','date','period','elapsedMinutes','anchor'].includes(key)) && (clock.elapsedMinutes==null || (Number.isSafeInteger(clock.elapsedMinutes) && clock.elapsedMinutes>=0)) && (clock.anchor==null || (typeof clock.anchor==='string' && clock.anchor.trim().length>0)), '时钟字段缺失');
     check({...snapshot.state,clock:{turn:clock.turn ?? 0,date:clock.date ?? '',period:clock.period ?? 'day'},
       rng:rng===null?{algorithm:'mulberry32',seed:0,cursor:0}:rng},stateSchema);
-  } else check(snapshot.state,stateSchema);
+  } else {
+    // 新建正式 Campaign 的 RNG 权威尚未初始化（rng=null，由后续显式 runtime_init 初始化）。
+    // 与 doupo 旧档同样只放宽校验用占位值，不改写实际状态，不消耗随机数。
+    const {rng}=snapshot.state;
+    check({...snapshot.state,rng:rng===null?{algorithm:'mulberry32',seed:0,cursor:0}:rng},stateSchema);
+  }
   requireData(campaignIdValid(campaign) && worldlineIdValid(worldline)
     && snapshot.manifest.id === campaign && snapshot.state.worldlineId === worldline
     && snapshot.state.worldId === snapshot.manifest.worldId

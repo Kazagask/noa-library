@@ -15,7 +15,7 @@ export const SHARED_TOOLS = [
 
 export const PRODUCTION_ONLY_TOOLS = [
   'vault_stats', 'vault_compact', 'vault_migrate', 'qa_create', 'archive_export',
-  'campaign_list', 'campaign_import', 'event_commit',
+  'campaign_list', 'campaign_create', 'campaign_import', 'event_commit',
   'runtime_init', 'state_read_section'
 ] as const;
 

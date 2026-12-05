@@ -2481,6 +2481,99 @@ export async function campaignListV3(db, owner) {
   return ok({ active, campaigns });
 }
 
+/**
+ * 正式 Campaign 创建：在单个 D1 批次内原子写入空世界线。
+ * - 只创建 Campaign + 初始 Worldline；不写 active，不切换默认存档；
+ * - 全局 Persona 按 campaignId 引用绑定，不复制、不重置、不修改；
+ * - RNG 保持未初始化（rng=null / rng_cursor=NULL），由后续显式 runtime_init 初始化；
+ * - 复用 noa_v3_tx 幂等回执与 noa_v3_cas_guard/CAS 版本递增；
+ * - 目标 scope 或同 Campaign 任意世界线已存在时拒绝，绝不覆盖。
+ */
+export async function campaignCreateV3(db, owner, input = {}) {
+  const campaignId = input.campaignId;
+  const worldlineId = input.worldlineId;
+  if (typeof campaignId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(campaignId)) return fail('invalid_arguments', 'campaignId 格式不合法');
+  if (typeof worldlineId !== 'string' || !/^wl-[a-zA-Z0-9_-]{1,64}$/.test(worldlineId)) return fail('invalid_arguments', 'worldlineId 格式不合法');
+  if (/^QA-[a-zA-Z0-9_-]{1,48}$/.test(campaignId) || worldlineId === 'wl-qa') return fail('invalid_arguments', 'campaign_create 不支持 QA 隔离作用域');
+  if (typeof input.title !== 'string' || !input.title.trim()) return fail('invalid_arguments', 'title 不能为空');
+  if (typeof input.idempotencyKey !== 'string' || !/^[a-zA-Z0-9_.:-]{4,128}$/.test(input.idempotencyKey)) return fail('invalid_arguments', 'idempotencyKey 格式不合法');
+  const worldId = input.worldId === undefined
+    ? campaignId
+    : (typeof input.worldId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(input.worldId) ? input.worldId : null);
+  if (!worldId) return fail('invalid_arguments', 'worldId 格式不合法');
+  const frozen = await writableAuthority(db, owner);
+  if (frozen) return frozen;
+  if (!(await hasV3(db, owner))) return fail('v3_governance_not_adapted', 'campaign_create 仅支持 V3 权威');
+
+  const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, input.idempotencyKey), { campaignId, worldlineId });
+  if (prior?.error) return prior.error;
+  if (prior) {
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...decode(prior.body).result, duplicate: true });
+  }
+
+  const existing = await q(db, 'SELECT campaign_id FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? LIMIT 1', owner, campaignId).first();
+  if (existing) return fail('campaign_exists', 'Campaign 已存在，禁止覆盖', { campaignId });
+  const existingManifest = await q(db, 'SELECT family FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, wfamily('manifest', campaignId, worldlineId), '').first();
+  if (existingManifest) return fail('campaign_exists', 'Campaign 元数据已存在，禁止覆盖', { campaignId, worldlineId });
+  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
+
+  const at = new Date().toISOString();
+  const manifest = {
+    manifestVersion: 1, id: campaignId, title: input.title.trim(), worldId, worldlineId, status: 'active',
+    paths: {
+      state: `campaigns/${campaignId}/${worldlineId}/state`,
+      entities: `campaigns/${campaignId}/${worldlineId}/entities`,
+      relations: `campaigns/${campaignId}/${worldlineId}/relations`,
+      episodesIndex: `campaigns/${campaignId}/${worldlineId}/episodes/index`,
+      episodesDir: `campaigns/${campaignId}/${worldlineId}/episodes`,
+      journals: `campaigns/${campaignId}/${worldlineId}/journals`,
+      checkpoints: `campaigns/${campaignId}/${worldlineId}/checkpoints`,
+      working: `campaigns/${campaignId}/${worldlineId}/working`
+    }
+  };
+  // revision=1 是 bootstrap 读取空白世界线的最低可用值；rng=null 保持随机流权威未初始化。
+  const state = {
+    schemaVersion: 1, docId: campaignId, worldId, worldlineId, revision: 1, updatedAt: at,
+    rng: null, clock: { turn: 0, date: '', period: 'day' },
+    actors: {}, inventory: [], resources: {}, quests: [], flags: {}, extension: {}
+  };
+  const working = { memoryRevision: 0, scene: '', pendingEvents: [], playerViewer: null };
+  const version = head.version + 1;
+  const fingerprint = requestFingerprint(input);
+  const eventId = `campaign-create-${hashText(txKey).slice(0, 12)}`;
+  const receiptId = `campaignreq-${hashText(txKey).slice(0, 12)}`;
+  const result = {
+    campaignId, worldlineId, title: manifest.title, worldId,
+    revision: state.revision, memoryRevision: working.memoryRevision, rngCursor: null, rngInitialized: false,
+    receipt: { id: receiptId, op: 'campaign_create', status: 'applied', at, campaignId, worldlineId, idempotencyKey: input.idempotencyKey }
+  };
+  const receipt = { ...result.receipt, actor: input.actor ?? 'gm', appliedRevision: state.revision, hash: fingerprint };
+  const statements = [
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
+    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    q(db, 'DELETE FROM noa_v3_cas_guard'),
+    putDocStatement(db, owner, wfamily('manifest', campaignId, worldlineId), '', manifest, version),
+    ...putWorkingStatements(db, owner, wfamily('working', campaignId, worldlineId), working, version),
+    q(db, 'INSERT INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId, state.revision, working.memoryRevision, null, hashText(encode(state))),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId, worldlineId, 0, fingerprint, encode({ receipt, result, fingerprint }))
+  ];
+  const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
+  await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, {}, state, version, at);
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    const message = String(error?.message ?? '');
+    if (message.includes('CHECK constraint failed: success=1')) return fail('concurrent_write', 'Campaign 创建期间权威已变化，拒绝写入');
+    if (/UNIQUE constraint failed: noa_v3_revision|UNIQUE constraint failed: noa_v3_doc/.test(message)) return fail('campaign_exists', 'Campaign 已被并发创建，禁止覆盖');
+    throw error;
+  }
+  return ok(result);
+}
+
 export async function memoryLayersV3(db, owner, args = {}) {
   if (args.apply === true) return fail('v3_governance_not_adapted', 'memory_layers apply 尚未完成 V3 权威适配，已默认禁用');
   const active = await readDoc(db, owner, 'active');

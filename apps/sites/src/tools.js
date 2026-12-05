@@ -46,6 +46,7 @@ const definitions = {
   archive_export:['所有者全库备份。首次调用为授权物化（写入分片），后续 page/cursor 为只读下载；materialize=false 时绝不隐式物化。',{cursor:int,page:int,pageBytes:int,archiveId:str,materialize:{type:'boolean'}},[]],
   runtime_init: ['显式创建新随机流，持久化种子和 cursor=0。没有检定。',{...revision,...idem},[...scope,'expectedRevision','idempotencyKey'],initializeRng],
   campaign_list: ['列出正式及 DEMO Campaign 与当前世界线。', {}, []],
+  campaign_create: ['创建正式 V3 Campaign 及初始世界线。空状态、RNG 未初始化、全局 Persona 按引用绑定；不切换默认 Campaign。', {title:str,worldId:str,...idem}, [...scope,'title','idempotencyKey'], null],
   campaign_import: ['导入四份 SAVE-481 GitHub 原始 blob。默认只检查；dryRun=false 正式迁移。', {sources:obj,dryRun:bool}, [...scope,'sources'], importCampaign],
   event_commit: ['原子归档关键事件。明确指定 Campaign、世界线、revision、事件 ID 和幂等键。',
     {...revision,...idem,eventId:key,statePatch:obj,episodes:rows,entities:rows,relations:rows,pendingEvents:rows,runtimeReceipt:{type:['object','null']}},
