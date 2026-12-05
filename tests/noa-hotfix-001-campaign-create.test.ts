@@ -48,6 +48,35 @@ async function setup(opts: { frozen?: boolean } = {}) {
 
 const NEW = { campaignId: 'FADING-STARS', worldlineId: 'wl-main', title: '群星亦有黄昏', worldId: 'fading-stars' };
 
+async function residue(s: any, campaignId: string, worldlineId: string) {
+  const single = async (sql: string, ...params: any[]) => (await s.db.prepare(sql).bind(...params).first()).n;
+  const owner = s.owner;
+  return {
+    revision: await single('SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
+    docs: await single('SELECT count(*) n FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?', owner, `*:${campaignId}:${worldlineId}:*`),
+    components: await single('SELECT count(*) n FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
+    componentIndex: await single('SELECT count(*) n FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
+    collectionItems: await single('SELECT count(*) n FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
+    entities: await single('SELECT count(*) n FROM noa_v3_entity WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId),
+    receipts: await single("SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND worldline_id=? AND json_extract(body,'$.receipt.campaignId')=?", owner, worldlineId, campaignId)
+  };
+}
+
+/** 让前两个创建请求都完成预读取，再按到达顺序提交批次，构造真实 TOCTOU 交错。 */
+function gateFirstTwoBatches(db: any) {
+  let arrived = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const original = db.batch.bind(db);
+  db.batch = async (statements: any[]) => {
+    arrived += 1;
+    if (arrived === 2) release();
+    if (arrived === 1) await gate;
+    return original(statements);
+  };
+  return () => { db.batch = original; };
+}
+
 test('campaign_create 已注册，Schema 严格且与权威矩阵一致', async () => {
   const s = await setup();
   try {
@@ -229,23 +258,140 @@ test('V2、冻结、QA 作用域、非法参数与未授权调用正确拒绝', 
   } finally { s.close(); }
 });
 
-test('事务中途失败完整回滚，原幂等键可安全重试', async () => {
+test('P1: 真实 SQLite 批次中途失败完整回滚，原幂等键可安全重试', async () => {
   const s = await setup();
   try {
     const headBefore = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
-    const failingDb = Object.create(s.db);
-    failingDb.batch = async () => { throw new Error('injected_batch_failure'); };
+    const trigger = 'noa_hs001_mid_batch_failure';
+    // 前 3 个组件写入成功后，在第 4 个组件 INSERT 时由约束中断真实事务。
+    s.db.db.exec(`CREATE TRIGGER ${trigger} BEFORE INSERT ON noa_v3_component
+      WHEN NEW.owner_id='${s.owner}' AND NEW.campaign_id='${NEW.campaignId}'
+        AND (SELECT count(*) FROM noa_v3_component WHERE owner_id=NEW.owner_id AND campaign_id=NEW.campaign_id)>=3
+      BEGIN SELECT RAISE(ABORT,'injected_mid_batch_failure'); END`);
+    const originalPrepare = s.db.db.prepare.bind(s.db.db);
+    const attempted: string[] = [];
+    s.db.db.prepare = ((sql: string) => {
+      const statement = originalPrepare(sql);
+      return {
+        run: (...args: any[]) => { attempted.push(sql); return statement.run(...args); },
+        all: (...args: any[]) => statement.all(...args),
+        get: (...args: any[]) => statement.get(...args)
+      };
+    }) as any;
     const input = { ...NEW, idempotencyKey: 'HS001-ROLLBACK' };
-    await assert.rejects(() => campaignCreateV3(failingDb, s.owner, input), /injected_batch_failure/);
-    const rows = await s.db.prepare('SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?').bind(s.owner, 'FADING-STARS').first();
-    assert.equal(rows.n, 0, '失败后不得留下 revision 半成品');
-    const docs = await s.db.prepare('SELECT count(*) n FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?').bind(s.owner, 'manifest:FADING-STARS:%').first();
-    assert.equal(docs.n, 0, '失败后不得留下 manifest 半成品');
+    try {
+      await assert.rejects(() => campaignCreateV3(s.db, s.owner, input), /injected_mid_batch_failure/);
+    } finally {
+      s.db.db.prepare = originalPrepare;
+      s.db.db.exec(`DROP TRIGGER ${trigger}`);
+    }
+    assert.ok(attempted.some(sql => sql.includes('UPDATE noa_v3_head')), '失败前必须已执行 head 更新');
+    assert.ok(attempted.some(sql => sql.includes('INSERT INTO noa_v3_doc')), '失败前必须已执行 manifest/working 写入');
+    assert.ok(attempted.some(sql => sql.includes('INSERT INTO noa_v3_revision')), '失败前必须已执行 revision 写入');
+    assert.ok(attempted.filter(sql => sql.includes('INSERT INTO noa_v3_component ')).length >= 3, '失败前必须已执行部分组件写入');
+
+    assert.deepEqual(await residue(s, NEW.campaignId, NEW.worldlineId), {
+      revision: 0, docs: 0, components: 0, componentIndex: 0, collectionItems: 0, entities: 0, receipts: 0
+    }, '事务中途失败后不得留下任何半成品');
     const headAfter = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
-    assert.equal(headAfter.version, headBefore.version, '失败后 head 版本不得变化');
+    assert.equal(headAfter.version, headBefore.version, '失败后 head 版本必须完整回滚');
     const retry = await s.call('campaign_create', input);
     assert.equal(retry.ok, true, JSON.stringify(retry));
     assert.notEqual(retry.data.duplicate, true, '失败事务不得占用幂等键');
+  } finally { s.close(); }
+});
+
+test('P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Worldline、不同幂等键）', async () => {
+  const s = await setup();
+  let restore = () => {};
+  try {
+    restore = gateFirstTwoBatches(s.db);
+    const [a, b] = await Promise.all([
+      s.call('campaign_create', { ...NEW, worldlineId: 'wl-main', idempotencyKey: 'HS001-INTERLEAVE-A' }),
+      s.call('campaign_create', { ...NEW, worldlineId: 'wl-branch', title: '并发分支', idempotencyKey: 'HS001-INTERLEAVE-B' })
+    ]);
+    restore(); restore = () => {};
+    const winner = a.ok ? a : b;
+    const loser = a.ok ? b : a;
+    assert.equal(winner.ok, true, JSON.stringify({ a, b }));
+    assert.equal(loser.ok, false, JSON.stringify({ a, b }));
+    assert.ok(['campaign_exists', 'concurrent_write'].includes(loser.code), JSON.stringify(loser));
+    const losingWl = winner.data.worldlineId === 'wl-main' ? 'wl-branch' : 'wl-main';
+    assert.deepEqual(await residue(s, NEW.campaignId, losingWl), {
+      revision: 0, docs: 0, components: 0, componentIndex: 0, collectionItems: 0, entities: 0, receipts: 0
+    }, '失败方不得留下任何 Campaign 分片');
+    const list = await s.call('campaign_list');
+    const entries = list.data.campaigns.filter((c: any) => c.id === NEW.campaignId);
+    assert.equal(entries.length, 1);
+    assert.deepEqual(entries[0].worldlines, [winner.data.worldlineId]);
+    const receipts = await s.db.prepare("SELECT idempotency_key,worldline_id FROM noa_v3_tx WHERE owner_id=? AND json_extract(body,'$.receipt.campaignId')=?").bind(s.owner, NEW.campaignId).all();
+    assert.equal(receipts.results.length, 1, '只允许一个成功回执');
+    assert.equal(receipts.results[0].idempotency_key,
+      [NEW.campaignId, winner.data.worldlineId, winner.data.receipt.idempotencyKey].join(':'));
+    const retry = await s.call('campaign_create', {
+      ...NEW, worldlineId: winner.data.worldlineId, title: winner.data.title, worldId: winner.data.worldId,
+      idempotencyKey: winner.data.receipt.idempotencyKey
+    });
+    assert.equal(retry.ok, true, JSON.stringify(retry));
+    assert.equal(retry.data.duplicate, true);
+    assert.equal(retry.data.receipt.id, winner.data.receipt.id);
+  } finally { restore(); s.close(); }
+});
+
+test('P0: 相同请求并发提交后，原幂等键重试取得原成功回执', async () => {
+  const s = await setup();
+  let restore = () => {};
+  try {
+    restore = gateFirstTwoBatches(s.db);
+    const input = { ...NEW, idempotencyKey: 'HS001-SAME-CONCURRENT' };
+    const [a, b] = await Promise.all([s.call('campaign_create', input), s.call('campaign_create', input)]);
+    restore(); restore = () => {};
+    const winner = a.ok ? a : b;
+    const loser = a.ok ? b : a;
+    assert.equal(winner.ok, true, JSON.stringify({ a, b }));
+    assert.equal(loser.ok, false, JSON.stringify({ a, b }));
+    assert.ok(['campaign_exists', 'concurrent_write'].includes(loser.code), JSON.stringify(loser));
+    const retry = await s.call('campaign_create', input);
+    assert.equal(retry.ok, true, JSON.stringify(retry));
+    assert.equal(retry.data.duplicate, true);
+    assert.equal(retry.data.receipt.id, winner.data.receipt.id);
+    const rows = await s.db.prepare('SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?').bind(s.owner, NEW.campaignId).first();
+    assert.equal(rows.n, 1, '并发重放不得创建第二个世界线');
+    const receipts = await s.db.prepare('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?').bind(s.owner, [NEW.campaignId, NEW.worldlineId, input.idempotencyKey].join(':')).first();
+    assert.equal(receipts.n, 1);
+  } finally { restore(); s.close(); }
+});
+
+test('RNG: 已初始化随机流不得被 state_commit / event_commit 清空、换 seed 或回退 cursor', async () => {
+  const s = await setup();
+  try {
+    const created = await s.call('campaign_create', { ...NEW, idempotencyKey: 'HS001-RNG-PROTECT-CREATE' });
+    assert.equal(created.ok, true, JSON.stringify(created));
+    const scope = { campaignId: NEW.campaignId, worldlineId: NEW.worldlineId };
+    const init = await s.call('runtime_init', { ...scope, expectedRevision: 1, idempotencyKey: 'HS001-RNG-PROTECT-INIT' });
+    assert.equal(init.ok, true, JSON.stringify(init));
+    const roll = await s.call('runtime_execute', { ...scope, skill: 1, difficulty: 1, expectedRevision: 2, idempotencyKey: 'HS001-RNG-PROTECT-ROLL' });
+    assert.equal(roll.ok, true, JSON.stringify(roll));
+    const protectedRng = (await s.call('state_read', scope)).data.state.rng;
+    assert.equal(protectedRng.cursor, 1);
+    assert.ok(Number.isInteger(protectedRng.seed));
+
+    const attempts: Array<[string, Record<string, any>]> = [
+      ['state_commit', { ...scope, expectedRevision: 3, changes: { rng: null }, idempotencyKey: 'HS001-RNG-CLEAR' }],
+      ['state_commit', { ...scope, expectedRevision: 3, changes: { rng: { algorithm: 'mulberry32', seed: 1, cursor: 0 } }, idempotencyKey: 'HS001-RNG-REPLACE' }],
+      ['state_commit', { ...scope, expectedRevision: 3, changes: { rngCursor: 0 }, idempotencyKey: 'HS001-RNG-REWIND' }],
+      ['event_commit', { ...scope, eventId: 'HS001-RNG-EVENT-CLEAR', expectedRevision: 3, idempotencyKey: 'HS001-RNG-EVENT-CLEAR', statePatch: { rng: null } }],
+      ['event_commit', { ...scope, eventId: 'HS001-RNG-EVENT-REPLACE', expectedRevision: 3, idempotencyKey: 'HS001-RNG-EVENT-REPLACE', statePatch: { rng: { seed: 1, cursor: 0 } } }],
+      ['event_commit', { ...scope, eventId: 'HS001-RNG-EVENT-REWIND', expectedRevision: 3, idempotencyKey: 'HS001-RNG-EVENT-REWIND', statePatch: { rngCursor: 0 } }]
+    ];
+    for (const [name, args] of attempts) {
+      const result = await s.call(name, args);
+      assert.equal(result.ok, false, `${name} 不得改写 RNG: ${JSON.stringify(result)}`);
+      assert.equal(result.code, 'unsupported_state_field', JSON.stringify(result));
+    }
+    const after = await s.call('state_read', scope);
+    assert.deepEqual(after.data.state.rng, protectedRng, 'RNG seed 与 cursor 必须保持原值');
+    assert.equal(after.data.revision, 3, '所有拒绝路径都不得推进 revision');
   } finally { s.close(); }
 });
 

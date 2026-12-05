@@ -2552,8 +2552,19 @@ export async function campaignCreateV3(db, owner, input = {}) {
     receipt: { id: receiptId, op: 'campaign_create', status: 'applied', at, campaignId, worldlineId, idempotencyKey: input.idempotencyKey }
   };
   const receipt = { ...result.receipt, actor: input.actor ?? 'gm', appliedRevision: state.revision, hash: fingerprint };
+  // Campaign 级唯一性必须在写入批次内判定：head.version 与「该 Campaign 尚无任何
+  // 世界线/分片」同时成立，消除先读后写的 TOCTOU 窗口。GLOB 前缀覆盖所有
+  // <family>:<campaignId>:<worldlineId> 分片，无需新增表或索引。
+  const campaignFamily = `*:${campaignId}:*`;
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
+    q(db, `INSERT INTO noa_v3_cas_guard SELECT
+        EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_component WHERE owner_id=? AND campaign_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=?)`,
+    owner, head.version, owner, campaignId, owner, campaignFamily, owner, campaignId, owner, campaignId, owner, campaignId),
     q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     putDocStatement(db, owner, wfamily('manifest', campaignId, worldlineId), '', manifest, version),
@@ -2567,7 +2578,12 @@ export async function campaignCreateV3(db, owner, input = {}) {
     await db.batch(statements);
   } catch (error) {
     const message = String(error?.message ?? '');
-    if (message.includes('CHECK constraint failed: success=1')) return fail('concurrent_write', 'Campaign 创建期间权威已变化，拒绝写入');
+    if (message.includes('CHECK constraint failed: success=1')) {
+      const raced = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? LIMIT 1', owner, campaignId).first();
+      return raced
+        ? fail('campaign_exists', 'Campaign 已被并发创建，禁止覆盖', { campaignId })
+        : fail('concurrent_write', 'Campaign 创建期间权威已变化，拒绝写入');
+    }
     if (/UNIQUE constraint failed: noa_v3_revision|UNIQUE constraint failed: noa_v3_doc/.test(message)) return fail('campaign_exists', 'Campaign 已被并发创建，禁止覆盖');
     throw error;
   }
