@@ -1,14 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
+import { hashText } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import { promoteV3AndActivate, createWorldlineV3 } from '../apps/sites/src/storage-v3.js';
+import { personaMigrateV3, personaSourceFingerprint } from '../apps/sites/src/persona-migration.js';
 import worker from '../apps/sites/src/worker.js';
+
+const PERSONA_FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/r1550-persona.json', import.meta.url), 'utf8'));
+const PERSONA_POLICY = { maintenance: true, isolated: true };
 
 const SITES = join(process.cwd(), 'apps', 'sites');
 const OWNER = 'incident-owner';
@@ -107,6 +112,77 @@ function staleHeadGate(db: any) {
     release() { armed = false; release(); db.prepare = originalPrepare; },
     captured: () => captured
   };
+}
+
+/** Pause one SQL read after it resolves, then resume only on release(). */
+function onceSqlGate(db: any, match: (sql: string) => boolean) {
+  const originalPrepare = db.prepare.bind(db);
+  let armed = false;
+  let hit = false;
+  let reachedResolve!: () => void;
+  let releaseResolve!: () => void;
+  const reached = new Promise<void>(resolve => { reachedResolve = resolve; });
+  const gate = new Promise<void>(resolve => { releaseResolve = resolve; });
+  let captured: any = null;
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (!armed || hit || !match(sql)) return statement;
+    hit = true;
+    const after = async (value: any) => {
+      captured = value;
+      reachedResolve();
+      await gate;
+      return value;
+    };
+    return {
+      sql, params: [],
+      bind(...params: any[]) {
+        const bound = statement.bind(...params);
+        return {
+          async all() { return after(await bound.all()); },
+          async first() { return after(await bound.first()); },
+          async run() { return after(await bound.run()); }
+        };
+      },
+      async all() { return after(await statement.all()); },
+      async first() { return after(await statement.first()); },
+      async run() { return after(await statement.run()); }
+    };
+  };
+  return {
+    arm() { armed = true; },
+    disarm() { armed = false; },
+    async wait() { await reached; },
+    release() { releaseResolve(); db.prepare = originalPrepare; },
+    captured: () => captured
+  };
+}
+
+const authorityGate = (db: any) => onceSqlGate(db, sql => sql.includes('v3_generation,updated_at FROM noa_authority_pointer'));
+const headGate = (db: any) => onceSqlGate(db, sql => sql === HEAD_SQL);
+const txCount = (s: Session, key: string) => single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', s.owner, key);
+
+async function preparePersonaMigration(s: Session, key = 'INC-PERSONA-MIG') {
+  const fixture = structuredClone(PERSONA_FIXTURE);
+  fixture.persona.id = 'noa';
+  fixture.binding.id = 'noa';
+  fixture.binding.parts.importedProfile.group_role ??= 'SYNTHETIC-NARRATIVE-IDENTITY';
+  fixture.binding.parts.importedProfile.reward_flags ??= ['REUNION-01', 'SYNTHETIC-CAMPAIGN-REWARD'];
+  for (const [family, value] of [['persona', fixture.persona], ['persona:demo', fixture.binding]]) {
+    const body = JSON.stringify(value);
+    await s.db.prepare('INSERT OR REPLACE INTO noa_v3_doc VALUES (?,?,?,?,?,?)')
+      .bind(s.owner, family, '', 0, body, hashText(body)).run();
+  }
+  const currentRevision = Number(fixture.persona.revision ?? fixture.persona.version ?? 1);
+  const base = {
+    op: 'apply', campaignId: 'demo', expectedSourceVersion: 2,
+    expectedSourceHash: fixture.binding.hash,
+    expectedSourceFingerprint: personaSourceFingerprint(fixture.binding, 'demo'),
+    expectedGlobalRevision: currentRevision, idempotencyKey: key
+  };
+  const dry = await personaMigrateV3(s.db, s.owner, { ...base, op: 'dry-run' }, PERSONA_POLICY);
+  assert.equal(dry.ok, true, JSON.stringify(dry));
+  return { fixture, base, dry, inputFor: (overrides: Record<string, any> = {}) => ({ ...base, ...overrides }) };
 }
 
 const roll = (campaignId: string, key: string, expectedRevision = 137, worldlineId = WL) => ({
@@ -366,7 +442,203 @@ test('INC-13 shared event id across campaigns is not a cross-campaign collision'
   const second = await s.call('event_commit', { ...stateCommit(FADING, 'shared-event-fading'), eventId: 'EV-SHARED-001' });
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(second.ok, true, `same event id in another Campaign must not collide: ${JSON.stringify(second)}`);
+  const godsReceipt: any = await s.call('event_receipt', { campaignId: GODS, worldlineId: WL, lookup: 'EV-SHARED-001' });
+  const fadingReceipt: any = await s.call('event_receipt', { campaignId: FADING, worldlineId: WL, lookup: 'EV-SHARED-001' });
+  assert.equal(godsReceipt.ok, true, `GODS receipt must resolve after FADING wrote the same event id: ${JSON.stringify(godsReceipt)}`);
+  assert.equal(fadingReceipt.ok, true, `FADING receipt must resolve: ${JSON.stringify(fadingReceipt)}`);
+  assert.equal(godsReceipt.data.receipt.campaignId, GODS);
+  assert.equal(fadingReceipt.data.receipt.campaignId, FADING);
+  assert.equal(godsReceipt.data.receipt.idempotencyKey, 'shared-event-gods');
+  assert.equal(fadingReceipt.data.receipt.idempotencyKey, 'shared-event-fading');
   const duplicate = await s.call('event_commit', { ...stateCommit(GODS, 'shared-event-gods-again'), eventId: 'EV-SHARED-001' });
   assert.equal(duplicate.ok, false);
   assert.equal(duplicate.code, 'event_exists', 'same Campaign event id must still be rejected');
+});
+
+test('INC-14 authority freeze after precheck cannot commit a business write', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = authorityGate(s.db);
+  gate.arm();
+  const pending = s.call('runtime_execute', roll(FADING, 'authority-freeze-race', 137));
+  await gate.wait();
+  gate.disarm();
+  await s.db.prepare('UPDATE noa_authority_pointer SET frozen=1, updated_at=? WHERE owner_id=?')
+    .bind('2026-12-06T21:00:00.000Z', s.owner).run();
+  gate.release();
+  const result = await pending;
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.code, 'authority_state_conflict');
+  const rev = await s.revision();
+  assert.equal(rev.revision, 137);
+  assert.equal(rev.rng_cursor, 26);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key LIKE ?', s.owner, '%:authority-freeze-race'), 0);
+});
+
+test('INC-15 authority generation change after precheck cannot commit a business write', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = authorityGate(s.db);
+  gate.arm();
+  const pending = s.call('runtime_execute', roll(FADING, 'authority-generation-race', 137));
+  await gate.wait();
+  gate.disarm();
+  await s.db.prepare('UPDATE noa_authority_pointer SET v3_generation=?, updated_at=? WHERE owner_id=?')
+    .bind('incident-generation-changed', '2026-12-06T21:01:00.000Z', s.owner).run();
+  gate.release();
+  const result = await pending;
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.code, 'authority_state_conflict');
+  const rev = await s.revision();
+  assert.equal(rev.revision, 137);
+  assert.equal(rev.rng_cursor, 26);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key LIKE ?', s.owner, '%:authority-generation-race'), 0);
+});
+
+test('INC-16 authority target switch after precheck cannot commit a business write', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = authorityGate(s.db);
+  gate.arm();
+  const pending = s.call('runtime_execute', roll(FADING, 'authority-target-race', 137));
+  await gate.wait();
+  gate.disarm();
+  await s.db.prepare('UPDATE noa_authority_pointer SET target=?, updated_at=? WHERE owner_id=?')
+    .bind('v2', '2026-12-06T21:02:00.000Z', s.owner).run();
+  gate.release();
+  const result = await pending;
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.code, 'authority_state_conflict');
+  const rev = await s.revision();
+  assert.equal(rev.revision, 137);
+  assert.equal(rev.rng_cursor, 26);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key LIKE ?', s.owner, '%:authority-target-race'), 0);
+});
+
+test('INC-17 concurrent checkpoint publish with the same id is scope-safe', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-scope-race', label: 'scope-race' });
+  await gate.wait();
+  gate.disarm();
+  const winner: any = await s.call('save_checkpoint', { campaignId: GODS, worldlineId: WL, idempotencyKey: 'cp-scope-race', label: 'scope-race' });
+  gate.release();
+  const loser: any = await pending;
+  assert.equal(winner.ok, true, JSON.stringify(winner));
+  assert.equal(loser.ok, false, JSON.stringify(loser));
+  assert.equal(loser.code, 'scope_mismatch');
+  const meta: any = await s.db.prepare('SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?')
+    .bind(s.owner, 'cp-scope-race').first();
+  assert.equal(meta.campaign_id, GODS);
+  assert.equal(meta.worldline_id, WL);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});
+
+test('INC-18 concurrent checkpoint publish with the same id and scope is idempotent', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-same-id', label: 'same-id' });
+  await gate.wait();
+  gate.disarm();
+  const first: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-same-id', label: 'same-id' });
+  gate.release();
+  const second: any = await pending;
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(first.data.checkpointId, 'cp-same-id');
+  assert.equal(second.data.checkpointId, 'cp-same-id');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', s.owner, 'cp-same-id'), 1);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', s.owner, 'cp-same-id'), 1);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', s.owner, `${FADING}:${WL}:cp-same-id`), 1);
+  const replay: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-same-id', label: 'same-id' });
+  assert.equal(replay.data.duplicate, true, JSON.stringify(replay));
+});
+
+test('INC-19 authority-fenced checkpoint rejection leaves no partial write', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await s.db.prepare('UPDATE noa_authority_pointer SET frozen=1, updated_at=? WHERE owner_id=?')
+    .bind('2026-12-06T21:03:00.000Z', s.owner).run();
+  const result: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-fenced', label: 'fenced' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'authority_frozen');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', s.owner, 'cp-fenced'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', s.owner, 'cp-fenced'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key LIKE ?', s.owner, '%:cp-fenced'), 0);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});
+
+test('INC-20 in-flight Persona update cannot overwrite a migration applied concurrently', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const m = await preparePersonaMigration(s);
+  const before: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(before.ok, true, JSON.stringify(before));
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('persona_update', personaPatch('persona-aba-apply', '并发风格', before.data.revision));
+  await gate.wait();
+  gate.disarm();
+  const applied: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'apply', plan: m.dry.data.plan }), PERSONA_POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  gate.release();
+  const update: any = await pending;
+  assert.equal(update.ok, false, JSON.stringify(update));
+  assert.equal(update.code, 'revision_conflict');
+  const loaded: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(loaded.data.revision, applied.data.appliedRevision, 'migration must remain authoritative');
+  assert.equal(await txCount(s, 'persona:noa:persona-aba-apply'), 0, 'rejected update must not create a receipt');
+});
+
+test('INC-21 in-flight Persona update cannot survive a concurrent migration rollback', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const m = await preparePersonaMigration(s);
+  const applied: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'apply', plan: m.dry.data.plan }), PERSONA_POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('persona_update', personaPatch('persona-aba-rollback', '回滚后风格', applied.data.appliedRevision));
+  await gate.wait();
+  gate.disarm();
+  const rollback: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision }), PERSONA_POLICY);
+  assert.equal(rollback.ok, true, JSON.stringify(rollback));
+  gate.release();
+  const update: any = await pending;
+  assert.equal(update.ok, false, JSON.stringify(update));
+  assert.equal(update.code, 'revision_conflict');
+  const loaded: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(loaded.data.revision, rollback.data.restoredRevision, 'rollback must remain authoritative');
+  assert.equal(await txCount(s, 'persona:noa:persona-aba-rollback'), 0, 'rejected update must not create a receipt');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});
+
+test('INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const m = await preparePersonaMigration(s);
+  const applied: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'apply', plan: m.dry.data.plan }), PERSONA_POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const gate = headGate(s.db);
+  gate.arm();
+  const pendingRollback = personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision }), PERSONA_POLICY);
+  await gate.wait();
+  gate.disarm();
+  const update: any = await s.call('persona_update', personaPatch('persona-aba-winner', '更新后风格', applied.data.appliedRevision));
+  assert.equal(update.ok, true, JSON.stringify(update));
+  gate.release();
+  const rollback: any = await pendingRollback;
+  assert.equal(rollback.ok, false, JSON.stringify(rollback));
+  assert.ok(['rollback_conflict', 'concurrent_write'].includes(rollback.code), `rollback must reject a later Persona update: ${JSON.stringify(rollback)}`);
+  const loaded: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(loaded.data.revision, applied.data.appliedRevision + 1, 'successful Persona update must not be rolled back');
+  assert.equal(voiceStyle(loaded.data), '更新后风格');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
 });

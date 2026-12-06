@@ -546,10 +546,33 @@ export async function authorityFrozen(db, owner) {
   return pointer?.target === 'v3' && Number(pointer.frozen) === 1;
 }
 
-/** Storage-level freeze guard: direct adapter calls cannot bypass the Worker. */
+/** Atomic authority-domain fence for ordinary business writes. */
+const authorityFenceStatement = (db, owner, authority) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
+  (SELECT count(*) FROM noa_authority_pointer
+    WHERE owner_id=? AND target='v3' AND frozen=0
+      AND v3_generation IS ? AND updated_at IS ?)=1`,
+  owner, authority.v3_generation, authority.updated_at);
+
+const authorityChanged = async (db, owner, expected) => {
+  const pointer = await q(db, 'SELECT target,frozen,v3_generation,updated_at FROM noa_authority_pointer WHERE owner_id=?', owner).first();
+  return !pointer || pointer.target !== expected.target
+    || Number(pointer.frozen) !== Number(expected.frozen)
+    || pointer.v3_generation !== expected.v3_generation
+    || pointer.updated_at !== expected.updated_at;
+};
+
+/** Storage-level authority guard: direct adapter calls cannot bypass the Worker. */
 async function writableAuthority(db, owner) {
-  return (await authorityFrozen(db, owner)) ? fail('authority_frozen', 'V3 权威已冻结，禁止权威写入') : null;
+  const pointer = await q(db, 'SELECT target,frozen,v3_generation,updated_at FROM noa_authority_pointer WHERE owner_id=?', owner).first();
+  if (!pointer || pointer.target !== 'v3') return { failure: fail('authority_not_v3', '当前不在 V3 权威，禁止权威写入') };
+  if (Number(pointer.frozen) === 1) return { failure: fail('authority_frozen', 'V3 权威已冻结，禁止权威写入') };
+  return { pointer, statement: authorityFenceStatement(db, owner, pointer) };
 }
+
+const authorityRaceFailure = async (db, owner, authority, fallback) =>
+  (await authorityChanged(db, owner, authority.pointer))
+    ? fail('authority_state_conflict', '权威状态在提交时发生变化，拒绝写入')
+    : fallback;
 
 export const unfreezeAuthority = (db, owner, input = {}) => transitionFrozenAuthority(db, owner, 'unfreeze', input);
 export const rollbackToV2 = (db, owner, input = {}) => transitionFrozenAuthority(db, owner, 'rollback', input);
@@ -889,8 +912,8 @@ export async function promoteV3AndActivate(db, owner, document, opts = {}) {
 export async function commitEventV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const { campaignId, worldlineId, eventId, idempotencyKey, expectedRevision, actor } = input;
   const eventKey = [campaignId, worldlineId, idempotencyKey].join(':');
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
@@ -969,6 +992,7 @@ export async function commitEventV3(db, owner, input) {
     const fingerprint = requestFingerprint(input);
     const txBody = { receipt, result: result.value.data, fingerprint };
     const statements = [
+      authority.statement,
       scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revisionRow)),
       advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -1043,7 +1067,7 @@ export async function commitEventV3(db, owner, input) {
     return result.value;
   } catch (error) {
     if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
-      return { ok: false, code: 'concurrent_write', message: '并发写入冲突，请沿用原幂等键重试' };
+      return authorityRaceFailure(db, owner, authority, { ok: false, code: 'concurrent_write', message: '并发写入冲突，请沿用原幂等键重试' });
     }
     return { ok: false, code: error?.code ?? 'v3_commit_failed', message: String(error?.message ?? error) };
   }
@@ -1060,11 +1084,12 @@ export async function eventReceiptV3(db, owner, lookup, worldlineId, campaignId,
   if (!campaignId || !worldlineId || !lookup) return fail('invalid_arguments', 'event_receipt 必须显式指定 campaignId、worldlineId 与 lookup');
   const maxBytes = resolveMaxBytes('receipt', options.maxBytes);
   let rowsRead = 0;
+  const scoped = "AND json_extract(body,'$.receipt.campaignId')=?";
   const candidates = [
-    q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND event_id=? AND worldline_id=? ORDER BY rowid DESC LIMIT 1', owner, lookup, worldlineId),
-    q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=? AND worldline_id=? LIMIT 1', owner, scopedTxKey(campaignId, worldlineId, lookup), worldlineId),
-    q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=? AND worldline_id=? LIMIT 1', owner, legacyTxKey(worldlineId, lookup), worldlineId),
-    q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? AND receipt_id=? AND worldline_id=? ORDER BY rowid DESC LIMIT 1', owner, lookup, worldlineId)
+    q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND event_id=? AND worldline_id=? ${scoped} ORDER BY rowid DESC LIMIT 1`, owner, lookup, worldlineId, campaignId),
+    q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=? AND worldline_id=? ${scoped} LIMIT 1`, owner, scopedTxKey(campaignId, worldlineId, lookup), worldlineId, campaignId),
+    q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=? AND worldline_id=? ${scoped} LIMIT 1`, owner, legacyTxKey(worldlineId, lookup), worldlineId, campaignId),
+    q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND receipt_id=? AND worldline_id=? ${scoped} ORDER BY rowid DESC LIMIT 1`, owner, lookup, worldlineId, campaignId)
   ];
   for (const statement of candidates) {
     const row = await statement.first();
@@ -1187,12 +1212,15 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
 export async function checkpointV3(db, owner, opts = {}) {
   const invalid = requireExplicitScope(opts);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, opts);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const id = opts.id ?? `cp-${Date.now()}`;
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, id);
+  const existingMeta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
+  if (existingMeta && (existingMeta.campaign_id !== scope.campaignId || existingMeta.worldline_id !== scope.worldlineId))
+    return fail('scope_mismatch', 'checkpoint ID 已属于其他作用域');
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, id), scope);
   if (prior?.error) return prior.error;
   if (prior) {
@@ -1235,6 +1263,11 @@ export async function checkpointV3(db, owner, opts = {}) {
   // Bounded chunk construction, single atomic publish. No checkpoint row, meta
   // or receipt becomes visible until every chunk is present and verified.
   const statements = [
+    authority.statement,
+    q(db, `INSERT INTO noa_v3_cas_guard SELECT
+      (SELECT count(*) FROM noa_v3_checkpoint_meta
+        WHERE owner_id=? AND id=? AND (campaign_id<>? OR worldline_id<>?))=0`,
+      owner, id, scope.campaignId, scope.worldlineId),
     scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
     q(db, 'DELETE FROM noa_v3_cas_guard')
   ];
@@ -1250,7 +1283,13 @@ export async function checkpointV3(db, owner, opts = {}) {
   );
   try { await db.batch(statements); }
   catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', 'checkpoint 发布期间权威已变化，拒绝写入');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
+      if (await authorityChanged(db, owner, authority.pointer)) return fail('authority_state_conflict', '权威状态在提交时发生变化，拒绝写入');
+      const foreign = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
+      if (foreign && (foreign.campaign_id !== scope.campaignId || foreign.worldline_id !== scope.worldlineId))
+        return fail('scope_mismatch', 'checkpoint ID 已属于其他作用域');
+      return fail('concurrent_write', 'checkpoint 发布期间权威已变化，拒绝写入');
+    }
     throw error;
   }
   return ok({ id, checkpointId: id, parentId, stateHash: hashText(encode(state)), memoryHash: hashText(encode(working)), bytes: Buffer.byteLength(body, 'utf8'), receipt });
@@ -1260,8 +1299,8 @@ export async function checkpointV3(db, owner, opts = {}) {
 export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const row = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, id).first();
   if (!row) return fail('checkpoint_not_found', 'checkpoint 不存在');
   const meta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
@@ -1329,6 +1368,7 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const fingerprint = requestFingerprint(input);
   const txBody = { receipt, result: { checkpointId: id, stateRevision: nextRevision, memoryRevision: nextMemoryRevision, rngCursor: restored.rng?.cursor ?? null }, fingerprint };
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -1340,7 +1380,11 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, scope, current, restored, version);
   try { await db.batch(statements); }
-  catch (error) { if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '恢复时发生并发写入冲突'); throw error; }
+  catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+      return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '恢复时发生并发写入冲突'));
+    throw error;
+  }
   // Restore replaces authoritative state; rebuild the derived business layer.
   await syncChatGroupExtension(db, owner, scope, { state: restored, working: restoredWorking });
   return ok({ ...txBody.result, id, appliedChain: chain.reverse() });
@@ -1385,8 +1429,8 @@ export async function createWorldlineV3(db, owner, opts) {
 export async function runtimeExecuteV3(db, owner, input, { allowServerRevision = false } = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const legacyRevision = allowServerRevision && !Object.hasOwn(input, 'expectedRevision');
   if (!legacyRevision && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0))
     return fail('invalid_arguments', 'runtime_execute 必须显式提供 expectedRevision');
@@ -1427,6 +1471,7 @@ export async function runtimeExecuteV3(db, owner, input, { allowServerRevision =
   nextState.updatedAt = at;
   const version = head.version + 1;
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revision)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -1438,7 +1483,7 @@ export async function runtimeExecuteV3(db, owner, input, { allowServerRevision =
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);
   try { await db.batch(statements); } catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '检定写入并发冲突');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '检定写入并发冲突'));
     throw error;
   }
   return ok({ roll, receipt, revision: nextState.revision });
@@ -2435,8 +2480,8 @@ export async function personaLoadV3(db, owner, args = {}) {
 
 /** Persona write: independent revision, CAS, fingerprint and idempotency namespace. */
 export async function personaUpdateV3(db, owner, input = {}) {
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   if (!input.personaId) return fail('invalid_arguments', 'persona_update 必须提供 personaId');
   const expectedRevision = Number(input.expectedRevision);
   if (!Number.isFinite(expectedRevision)) return fail('invalid_arguments', 'persona_update 必须提供 expectedRevision');
@@ -2486,6 +2531,7 @@ export async function personaUpdateV3(db, owner, input = {}) {
   };
   try {
     await db.batch([
+      authority.statement,
       personaCasStatement(db, owner, currentRevision),
       advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -2494,6 +2540,7 @@ export async function personaUpdateV3(db, owner, input = {}) {
     ]);
   } catch (error) {
     if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
+      if (await authorityChanged(db, owner, authority.pointer)) return fail('authority_state_conflict', '权威状态在提交时发生变化，拒绝写入');
       // The Persona guard only fails when the global Persona revision itself
       // moved after this request read it; that is an independent authority
       // conflict, not a cross-Campaign storage collision.
@@ -2661,8 +2708,8 @@ export async function archiveImportV3(db, owner, archive) {
 async function memoryWriteV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const { campaignId, worldlineId } = scope;
@@ -2703,6 +2750,7 @@ async function memoryWriteV3(db, owner, input) {
   const result = { kind, id: row.id, deduplicated: false, [kind]: row, memoryRevision: nextMemoryRevision };
   const receipt = { id: `memreq-${hashText(txKey).slice(0, 12)}`, op: `memory_${input.op ?? 'record'}`, status: 'applied', at, actor: input.actor ?? 'gm', campaignId, worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision.revision, memoryRevision: nextMemoryRevision, hash: hashText(body) };
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revision)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -2723,7 +2771,7 @@ async function memoryWriteV3(db, owner, input) {
   }
   statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId, eventId, 0, encode({ id: eventId, campaignId, worldlineId, at, op: `memory_${input.op ?? 'record'}`, refId: row.id }), hashText(body)));
   try { await db.batch(statements); } catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '记忆写入并发冲突');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '记忆写入并发冲突'));
     throw error;
   }
   // A group anchor or member entity may have changed; refresh the derived layer.
@@ -2752,8 +2800,8 @@ export async function memorySummarizeV3(db, owner, input) {
 export async function memoryReviseV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
@@ -2795,6 +2843,7 @@ export async function memoryReviseV3(db, owner, input) {
   const tier = localTier(next, input.kind);
   const fingerprint = requestFingerprint(input);
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, scope, expectedFromRow(revision)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -2824,7 +2873,7 @@ export async function memoryReviseV3(db, owner, input) {
   }
   try { await db.batch(statements); }
   catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '记忆修订期间作用域权威已变化');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '记忆修订期间作用域权威已变化'));
     throw error;
   }
   await syncChatGroupExtension(db, owner, { campaignId: scope.campaignId, worldlineId: scope.worldlineId });
@@ -2834,8 +2883,8 @@ export async function memoryReviseV3(db, owner, input) {
 export async function runtimeInitV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (input.idempotencyKey) {
@@ -2861,6 +2910,7 @@ export async function runtimeInitV3(db, owner, input) {
   const version = head.version + 1;
   const txKeyForInit = input.idempotencyKey ? scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey) : null;
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -2871,7 +2921,7 @@ export async function runtimeInitV3(db, owner, input) {
   await writeStateDiffToComponents(collector, owner, scope, state, next, version);
   try { await db.batch(statements); }
   catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '随机流初始化期间作用域权威已变化');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '随机流初始化期间作用域权威已变化'));
     throw error;
   }
   return ok({ rng: next.rng, revision: next.revision });
@@ -2880,8 +2930,8 @@ export async function runtimeInitV3(db, owner, input) {
 export async function todoStatusV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
@@ -2904,6 +2954,7 @@ export async function todoStatusV3(db, owner, input) {
   const fingerprint = requestFingerprint(input);
   const receipt = { id: `todoreq-${hashText(eventId).slice(0, 12)}`, op: 'todo_status', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision.revision, memoryRevision: nextMemoryRevision, hash: fingerprint };
   const statements = [
+    authority.statement,
     scopeCasStatement(db, owner, scope, expectedFromRow(revision)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -2914,7 +2965,7 @@ export async function todoStatusV3(db, owner, input) {
   ];
   try { await db.batch(statements); }
   catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '待办写入期间作用域权威已变化');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '待办写入期间作用域权威已变化'));
     throw error;
   }
   return ok({ id: input.id, status: input.status, memoryRevision: nextMemoryRevision, receipt });
