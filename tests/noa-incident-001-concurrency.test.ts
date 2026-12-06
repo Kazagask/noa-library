@@ -642,3 +642,101 @@ test('INC-22 migration rollback cannot overwrite a Persona update committed whil
   assert.equal(voiceStyle(loaded.data), '更新后风格');
   assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
 });
+
+/** Full artifact snapshot used to prove a concurrent publish never overwrote anything. */
+const checkpointArtifacts = async (s: Session, id: string) => ({
+  row: await s.db.prepare('SELECT parent_id,state_hash,memory_hash,rng_cursor,delta,digest,created_at FROM noa_v3_checkpoint WHERE owner_id=? AND id=?')
+    .bind(s.owner, id).first(),
+  meta: await s.db.prepare('SELECT campaign_id,worldline_id,label,created_at,source,source_version,format,revision,parent_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?')
+    .bind(s.owner, id).first(),
+  chunks: await s.db.prepare('SELECT ordinal,body,digest FROM noa_v3_checkpoint_chunk WHERE owner_id=? AND checkpoint_id=? ORDER BY ordinal')
+    .bind(s.owner, id).all(),
+  tx: await s.db.prepare('SELECT event_id,idempotency_key,receipt_id,worldline_id,seq,fingerprint,body FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?')
+    .bind(s.owner, `${FADING}:${WL}:${id}`).first()
+});
+
+test('INC-23 same-fingerprint checkpoint race replays the original result without a second publish', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-idem-race', label: 'idem-race' });
+  await gate.wait();
+  gate.disarm();
+  const winner: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-idem-race', label: 'idem-race' });
+  assert.equal(winner.ok, true, JSON.stringify(winner));
+  const before = await checkpointArtifacts(s, 'cp-idem-race');
+  gate.release();
+  const loser: any = await pending;
+  assert.equal(loser.ok, true, JSON.stringify(loser));
+  assert.equal(loser.data.duplicate, true, 'loser must replay the original receipt');
+  assert.equal(loser.data.checkpointId, winner.data.checkpointId);
+  assert.equal(loser.data.stateHash, winner.data.stateHash);
+  assert.equal(loser.data.memoryHash, winner.data.memoryHash);
+  assert.equal(loser.data.label, winner.data.receipt.label);
+  assert.equal(loser.data.at, winner.data.receipt.at);
+  assert.deepEqual(await checkpointArtifacts(s, 'cp-idem-race'), before, 'no checkpoint, meta, chunk or receipt overwrite');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', s.owner, `${FADING}:${WL}:cp-idem-race`), 1);
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});
+
+test('INC-24 different-fingerprint checkpoint race cannot overwrite committed artifacts', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-fp-race', label: 'label-first' });
+  await gate.wait();
+  gate.disarm();
+  const winner: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-fp-race', label: 'label-second' });
+  assert.equal(winner.ok, true, JSON.stringify(winner));
+  const before = await checkpointArtifacts(s, 'cp-fp-race');
+  gate.release();
+  const loser: any = await pending;
+  assert.equal(loser.ok, false, `different fingerprint must be rejected: ${JSON.stringify(loser)}`);
+  assert.equal(loser.code, 'idempotency_conflict');
+  assert.deepEqual(await checkpointArtifacts(s, 'cp-fp-race'), before, 'committed checkpoint, meta, chunks and receipt must stay untouched');
+  const replayWinner: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-fp-race', label: 'label-second' });
+  assert.equal(replayWinner.data.duplicate, true);
+  const replayLoser: any = await s.call('save_checkpoint', { campaignId: FADING, worldlineId: WL, idempotencyKey: 'cp-fp-race', label: 'label-first' });
+  assert.equal(replayLoser.ok, false);
+  assert.equal(replayLoser.code, 'idempotency_conflict');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});
+
+test('INC-25 full Persona ABA apply+rollback cannot revive a stale update token', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const m = await preparePersonaMigration(s, 'INC-PERSONA-FULL-ABA');
+  const before: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(before.ok, true, JSON.stringify(before));
+  const baselineRevision = before.data.revision;
+  const baselineStyle = voiceStyle(before.data);
+  const storageVersion = async () => Number((await s.db.prepare('SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
+    .bind(s.owner, 'persona', '').first()).version);
+  const v0 = await storageVersion();
+
+  const gate = headGate(s.db);
+  gate.arm();
+  const pending = s.call('persona_update', personaPatch('persona-full-aba', '旧令牌风格', baselineRevision));
+  await gate.wait();
+  gate.disarm();
+  const applied: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'apply', plan: m.dry.data.plan }), PERSONA_POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const rollback: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision }), PERSONA_POLICY);
+  assert.equal(rollback.ok, true, JSON.stringify(rollback));
+  const v2 = await storageVersion();
+  assert.ok(v2 > v0, `independent storage token must advance across apply+rollback (${v0} -> ${v2})`);
+  const mid: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(mid.data.revision, baselineRevision, 'external revision must be restored to the ABA baseline');
+
+  gate.release();
+  const update: any = await pending;
+  assert.equal(update.ok, false, `stale Persona token must be rejected: ${JSON.stringify(update)}`);
+  assert.equal(update.code, 'revision_conflict');
+  const final: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(final.data.revision, baselineRevision);
+  assert.equal(voiceStyle(final.data), baselineStyle, 'stale update must not change personality');
+  assert.equal(await txCount(s, 'persona:noa:persona-full-aba'), 0, 'rejected update must not create a receipt');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});

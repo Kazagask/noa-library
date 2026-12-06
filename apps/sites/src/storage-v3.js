@@ -137,11 +137,16 @@ const scopeCasStatement = (db, owner, scope, expected) => q(db, `INSERT INTO noa
   AND EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=?)`,
   owner, scope.campaignId, scope.worldlineId,
   expected.revision, expected.memoryRevision, expected.rngCursor, owner);
-const personaCasStatement = (db, owner, expectedRevision) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
+// Persona ABA guard: the external revision can legitimately return to the same
+// value after migration apply + rollback. The monotonic noa_v3_doc.version is
+// an independent storage token that advances on every authoritative Persona
+// write, so a stale in-flight update cannot pass after such a round trip.
+const personaCasStatement = (db, owner, expectedRevision, expectedStorageVersion) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
   (SELECT count(*) FROM noa_v3_doc WHERE owner_id=? AND family='persona' AND slot=''
-    AND COALESCE(json_extract(body,'$.revision'), json_extract(body,'$.version'), 1)=?)=1
+    AND COALESCE(json_extract(body,'$.revision'), json_extract(body,'$.version'), 1)=?
+    AND version=?)=1
   AND EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=?)`,
-  owner, Number(expectedRevision), owner);
+  owner, Number(expectedRevision), Number(expectedStorageVersion), owner);
 const advanceHeadStatement = (db, owner) => q(db, 'UPDATE noa_v3_head SET version=version+1 WHERE owner_id=?', owner);
 // Full business scope on every idempotency key. Legacy keys remain readable for
 // replay only; new writes always use the scoped key. Legacy rows whose stored
@@ -1268,6 +1273,15 @@ export async function checkpointV3(db, owner, opts = {}) {
       (SELECT count(*) FROM noa_v3_checkpoint_meta
         WHERE owner_id=? AND id=? AND (campaign_id<>? OR worldline_id<>?))=0`,
       owner, id, scope.campaignId, scope.worldlineId),
+    // True publish idempotency: an in-flight request may have passed priorTx
+    // before a concurrent request committed. Refuse to publish a second time
+    // and let the catch block replay the original receipt (or reject a
+    // different fingerprint) instead of overwriting the committed artifacts.
+    q(db, `INSERT INTO noa_v3_cas_guard SELECT
+      (SELECT count(*) FROM noa_v3_checkpoint WHERE owner_id=? AND id=?)=0
+      AND (SELECT count(*) FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?)=0
+      AND (SELECT count(*) FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?)=0`,
+      owner, id, owner, id, owner, txKey),
     scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
     q(db, 'DELETE FROM noa_v3_cas_guard')
   ];
@@ -1277,9 +1291,9 @@ export async function checkpointV3(db, owner, opts = {}) {
     for (let ordinal = 0; ordinal < chunks.length; ordinal++) statements.push(q(db, 'INSERT INTO noa_v3_checkpoint_chunk VALUES (?,?,?,?,?)', owner, id, ordinal, chunks[ordinal], hashText(chunks[ordinal])));
   }
   statements.push(
-    q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint VALUES (?,?,?,?,?,?,?,?,?)', owner, id, parentId, hashText(encode(state)), hashText(encode(working)), state.rng?.cursor ?? null, chunked ? '' : body, hashText(body), createdAt),
-    q(db, 'INSERT OR REPLACE INTO noa_v3_checkpoint_meta VALUES (?,?,?,?,?,?,?,?,?,?,?)', owner, id, scope.campaignId, scope.worldlineId, opts.label ?? null, createdAt, opts.source ?? 'v3', opts.sourceVersion ?? null, 'noa-v3', state.revision, parentId),
-    q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `cp-${id}`, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode({ receipt, statePatch: {}, result: { checkpointId: id, ...receipt }, fingerprint }))
+    q(db, 'INSERT INTO noa_v3_checkpoint VALUES (?,?,?,?,?,?,?,?,?)', owner, id, parentId, hashText(encode(state)), hashText(encode(working)), state.rng?.cursor ?? null, chunked ? '' : body, hashText(body), createdAt),
+    q(db, 'INSERT INTO noa_v3_checkpoint_meta VALUES (?,?,?,?,?,?,?,?,?,?,?)', owner, id, scope.campaignId, scope.worldlineId, opts.label ?? null, createdAt, opts.source ?? 'v3', opts.sourceVersion ?? null, 'noa-v3', state.revision, parentId),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `cp-${id}`, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode({ receipt, statePatch: {}, result: { checkpointId: id, ...receipt }, fingerprint }))
   );
   try { await db.batch(statements); }
   catch (error) {
@@ -1288,6 +1302,15 @@ export async function checkpointV3(db, owner, opts = {}) {
       const foreign = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
       if (foreign && (foreign.campaign_id !== scope.campaignId || foreign.worldline_id !== scope.worldlineId))
         return fail('scope_mismatch', 'checkpoint ID 已属于其他作用域');
+      const replay = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, id), scope);
+      if (replay && !replay.error) {
+        const stored = decode(replay.body);
+        if (stored.receipt?.campaignId && stored.receipt.campaignId !== scope.campaignId)
+          return fail('scope_mismatch', 'checkpoint 幂等键属于其他 Campaign');
+        const conflict = assertSameFingerprint(replay, opts);
+        if (conflict) return conflict;
+        return ok({ ...stored.result, duplicate: true });
+      }
       return fail('concurrent_write', 'checkpoint 发布期间权威已变化，拒绝写入');
     }
     throw error;
@@ -2493,6 +2516,9 @@ export async function personaUpdateV3(db, owner, input = {}) {
   if (String(input.personaId) !== String(persona.id)) {
     return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
   }
+  const personaStorage = await q(db, 'SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, 'persona', '').first();
+  if (!personaStorage) return fail('persona_not_found', '人格档案存储记录不存在');
+  const expectedStorageVersion = Number(personaStorage.version);
   const personaId = String(persona.id);
   const txKey = `persona:${personaId}:${input.idempotencyKey}`;
   // Replay is resolved before the revision check: a successful write advances
@@ -2532,7 +2558,7 @@ export async function personaUpdateV3(db, owner, input = {}) {
   try {
     await db.batch([
       authority.statement,
-      personaCasStatement(db, owner, currentRevision),
+      personaCasStatement(db, owner, currentRevision, expectedStorageVersion),
       advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
       putDocStatement(db, owner, 'persona', '', next, version),
