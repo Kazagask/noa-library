@@ -358,3 +358,15 @@ test('INC-12 failed transaction retried with the original idempotency key recove
   assert.equal(duplicate.data.duplicate, true);
   assert.equal((await s.revision(FADING)).rng_cursor, 28, 'idempotent replay must not advance RNG twice');
 });
+
+test('INC-13 shared event id across campaigns is not a cross-campaign collision', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const first = await s.call('event_commit', { ...stateCommit(GODS, 'shared-event-gods'), eventId: 'EV-SHARED-001' });
+  const second = await s.call('event_commit', { ...stateCommit(FADING, 'shared-event-fading'), eventId: 'EV-SHARED-001' });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(second.ok, true, `same event id in another Campaign must not collide: ${JSON.stringify(second)}`);
+  const duplicate = await s.call('event_commit', { ...stateCommit(GODS, 'shared-event-gods-again'), eventId: 'EV-SHARED-001' });
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.code, 'event_exists', 'same Campaign event id must still be rejected');
+});

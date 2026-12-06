@@ -1,0 +1,162 @@
+# NOA-INCIDENT-001｜跨 Campaign 并发写入故障 · 根因与本地修复报告
+
+- 优先级：P0
+- 授权范围：排查、隔离复现、本地修复验证；**不含生产部署**
+- 工作分支：`incident/noa-incident-001`（从正式基线 `5c03401` 建立，**未从 `main`、未合并、未推送远端**）
+- 正式源码基线：`fix/noa-r1550-direct-v3@5c034011ec641b497367c809af5162f1dde652c7`；此前 NOA 裁决确认 Sites 部署 `4c1b1aa2…` 与该树一致。本轮无真实 MCP/生产 D1 访问，代码审计基于该已锁定基线，不声称取得新的线上运行时遥测。
+- 本地修复提交：`96f7614 fix(incident): scope V3 write CAS to authority domain instead of owner head`
+- 证据：`reports/noa-incident-001-pre-fix-concurrency.log`、`reports/noa-incident-001-post-fix-concurrency.log`、`reports/noa-incident-001-full-test.log`、`tests/noa-incident-001-concurrency.test.ts`
+
+---
+
+## 1. 根因及源码位置
+
+### 1.1 结论
+
+正式 V3 的全部普通业务写入使用 **同一个 owner 级 `noa_v3_head.version` 作为唯一 CAS 令牌**。任何 Campaign、任何世界线、以及全局 Persona 的写入都会推进该全局版本，并使所有其他正在进行的写入的 CAS 失败，统一映射为 `concurrent_write`。这是**非必要竞争**：失败请求的目标世界线 revision 与 Persona revision 本身并未改变。
+
+- 故障现象可完整解释：`runtime_execute` 的 `expectedRevision` 校验针对本世界线，是正确的；但提交时还要对 owner 全局 head 做 CAS。GODS 等 Campaign 持续写入可不断推进 head，使 FADING-STARS 的单次检定反复在 CAS 处失败；失败批次回滚，因此 State Revision、RNG Cursor 不推进，也没有 `noa_v3_tx` 回执，`session_recover` 看不到待处理事务。
+- `GODS` 与故障的**因果机制已由隔离复现建立**；但生产流量日志未取到，不能声称已证明“本次线上故障确实由 GODS 写入触发”。该归因仍需 NOA 侧线上写入时间线 corroboration。
+- 这不是“跨 Campaign 共享 GM Persona”的缺陷。GM Persona 的全局权威、独立 revision、跨会话持久化均保留；修复只去除与它无关的世界线 CAS 竞争。
+
+### 1.2 基线源码位置（`5c03401`）
+
+| 位置 | 事实 |
+| --- | --- |
+| `apps/sites/src/storage-v3.js:22` | `noa_v3_head (owner_id PRIMARY KEY, generation, version, migration)`：版本是 owner 级单行，不是 Campaign/世界线级。 |
+| `storage-v3.js:938-939` | `commitEventV3`：`INSERT INTO noa_v3_cas_guard SELECT EXISTS(head.version=?)` + `UPDATE head SET version=? WHERE version=?`；`event_commit` 与 `state_commit` 均走此路径。 |
+| `storage-v3.js:1400-1401` | `runtimeExecuteV3`：同样的 head CAS；映射点 `:1411` → `concurrent_write`。 |
+| `storage-v3.js:2668-2669` | `memoryWriteV3`（`memory_record` / `memory_summarize`）：同样的 head CAS；映射点 `:2688`。 |
+| `storage-v3.js:2459-2460` | `personaUpdateV3`：**Persona 自身已有独立 revision 校验（`:2432-2433`）**，但提交仍绑定全局 head CAS；映射点 `:2466` 会把 Persona 竞争也报成 `concurrent_write`。 |
+| `storage-v3.js:1302-1303` / `:2760-2761` / `:2820-2821` / `:2858-2859` | 恢复、记忆修订、RNG 初始化、待办写入共享同一全局 CAS。 |
+| `storage-v3.js:132-152` | `priorTx` / `assertSameFingerprint`：幂等检查在任何 head 读取之前完成；失败不留回执，重试会重新读取版本，**不存在缓存旧内部版本继续提交**。 |
+| `storage-v3.js:1011,1223,1313,1411,2466,2688` | `concurrent_write` 只由 `CHECK constraint failed: success=1` 映射；其他数据库错误按原码透传，**未发现把真实 DB 错误笼统伪装成并发冲突**。V2 的 `storage-v2.js:127` / `vault.js:84` 有重试耗尽映射，但正式 V3 主路径不走它。 |
+| `apps/sites/src/worker.js:173,186,188,190` | `persona_update` / `event_commit` / `session_recover` / `runtime_execute` 统一分发到上述 V3 适配器。 |
+| `storage-v3.js:881`（基线） | 相邻发现：`event_exists` 预检只按 `event_id + worldline_id` 查 `noa_v3_tx`，未带 campaignId。不同 Campaign 使用相同可读 eventId 会造成持久 `event_exists`，属另一处非必要跨域耦合（INC-13）。 |
+| `apps/sites/src/state-core.js:123-177` | `applyEffects` 仍使用全局 head CAS，但它是组件 API，未被本次 MCP 工具分发路径调用；保留不动。 |
+| `apps/sites/src/persona-migration.js:483-484,608-609` | 迁移/回滚维护事务仍使用全局 head CAS；**修复刻意保留**，迁移围栏不降级。 |
+
+### 1.3 已排除项
+
+- **残留锁**：`noa_v3_cas_guard` 无独立锁表，INSERT/DELETE 与写入同在一个 D1 batch；失败即整体回滚。INC-07 断言失败后 guard 行数为 0。
+- **事务失败后缓存版本不一致**：适配器每次请求重新读取 head/revision；无进程内版本缓存。
+- **幂等键跨 Campaign 污染**：`scopedTxKey = <campaign>:<worldline>:<key>`；`priorTx` 对旧键做作用域验证，未发现串用。
+- **RNG 被普通状态写入改写**：`runtime_execute` 只推进本世界线 `rng.cursor`；修复未触碰 RNG 初始化/回退保护（INC-06、INC-12 验证）。
+
+---
+
+## 2. 最小可复现用例
+
+`tests/noa-incident-001-concurrency.test.ts` 使用**真实生产 D1/SQLite 适配器** `apps/sites/test/d1-sqlite.mjs`（`DatabaseSync` + `BEGIN IMMEDIATE`，非 Mock/内存假实现），在临时目录中播种 `GODS` 与 `FADING-STARS`（均 revision 137 / memory 108 / rng cursor 26，复刻故障现场值），经 `worker.fetch` 调用 MCP 工具。
+
+关键手法 `staleHeadGate()`：在请求 B 读取 head 后、提交 batch 前暂停，让 A 完整提交；复现 D1 两请求“先读同一版本、后提交”的真实交错，而不改变业务代码语义。
+
+最小片段（对应 INC-03）：
+
+```ts
+gate.arm();
+const pendingGods = call('runtime_execute', roll('GODS', 'cross-gods-roll'));
+await gate.wait();                                  // B 已持有旧 head.version
+const fading = await call('runtime_execute', roll('FADING-STARS', 'cross-fading-roll'));
+gate.release();
+const gods = await pendingGods;
+// 修复前：gods.ok=false, code='concurrent_write'；修复后：两者均成功
+```
+
+---
+
+## 3. 受影响范围与数据完整性评估
+
+- **范围**：同一 owner 下所有 V3 业务写入路径（event_commit/state_commit、memory_record/summarize/revise、runtime_execute/init、todo_status、save_checkpoint/restore、persona_update）。跨 Campaign、同 Campaign 不同世界线、世界线与 Persona 之间均存在非必要 CAS 竞争。
+- **数据完整性**：
+  - CAS 失败发生在单个 D1 batch 内，整批回滚；未观察到半写状态、残留 guard 行或残留幂等记录（INC-07）。
+  - 失败请求不产生 `noa_v3_tx` 回执，不推进 revision/rng_cursor；客户端沿用原幂等键重放不会重复执行（INC-12）。
+  - 同一权威域内的真实并发仍正确冲突：同世界线冲突返回 `revision_conflict`（INC-02），同 Persona 冲突返回独立 `revision_conflict`（INC-10），均不丢失更新。
+  - **无证据表明既有正式数据被污染或丢失**；故障表现为写入被拒而非写入错误内容。仍需 NOA 侧用线上备份/快照做最终核对。
+
+---
+
+## 4. 修复前后并发测试结果
+
+| 场景 | 修复前（`5c03401`） | 修复后（`96f7614`） |
+| --- | --- | --- |
+| INC-01 单 Campaign 串行写入 | PASS | PASS |
+| INC-02 同 Campaign 并发：冲突不丢更新 | PASS（revision_conflict） | PASS（revision_conflict） |
+| INC-03 不同 Campaign 并发互不阻塞 | **FAIL**：`concurrent_write` | PASS |
+| INC-04 同 Campaign 不同世界线隔离 | **FAIL**：`concurrent_write` | PASS |
+| INC-05 A 持续写入，B 单次 RNG 不饥饿 | **FAIL**：B 三次均失败 | PASS |
+| INC-06 混合状态/记忆/RNG 无跨域污染 | **FAIL** | PASS（且 head 每次提交仍 +1） |
+| INC-07 高并发后串行恢复、无残留锁 | **FAIL** | PASS（guard 行数 0） |
+| INC-08 多 Campaign 并发读取同一 Persona | PASS | PASS |
+| INC-09 Persona 更新与 RNG 检定并行 | **FAIL**：`concurrent_write` | PASS |
+| INC-10 多 Campaign 同更新 Persona 无丢失 | **FAIL**：误报 `concurrent_write` | PASS（独立 `revision_conflict`，重试后两次变更均在） |
+| INC-11 世界线恢复与 Persona 更新并行 | **FAIL**：`concurrent_write` | PASS（人格未被历史快照覆盖） |
+| INC-12 失败后原幂等键重试只执行一次 | PASS | PASS |
+| INC-13 跨 Campaign 复用同一 eventId 不互相阻塞 | **FAIL**：`event_exists` | PASS（同 Campaign 仍拒绝重复 eventId） |
+| **专项合计** | **4/13** | **13/13** |
+
+完整回归：`node --test tests/*.test.ts` **270/270 PASS**（`reports/noa-incident-001-full-test.log`）。工程 Gate 结果见本报告末尾的“Gate 证据”小节（随最后证据提交刷新）。
+
+---
+
+## 5. 最小修复方案与回归测试
+
+### 5.1 方案（`apps/sites/src/storage-v3.js`，仅此一个业务文件）
+
+1. 新增三个内部助手：
+   - `scopeCasStatement()`：在**同一 D1 batch** 内断言 `(revision, memory_revision, rng_cursor)` 三元组仍等于请求读取时的值，且 head 仍存在。
+   - `personaCasStatement()`：断言全局 `persona` 文档的独立 revision 仍等于请求读取时的值。
+   - `advanceHeadStatement()`：`UPDATE noa_v3_head SET version = version + 1`，**无版本谓词**，保证全局 Storage Revision 仍每次提交递增一次。
+2. 将 `commitEventV3`、`checkpointV3`、`restoreCheckpointV3`、`runtimeExecuteV3`、`personaUpdateV3`、`memoryWriteV3`、`memoryReviseV3`、`runtimeInitV3`、`todoStatusV3` 的 CAS 由 head 版本改为对应权威域版本。
+3. Persona 的 CAS 失败改为返回 `revision_conflict`（含 actual），不再误报为 `concurrent_write`；`memoryReviseV3` / `runtimeInitV3` / `todoStatusV3` 补齐 CHECK 映射。
+4. `commitEventV3` 的 `event_exists` 预检补上 `receipt.campaignId` 作用域：旧逻辑只按 `event_id + worldline_id` 查 `noa_v3_tx`，不同 Campaign 共用人类可读 eventId（如 `EV-SHARED-001`）会被永久拒绝；对无 campaignId 的迁移遗留行保持保守匹配，避免放宽同 Campaign 去重。
+5. 已知语义边界：两个不同作用域的并发批次可能都以读取时的 `head.version + 1` 作为各自文档的**信息性版本标签**；该字段不参与任何 CAS、权限或恢复判定，`head.version` 本身由 SQL 表达式在每批中精确递增（INC-06 已断言）。
+6. **保留**：
+   - GM Persona 全局权威、独立 revision、跨会话持久化和 `noa_v3_tx` 幂等命名空间；
+   - owner 全局 `noa_v3_head.version` 的单调性（INC-06 断言每次提交 +1）；
+   - 迁移/回滚/权限维护的全局 head CAS 围栏；
+   - 所有 schema、表、索引、事务表和 CAS 约束；无迁移、无新表、无降级一致性。
+
+### 5.2 为什么这不是“关闭 CAS”
+
+- 失败条件仍然存在，只是从“owner 任意写入”收紧为“**本权威域**在读取后被改动”。
+- 同世界线/同 Persona 的并发仍被拒绝，且冲突类型更准确。
+- 全局 head 仍递增，迁移与冻结围栏仍以 head 版本为依据。
+
+### 5.3 回归测试
+
+- 新增 `tests/noa-incident-001-concurrency.test.ts`：13 个场景，覆盖用户列出的全部 7 个并发场景与 4 个共享 Persona 场景，另加幂等重试与共享 eventId 场景。
+- 全量 `node --test tests/*.test.ts`：见下方 Gate 证据（修复初版 270/270；最终含 INC-13 的版本以 Gate 结果为准）。
+- typecheck：`{"ok":true,"localErrors":0,"baselineErrors":6}`。
+
+---
+
+## 6. 正式环境恢复方案（需 NOA 另行批准，W 不执行）
+
+1. **保持现状**：在批准前继续暂停非必要生产写入；不重置 RNG、不删除 tx/回执、不关闭 CAS、不建替代实例。
+2. **部署前核对**（只读）：取 `noa_v3_head.version`、FADING-STARS/wl-main 的 `revision=137 / memory_revision=108 / rng_cursor=26`、`noa_v3_rng` 失败键是否存在、`noa_v3_tx` 原幂等键是否存在、Persona revision、frozen 标记。
+3. **部署与隔离验证**：先部署到本地/隔离 QA 环境，跑本报告 12 个场景与 Gate；确认无 `concurrent_write` 误报后，再由 NOA 决定正式部署。
+4. **恢复写入**：按 Campaign 逐个恢复，先 FADING-STARS 单次 runtime_execute，再逐步放开 GODS 等 Campaign；监控 `concurrent_write` 比例、`noa_v3_cas_guard` 残留行数和 head 递增速率。
+5. **既有幂等键处理**：
+   - 先用 `event_receipt` 以**原幂等键**查询；若已有回执，直接读取结果，不重放。
+   - 若无回执（本次故障表现），从 `session_bootstrap` **重新读取** `expectedRevision`，再以**原幂等键**提交原载荷；不得复用故障期间缓存的旧 revision。
+   - 重放后再次用原键查询：应返回 `duplicate=true`，且 revision/rng_cursor 不再二次推进。
+6. **RNG 连续性验证**：
+   - 故障前后均不得 `runtime_init` 或改写 seed/cursor；
+   - FADING-STARS 单次成功检定后期望 cursor `26 → 27`、revision `137 → 138`，骰值由固定 seed+cursor 确定性产生；
+   - 若发现已有 `noa_v3_rng` 行或回执，则只做幂等回放，不重新检定。
+7. **Persona 验证**：部署前后 `persona_load` 比较 revision 与核心分片，确认跨 Campaign 更新未被任何世界线恢复覆盖；如发现 revision 落后，走既有授权迁移/回滚流程，不用普通 `persona_update` 回写历史。
+
+---
+
+## 7. 交给 NOA 独立评审 / GO-NO-GO 的未决项
+
+- 生产 GODS 写入日志与本次 FADING-STARS 失败时间线的因果关联尚未取得。
+- 未做生产部署、未接触正式 D1/MCP、未合并 main、未推送远端。
+- 修复分支基于正式部署基线 `5c03401`；若 NOA 选择把它与未部署的 `hotfix/campaign-create` 合并，需要另行评审合并顺序与回归范围。
+
+---
+
+### Gate 证据
+
+（待工程 Gate 完成后补录 commit、通过数、清单哈希与 Worker SHA。）

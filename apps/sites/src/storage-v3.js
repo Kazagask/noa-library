@@ -907,7 +907,12 @@ export async function commitEventV3(db, owner, input) {
       if (conflict) return conflict;
       return { ok: true, data: { ...stored.result, receipt: { ...stored.receipt, duplicate: true } } };
     }
-    const existingEvent = await q(db, 'SELECT 1 AS ok FROM noa_v3_tx WHERE owner_id=? AND event_id=? AND worldline_id=?', owner, eventId, worldlineId).first();
+    // Event IDs are unique per Campaign/Worldline, not per owner/Worldline:
+    // two Campaigns may legitimately use the same human-readable event id.
+    const existingEvent = await q(db, `SELECT 1 AS ok FROM noa_v3_tx
+      WHERE owner_id=? AND event_id=? AND worldline_id=?
+        AND (json_extract(body,'$.receipt.campaignId') IS NULL OR json_extract(body,'$.receipt.campaignId')=?)`,
+      owner, eventId, worldlineId, campaignId).first();
     if (existingEvent) return { ok: false, code: 'event_exists', message: '事件 ID 已存在' };
 
     const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();

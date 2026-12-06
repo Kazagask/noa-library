@@ -1,84 +1,90 @@
 TAP version 13
-# (node:13836) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (node:53624) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 # (Use `node --trace-warnings ...` to show where the warning was created)
 # Subtest: INC-01 single-campaign serial writes all succeed
 ok 1 - INC-01 single-campaign serial writes all succeed
   ---
-  duration_ms: 239.993
+  duration_ms: 171.9193
   type: 'test'
   ...
 # Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
 ok 2 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
   ---
-  duration_ms: 195.6087
+  duration_ms: 123.8259
   type: 'test'
   ...
 # Subtest: INC-03 different campaigns concurrent writes do not block each other
 ok 3 - INC-03 different campaigns concurrent writes do not block each other
   ---
-  duration_ms: 181.2733
+  duration_ms: 123.9959
   type: 'test'
   ...
 # Subtest: INC-04 same campaign different worldlines are isolated
 ok 4 - INC-04 same campaign different worldlines are isolated
   ---
-  duration_ms: 348.3757
+  duration_ms: 122.9502
   type: 'test'
   ...
 # Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
 ok 5 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
   ---
-  duration_ms: 193.2271
+  duration_ms: 132.2111
   type: 'test'
   ...
 # Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
 ok 6 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
   ---
-  duration_ms: 484.7126
+  duration_ms: 126.3577
   type: 'test'
   ...
 # Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
 ok 7 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
   ---
-  duration_ms: 512.7426
+  duration_ms: 118.9686
   type: 'test'
   ...
 # Subtest: INC-08 multiple campaigns read the same global Persona consistently
 ok 8 - INC-08 multiple campaigns read the same global Persona consistently
   ---
-  duration_ms: 158.7737
+  duration_ms: 113.9177
   type: 'test'
   ...
 # Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
 ok 9 - INC-09 Persona update runs in parallel with worldline RNG checks
   ---
-  duration_ms: 231.3312
+  duration_ms: 117.0854
   type: 'test'
   ...
 # Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
 ok 10 - INC-10 concurrent Persona updates from different campaigns lose no update
   ---
-  duration_ms: 511.3462
+  duration_ms: 119.8725
   type: 'test'
   ...
 # Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
 ok 11 - INC-11 worldline restore and Persona update do not overwrite global personality
   ---
-  duration_ms: 599.338
+  duration_ms: 128.1638
   type: 'test'
   ...
 # Subtest: INC-12 failed transaction retried with the original idempotency key recovers exactly once
 ok 12 - INC-12 failed transaction retried with the original idempotency key recovers exactly once
   ---
-  duration_ms: 518.8389
+  duration_ms: 132.2229
   type: 'test'
   ...
-1..12
-# tests 12
+# Subtest: INC-13 shared event id across campaigns is not a cross-campaign collision
+ok 13 - INC-13 shared event id across campaigns is not a cross-campaign collision
+  ---
+  duration_ms: 123.4832
+  type: 'test'
+  ...
+1..13
+# tests 13
 # suites 0
-# pass 12
+# pass 13
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4811.0923
+# duration_ms 1865.3289
