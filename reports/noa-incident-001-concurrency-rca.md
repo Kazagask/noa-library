@@ -227,3 +227,28 @@ const gods = await pendingGods;
 - 整改提交与全部证据推送至 `incident/noa-incident-001`，交由 NOA 独立评审。
 - 本轮不合并 main、不部署生产、不操作正式 D1、不执行正式存档恢复；待 NOA 独立 GO 后再进入 Sites 发布与正式业务恢复。
 - 本次事故修复与 V4 Action 架构开发分开交付。
+
+---
+
+## 9. NOA-INCIDENT-001B｜收口整改
+
+独立复核通过 Authority 原子围栏、Event ID 完整隔离、Checkpoint 跨域隔离及 Gate 一致性；本轮只处理两项剩余验收缺口，源码提交 `d184fe4341ec0dd0485d55ed92bbe11b22c9897e`。原有 INC-01～22 全部保留，新增 INC-23～25。
+
+### 9.1 Checkpoint 真正的并发幂等
+
+- 根因：`checkpointV3()` 的 `priorTx()` 预检发生在读取 head 之前；两个同作用域请求都可能在预检通过后、任一提交前通过。原实现对 checkpoint/meta/tx 使用 `INSERT OR REPLACE`，后提交者在 batch 内只校验作用域与 revision 三元组，**没有校验该 ID 是否已被并发请求发布**，因此可以整行覆盖先提交者的 checkpoint、meta、chunk 与回执。
+- 修复：在同一 D1 batch 内新增发布唯一性 guard——`(noa_v3_checkpoint, noa_v3_checkpoint_meta, noa_v3_tx)` 中该 owner+id / 幂等键均须不存在；三条写语句由 `INSERT OR REPLACE` 改为 `INSERT`，使覆盖在物理上不可能。
+- guard 失败时重新读取 `priorTx()`：同指纹请求返回**原始结果 + `duplicate=true`**；不同指纹返回 `idempotency_conflict`，不产生任何部分写入。跨作用域仍优先返回 `scope_mismatch`。
+- INC-23：同作用域、同 ID、同 fingerprint 的确定性交错——后完成者返回先完成者的 `checkpointId/stateHash/memoryHash/label/at` 且 `duplicate=true`；完整快照比对证明 checkpoint 行、meta、chunk、回执与指纹均未被二次发布覆盖，tx 仍仅 1 行，guard 无残留。
+- INC-24：同作用域、同 ID、**不同 label（不同 fingerprint）**的确定性交错——后完成者返回 `idempotency_conflict`；完整快照比对证明已提交的 checkpoint/meta/chunk/回执逐字段不变；后续原指纹重放返回 `duplicate=true`，异指纹重放仍被拒绝。
+- 变异验证：把源码临时恢复为整改前版本后，INC-23/24/25 三项全部失败（`reports/noa-incident-001b-mutation.log`），证明新增断言确实覆盖本次缺口。
+
+### 9.2 Persona 完整 ABA
+
+- 根因：`personaCasStatement()` 仅断言 Persona 对外 `revision`。迁移 apply 把 revision 从 N 推进到 M，rollback 恢复 `previousDoc` 并把 revision 还原为 N；在 apply 前暂停的 `persona_update(expectedRevision=N)` 恢复后仍满足 CAS，可用旧并发令牌提交。
+- 修复：复用既有 `noa_v3_doc.version`（每次权威 Persona 写入都由 `putDocStatement()` 单调推进，apply/rollback 均如此）作为**独立的存储并发令牌**，在同一 batch 内同时断言 `(revision=N 且 version=V)`。`persona_update` 读取 Persona 文档时一并捕获 V。无 schema 变更、无迁移、无 owner-global head CAS；对外 Persona revision 与全局权威语义不变。
+- INC-25：暂停 `revision=N` 的 `persona_update` → 完整执行 migration apply → 完整执行 rollback（revision 回到 N，存储 version 由 `v0` 递增到 `v2`）→ 恢复在途更新。断言：存储令牌确实单向推进、对外 revision 回到 N、在途更新被 `revision_conflict` 拒绝、人格风格保持基线、无回执、无 guard 残留。
+
+### 9.3 Gate 证据
+
+（待工程 Gate 完成后补录。）
