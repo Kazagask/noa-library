@@ -114,6 +114,35 @@ export async function readCheckpointDelta(db, owner, row) {
 }
 
 const q = (db, sql, ...params) => { const statement = db.prepare(sql).bind(...params); statementMeta.set(statement, { bytes: sql.length + JSON.stringify(params).length }); return statement; };
+
+/**
+ * NOA-INCIDENT-001 domain-scoped CAS.
+ *
+ * Ordinary business writes must conflict only when the authority domain they
+ * actually mutate changes. Using the owner-global head.version as the sole CAS
+ * token made an unrelated Campaign or Persona write invalidate every in-flight
+ * write and surface as `concurrent_write`. The head row remains the fence for
+ * migration/authority maintenance and is still advanced by every ordinary
+ * write, but business writes now compare their own worldline revision tuple or
+ * the global Persona revision inside the same atomic D1 batch.
+ */
+const expectedFromRow = row => ({
+  revision: Number(row?.revision ?? 0),
+  memoryRevision: Number(row?.memory_revision ?? 0),
+  rngCursor: row?.rng_cursor ?? null
+});
+const scopeCasStatement = (db, owner, scope, expected) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
+  (SELECT count(*) FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?
+    AND revision IS ? AND memory_revision IS ? AND rng_cursor IS ?)=1
+  AND EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=?)`,
+  owner, scope.campaignId, scope.worldlineId,
+  expected.revision, expected.memoryRevision, expected.rngCursor, owner);
+const personaCasStatement = (db, owner, expectedRevision) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
+  (SELECT count(*) FROM noa_v3_doc WHERE owner_id=? AND family='persona' AND slot=''
+    AND COALESCE(json_extract(body,'$.revision'), json_extract(body,'$.version'), 1)=?)=1
+  AND EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=?)`,
+  owner, Number(expectedRevision), owner);
+const advanceHeadStatement = (db, owner) => q(db, 'UPDATE noa_v3_head SET version=version+1 WHERE owner_id=?', owner);
 // Full business scope on every idempotency key. Legacy keys remain readable for
 // replay only; new writes always use the scoped key. Legacy rows whose stored
 // receipt does not match the requested scope are never treated as a duplicate.
@@ -935,8 +964,8 @@ export async function commitEventV3(db, owner, input) {
     const fingerprint = requestFingerprint(input);
     const txBody = { receipt, result: result.value.data, fingerprint };
     const statements = [
-      q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-      q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', nextVersion, owner, head.version),
+      scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revisionRow)),
+      advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
       ...putWorkingStatements(db, owner, wfamily('working', campaignId, worldlineId), captured.working, nextVersion)
     ];
@@ -1173,7 +1202,7 @@ export async function checkpointV3(db, owner, opts = {}) {
   const [state, workingBase, revisionRow] = await Promise.all([
     stateFromComponents(db, owner, scope),
     readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId)),
-    q(db, 'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first()
+    q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first()
   ]);
   if (!state || !workingBase || !revisionRow) return fail('checkpoint_unavailable', '状态或作用域 revision 分片缺失');
   const capturedRevision = Number(revisionRow.revision);
@@ -1201,11 +1230,7 @@ export async function checkpointV3(db, owner, opts = {}) {
   // Bounded chunk construction, single atomic publish. No checkpoint row, meta
   // or receipt becomes visible until every chunk is present and verified.
   const statements = [
-    q(db, `INSERT INTO noa_v3_cas_guard SELECT CASE WHEN
-      (SELECT count(*) FROM noa_v3_head WHERE owner_id=? AND version=?)=1
-      AND (SELECT count(*) FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND revision=? AND memory_revision=?)=1
-      THEN 1 ELSE 0 END`,
-      owner, head.version, owner, scope.campaignId, scope.worldlineId, capturedRevision, capturedMemoryRevision),
+    scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
     q(db, 'DELETE FROM noa_v3_cas_guard')
   ];
   if (chunked) {
@@ -1280,7 +1305,7 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const version = head.version + 1;
-  const revisionRow = await q(db, 'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
+  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
   const current = await stateFromComponents(db, owner, scope);
   const currentWorking = await readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId));
   const nextRevision = Math.max(revisionRow?.revision ?? 0, current?.revision ?? 0) + 1;
@@ -1299,8 +1324,8 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   const fingerprint = requestFingerprint(input);
   const txBody = { receipt, result: { checkpointId: id, stateRevision: nextRevision, memoryRevision: nextMemoryRevision, rngCursor: restored.rng?.cursor ?? null }, fingerprint };
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     ...putWorkingStatements(db, owner, wfamily('working', scope.campaignId, scope.worldlineId), restoredWorking, version),
     q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receipt.id, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode(txBody)),
@@ -1378,7 +1403,7 @@ export async function runtimeExecuteV3(db, owner, input, { allowServerRevision =
   }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
-  const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+  const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const expected = legacyRevision ? revision.revision : input.expectedRevision;
   if (revision.revision !== expected) return fail('revision_conflict', 'revision 不匹配', { actual: revision.revision });
@@ -1397,8 +1422,8 @@ export async function runtimeExecuteV3(db, owner, input, { allowServerRevision =
   nextState.updatedAt = at;
   const version = head.version + 1;
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revision)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT INTO noa_v3_rng VALUES (?,?,?,?,?)', owner, receiptId, null, 0, encode({ receipt, result: { roll, receipt } })),
     q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receiptId, txKey, receipt.id, worldlineId, 0, requestFingerprint({ ...input, expectedRevision: expected }), encode({ receipt, result: { roll, receipt } })),
@@ -2456,14 +2481,22 @@ export async function personaUpdateV3(db, owner, input = {}) {
   };
   try {
     await db.batch([
-      q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-      q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+      personaCasStatement(db, owner, currentRevision),
+      advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
       putDocStatement(db, owner, 'persona', '', next, version),
       q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, receipt.id, txKey, receipt.id, personaId, 0, fingerprint, encode({ receipt, result, fingerprint }))
     ]);
   } catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', 'Persona 写入并发冲突');
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
+      // The Persona guard only fails when the global Persona revision itself
+      // moved after this request read it; that is an independent authority
+      // conflict, not a cross-Campaign storage collision.
+      const latest = await readDoc(db, owner, 'persona');
+      return fail('revision_conflict', 'Persona revision 不匹配', {
+        actual: Number(latest?.revision ?? latest?.version ?? 1)
+      });
+    }
     throw error;
   }
   return ok(result);
@@ -2639,7 +2672,7 @@ async function memoryWriteV3(db, owner, input) {
     return ok({ ...stored.result, duplicate: true });
   }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
-  const revision = await q(db, 'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+  const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!head || !revision) return fail('v3_not_initialized', 'V3 内核未初始化');
   const kind = input.kind;
   if (!['entity', 'relation', 'episode'].includes(kind)) return fail('invalid_kind', '记忆类型无效');
@@ -2665,8 +2698,8 @@ async function memoryWriteV3(db, owner, input) {
   const result = { kind, id: row.id, deduplicated: false, [kind]: row, memoryRevision: nextMemoryRevision };
   const receipt = { id: `memreq-${hashText(txKey).slice(0, 12)}`, op: `memory_${input.op ?? 'record'}`, status: 'applied', at, actor: input.actor ?? 'gm', campaignId, worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision.revision, memoryRevision: nextMemoryRevision, hash: hashText(body) };
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', nextHead, owner, head.version),
+    scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revision)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     putDocStatement(db, owner, wfamily(kind, campaignId, worldlineId), row.id, row, nextHead),
     q(db, 'INSERT OR REPLACE INTO noa_v3_memory_order VALUES (?,?,?,?,?,?)', owner, campaignId, worldlineId, kind, row.id, Number(seqRow?.maxSeq ?? -1) + 1),
@@ -2732,7 +2765,7 @@ export async function memoryReviseV3(db, owner, input) {
   const row = await readDoc(db, owner, family, input.id);
   if (!row) return fail('not_found', `${input.kind} ${input.id} 不存在`);
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
-  const revision = await q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
+  const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
   const expectedRevision = Number(input.expectedRevision);
   if (!Number.isFinite(expectedRevision)) return fail('invalid_arguments', 'memory_revise 必须提供 expectedRevision');
   if (input.kind !== 'relation' && expectedRevision !== Number(revision?.memory_revision ?? 0)) {
@@ -2757,8 +2790,8 @@ export async function memoryReviseV3(db, owner, input) {
   const tier = localTier(next, input.kind);
   const fingerprint = requestFingerprint(input);
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    scopeCasStatement(db, owner, scope, expectedFromRow(revision)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     putDocStatement(db, owner, family, next.id, next, version),
     q(db, 'INSERT OR REPLACE INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, 'memory.tier', `${tier}:${input.kind}:${next.id}`, next.id, input.kind, next.id),
@@ -2784,7 +2817,11 @@ export async function memoryReviseV3(db, owner, input) {
     statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, next.subject, next.object, next.id, 'forward'));
     statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, next.object, next.subject, next.id, 'reverse'));
   }
-  await db.batch(statements);
+  try { await db.batch(statements); }
+  catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '记忆修订期间作用域权威已变化');
+    throw error;
+  }
   await syncChatGroupExtension(db, owner, { campaignId: scope.campaignId, worldlineId: scope.worldlineId });
   return ok({ kind: input.kind, id: next.id, [input.kind]: next, memoryRevision: nextMemoryRevision });
 }
@@ -2810,6 +2847,8 @@ export async function runtimeInitV3(db, owner, input) {
   if (state.rng !== null) return fail('rng_already_initialized', '随机流已经初始化');
   if (state.revision !== input.expectedRevision) return fail('revision_conflict', '状态 revision 不匹配', { actual: state.revision });
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
+  if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   const next = structuredClone(state);
   next.rng = { algorithm: 'mulberry32', seed: globalThis.crypto.getRandomValues(new Uint32Array(1))[0], cursor: 0 };
   next.revision += 1;
@@ -2817,15 +2856,19 @@ export async function runtimeInitV3(db, owner, input) {
   const version = head.version + 1;
   const txKeyForInit = input.idempotencyKey ? scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey) : null;
   const statements = [
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+    scopeCasStatement(db, owner, scope, expectedFromRow(revisionRow)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     ...(txKeyForInit ? [q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, `rnginit-${hashText(txKeyForInit).slice(0, 12)}`, txKeyForInit, `rnginitreq-${hashText(txKeyForInit).slice(0, 12)}`, scope.worldlineId, 0, requestFingerprint(input), encode({ receipt: { id: `rnginitreq-${hashText(txKeyForInit).slice(0, 12)}`, op: 'runtime_init', status: 'applied', campaignId: scope.campaignId, worldlineId: scope.worldlineId }, result: { rng: next.rng, revision: next.revision }, fingerprint: requestFingerprint(input) }))] : []),
     q(db, 'UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', next.revision, next.rng.cursor, hashText(encode(next)), owner, scope.campaignId, scope.worldlineId)
   ];
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, scope, state, next, version);
-  await db.batch(statements);
+  try { await db.batch(statements); }
+  catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '随机流初始化期间作用域权威已变化');
+    throw error;
+  }
   return ok({ rng: next.rng, revision: next.revision });
 }
 
@@ -2847,22 +2890,28 @@ export async function todoStatusV3(db, owner, input) {
     return ok({ ...stored.result, duplicate: true });
   }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
-  const revision = await q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
-  const nextMemoryRevision = Number(revision?.memory_revision ?? 0) + 1;
+  const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
+  if (!revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  const nextMemoryRevision = Number(revision.memory_revision ?? 0) + 1;
   const at = input.at ?? new Date().toISOString();
   const version = head.version + 1;
   const eventId = `todo-${hashText(txKey).slice(0, 12)}`;
   const fingerprint = requestFingerprint(input);
-  const receipt = { id: `todoreq-${hashText(eventId).slice(0, 12)}`, op: 'todo_status', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision?.revision ?? null, memoryRevision: nextMemoryRevision, hash: fingerprint };
-  await db.batch([
-    q(db, 'INSERT INTO noa_v3_cas_guard SELECT EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)', owner, head.version),
-    q(db, 'UPDATE noa_v3_head SET version=? WHERE owner_id=? AND version=?', version, owner, head.version),
+  const receipt = { id: `todoreq-${hashText(eventId).slice(0, 12)}`, op: 'todo_status', status: 'applied', at, actor: input.actor ?? 'gm', campaignId: scope.campaignId, worldlineId: scope.worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: revision.revision, memoryRevision: nextMemoryRevision, hash: fingerprint };
+  const statements = [
+    scopeCasStatement(db, owner, scope, expectedFromRow(revision)),
+    advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT OR REPLACE INTO noa_v3_todo VALUES (?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, input.id, input.status, at),
     q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receipt.id, scope.worldlineId, 0, fingerprint, encode({ receipt, statePatch: {}, result: { id: input.id, status: input.status }, fingerprint })),
     q(db, 'UPDATE noa_v3_revision SET memory_revision=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?', nextMemoryRevision, owner, scope.campaignId, scope.worldlineId),
     q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, scope.campaignId, scope.worldlineId, eventId, 0, encode({ id: eventId, campaignId: scope.campaignId, worldlineId: scope.worldlineId, at, op: 'todo_status', refId: input.id }), hashText(encode(input)))
-  ]);
+  ];
+  try { await db.batch(statements); }
+  catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) return fail('concurrent_write', '待办写入期间作用域权威已变化');
+    throw error;
+  }
   return ok({ id: input.id, status: input.status, memoryRevision: nextMemoryRevision, receipt });
 }
 
