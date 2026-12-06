@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "ffadc0a5131fce09724d3be5b461ef7e407b553146cca92eb62222b4fa1f9248",
+  "rootSha256": "b5d4949ced7d952e1ab500108fdfd25e5c26e36285e2d33efcecfc7da2562f07",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "97fccb34438aea94bd06616de4e2ad3fe652fc0a28daaa0ce4982f628ed1832c",
-      "bytes": 195365
+      "sha256": "9f8ec3eebe5c5fab6f301ab9cfd5d064b8bfa2b3474708d65bbaac09c25c36b2",
+      "bytes": 198939
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -812,8 +812,8 @@
     },
     {
       "path": "tests/noa-incident-001-concurrency.test.ts",
-      "sha256": "d9ac0964a5d50d795bc3b0172ee2874161bbafeb62e7c18f746cbb1f5e7511a3",
-      "bytes": 18014
+      "sha256": "46128f8690115a1bb7f2a791e59e07393424d596e31b69012330df90012e1b4c",
+      "bytes": 32768
     },
     {
       "path": "tests/noa-infra-003.test.ts",

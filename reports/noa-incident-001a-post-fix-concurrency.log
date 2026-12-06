@@ -1,0 +1,144 @@
+TAP version 13
+# (node:45860) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-01 single-campaign serial writes all succeed
+ok 1 - INC-01 single-campaign serial writes all succeed
+  ---
+  duration_ms: 167.2438
+  type: 'test'
+  ...
+# Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+ok 2 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+  ---
+  duration_ms: 129.9258
+  type: 'test'
+  ...
+# Subtest: INC-03 different campaigns concurrent writes do not block each other
+ok 3 - INC-03 different campaigns concurrent writes do not block each other
+  ---
+  duration_ms: 170.7812
+  type: 'test'
+  ...
+# Subtest: INC-04 same campaign different worldlines are isolated
+ok 4 - INC-04 same campaign different worldlines are isolated
+  ---
+  duration_ms: 131.1762
+  type: 'test'
+  ...
+# Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+ok 5 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+  ---
+  duration_ms: 128.1613
+  type: 'test'
+  ...
+# Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+ok 6 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+  ---
+  duration_ms: 122.7371
+  type: 'test'
+  ...
+# Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+ok 7 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+  ---
+  duration_ms: 115.8725
+  type: 'test'
+  ...
+# Subtest: INC-08 multiple campaigns read the same global Persona consistently
+ok 8 - INC-08 multiple campaigns read the same global Persona consistently
+  ---
+  duration_ms: 109.4609
+  type: 'test'
+  ...
+# Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
+ok 9 - INC-09 Persona update runs in parallel with worldline RNG checks
+  ---
+  duration_ms: 107.8656
+  type: 'test'
+  ...
+# Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
+ok 10 - INC-10 concurrent Persona updates from different campaigns lose no update
+  ---
+  duration_ms: 110.3573
+  type: 'test'
+  ...
+# Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
+ok 11 - INC-11 worldline restore and Persona update do not overwrite global personality
+  ---
+  duration_ms: 119.0663
+  type: 'test'
+  ...
+# Subtest: INC-12 failed transaction retried with the original idempotency key recovers exactly once
+ok 12 - INC-12 failed transaction retried with the original idempotency key recovers exactly once
+  ---
+  duration_ms: 125.5082
+  type: 'test'
+  ...
+# Subtest: INC-13 shared event id across campaigns is not a cross-campaign collision
+ok 13 - INC-13 shared event id across campaigns is not a cross-campaign collision
+  ---
+  duration_ms: 115.9147
+  type: 'test'
+  ...
+# Subtest: INC-14 authority freeze after precheck cannot commit a business write
+ok 14 - INC-14 authority freeze after precheck cannot commit a business write
+  ---
+  duration_ms: 106.1461
+  type: 'test'
+  ...
+# Subtest: INC-15 authority generation change after precheck cannot commit a business write
+ok 15 - INC-15 authority generation change after precheck cannot commit a business write
+  ---
+  duration_ms: 102.8584
+  type: 'test'
+  ...
+# Subtest: INC-16 authority target switch after precheck cannot commit a business write
+ok 16 - INC-16 authority target switch after precheck cannot commit a business write
+  ---
+  duration_ms: 104.3441
+  type: 'test'
+  ...
+# Subtest: INC-17 concurrent checkpoint publish with the same id is scope-safe
+ok 17 - INC-17 concurrent checkpoint publish with the same id is scope-safe
+  ---
+  duration_ms: 103.317
+  type: 'test'
+  ...
+# Subtest: INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+ok 18 - INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+  ---
+  duration_ms: 108.921
+  type: 'test'
+  ...
+# Subtest: INC-19 authority-fenced checkpoint rejection leaves no partial write
+ok 19 - INC-19 authority-fenced checkpoint rejection leaves no partial write
+  ---
+  duration_ms: 107.7792
+  type: 'test'
+  ...
+# Subtest: INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+ok 20 - INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+  ---
+  duration_ms: 118.8163
+  type: 'test'
+  ...
+# Subtest: INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+ok 21 - INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+  ---
+  duration_ms: 115.8071
+  type: 'test'
+  ...
+# Subtest: INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+ok 22 - INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+  ---
+  duration_ms: 124.3868
+  type: 'test'
+  ...
+1..22
+# tests 22
+# suites 0
+# pass 22
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2850.8066

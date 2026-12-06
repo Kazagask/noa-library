@@ -164,7 +164,7 @@ const gods = await pendingGods;
 ## 7. 交给 NOA 独立评审 / GO-NO-GO 的未决项
 
 - 生产 GODS 写入日志与本次 FADING-STARS 失败时间线的因果关联尚未取得。
-- 未做生产部署、未接触正式 D1/MCP、未合并 main、未推送远端。
+- 报告生成时未做生产部署、未接触正式 D1/MCP、未合并 main、未推送远端；最终推送状态见 §8.6。
 - 修复分支基于正式部署基线 `5c03401`；若 NOA 选择把它与未部署的 `hotfix/campaign-create` 合并，需要另行评审合并顺序与回归范围。
 
 ---
@@ -177,3 +177,53 @@ const gods = await pendingGods;
 - 本地 Worker 包（仅验证产物，未部署）：`apps/sites/dist/server/index.js` 656,486 字节，SHA-256 `fe23a27cfd0eaa17cfd1d032a5efb0f4a7dfd188daf870a792bfb0623f1343a4`。
 - 日志：`reports/noa-incident-001-gate.log`；此前修复初版的 270/270 全量记录在 `reports/noa-incident-001-full-test.log`。
 - 注意：第一次 Gate 因把 `--commit` 写成短 SHA 导致 `commitMatch=false`（其余检查全通过），已用完整 SHA 重跑并替换为上面的有效证据。
+
+---
+
+## 8. NOA-INCIDENT-001A｜独立评审 HOLD 整改
+
+裁决要求：根因、域级 CAS 方向与交付一致性通过，但不批准当时版本生产部署。以下整改均在现有 `incident/noa-incident-001` 分支完成，源码提交 `77b55d860d12c0d5ec1c6547326494e088680f92`。
+
+### 8.1 Authority 原子围栏
+
+- `writableAuthority()` 现在读取并返回 `(target, frozen, v3_generation, updated_at)` 快照；新增 `authorityFenceStatement()` 在**同一 D1 batch** 内断言 `target='v3'`、`frozen=0`、generation 与 updated_at 仍等于请求读取时的值。
+- 九条普通业务写入路径（event/state commit、checkpoint publish/restore、runtime_execute/init、persona_update、memory record/revise、todo_status）全部把该围栏作为 batch 第一条断言，与既有域级 CAS、head 单调递增并列。
+- CHECK 失败时通过 `authorityChanged()` 区分权威状态竞态与作用域竞态：权威变化返回 `authority_state_conflict`，否则维持原 `revision_conflict` / `concurrent_write` 语义。
+- **未恢复** owner-global `head.version` 作为普通业务 CAS；head 仅继续作为全局 Storage Revision 与迁移/冻结围栏。初始化、解冻、回滚、Persona 迁移维护路径均未改动。
+- INC-14/15/16 分别以冻结、generation 变化、target 切换的确定性交错验证：请求在预检后、提交前发生权威变化时整批拒绝，revision/RNG cursor 不推进，无回执、无 guard 残留。
+
+### 8.2 Event ID 完整隔离
+
+- `eventReceiptV3()` 四个候选查询（event_id、scoped key、legacy key、receipt_id）全部在 SQL 层加入 `json_extract(body,'$.receipt.campaignId')=?`，不再先 `LIMIT 1` 再在 JS 中过滤 Campaign；保留解码后的二次作用域校验。
+- INC-13 扩展为：GODS 与 FADING-STARS 使用同一 `EV-SHARED-001` 后，双方都能用原 eventId 查到各自回执，且 `idempotencyKey` 分别正确；同 Campaign 重复 eventId 仍返回 `event_exists`。
+
+### 8.3 Persona ABA 验证
+
+- `persona-migration.js` 回滚确实恢复 `previousDoc` 及旧 revision，因此独立评审要求验证与在途 `persona_update` 的交错。
+- 验证结果：**未发现需要额外代码改动的缺陷**。回滚仍保留全局 head CAS；`persona_update` 既使用 Persona 独立 revision CAS，又推进 head，并在本轮新增 Authority 原子围栏。三者组合足以覆盖：
+  - INC-20：更新读取后、迁移 apply 提交前暂停；apply 成功后更新以 `revision_conflict` 拒绝，迁移结果不被覆盖。
+  - INC-21：更新读取后、rollback 提交前暂停；rollback 成功后更新以 `revision_conflict` 拒绝，旧 revision 不被在途更新污染。
+  - INC-22：rollback 读取后暂停；在途 update 成功后 rollback 以 `rollback_conflict`/`concurrent_write` 拒绝，成功更新不被历史快照覆盖。
+- 三个用例均断言无业务回执残留与 guard 行残留；全局 Persona 权威、独立 revision、跨 Campaign 持久化语义未改变。
+
+### 8.4 Checkpoint 原子性与作用域
+
+- `checkpointV3()` 增加 owner+id 维度的预检与 batch 内 guard：若 checkpoint ID 已属于其他 Campaign/世界线，返回 `scope_mismatch`，不再用 `INSERT OR REPLACE` 覆盖异地作用域。
+- 同 Campaign/世界线、同 ID 的并发发布幂等：最终 checkpoint/meta/tx 各仅 1 行；后续同键重放返回 `duplicate=true`。
+- INC-17/18/19 覆盖跨作用域同 ID 拒绝、同作用域同 ID 幂等，以及冻结权威下 checkpoint 拒绝后无任何部分写入。
+
+### 8.5 补充 Gate 证据
+
+- 源码/Gate 锁定提交：`77b55d860d12c0d5ec1c6547326494e088680f92`。
+- `NOA_GATE_COMMIT=77b55d860d12c0d5ec1c6547326494e088680f92 NOA_GATE_TIMEOUT_MS=1800000 npm run test:gate`：**ok=true**，GATE_EXIT=0。
+- 测试 **281/281 PASS**，0 失败、0 跳过；smoke/build/boundary/typecheck 全部 true；`worktreeDirty=false`，`commitMatch=true`。
+- 专项回归 **22/22 PASS**（原 INC-01～13 全部保留，新增 INC-14～22）：`reports/noa-incident-001a-post-fix-concurrency.log`。
+- `reports/local-gate.json`：commit `77b55d8…`；`reports/source-manifest.json`：178 文件，根哈希 `b5d4949ced7d952e1ab500108fdfd25e5c26e36285e2d33efcecfc7da2562f07`。
+- 本地 Worker 包（仅验证产物，未部署）：`apps/sites/dist/server/index.js` 660,251 字节，SHA-256 `2351cb1c6a73d6b5258fbb9ea658b3658218f0a7bf88b40effaa002dcd842a0d`。
+- 日志：`reports/noa-incident-001a-gate.log`。
+
+### 8.6 远端 handoff
+
+- 整改提交与全部证据推送至 `incident/noa-incident-001`，交由 NOA 独立评审。
+- 本轮不合并 main、不部署生产、不操作正式 D1、不执行正式存档恢复；待 NOA 独立 GO 后再进入 Sites 发布与正式业务恢复。
+- 本次事故修复与 V4 Action 架构开发分开交付。
