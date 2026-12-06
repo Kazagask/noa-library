@@ -251,4 +251,17 @@ const gods = await pendingGods;
 
 ### 9.3 Gate 证据
 
-（待工程 Gate 完成后补录。）
+- 最终 Gate 锁定提交：`eacd12ca12a07ab789fb6e10b4ed3a3acd4597b7`（业务源码在 `d184fe4341ec0dd0485d55ed92bbe11b22c9897e` 已锁定，其后仅调整一处既有测试的 SQL 文本匹配器，见下）。
+- `NOA_GATE_COMMIT=eacd12ca12a07ab789fb6e10b4ed3a3acd4597b7 NOA_GATE_TIMEOUT_MS=1800000 npm run test:gate`：**ok=true**，GATE_EXIT=0。
+- 测试 **284/284 PASS**，0 失败、0 跳过；smoke/build/boundary/typecheck 全部 true；`worktreeDirty=false`，`commitMatch=true`。
+- 专项回归 **25/25 PASS**（原 INC-01～22 全部保留，新增 INC-23～25）：`reports/noa-incident-001b-post-fix-concurrency.log`；变异对照 `reports/noa-incident-001b-mutation.log`。
+- `reports/local-gate.json`：`commit=eacd12c…`；`reports/source-manifest.json`：178 文件，根哈希 `3091802c5f01ee2f3b0a961c4e8d1b918219577151433a0b5b1bfd93720726d8`。
+- 本地 Worker 包（仅验证产物，未部署）：`apps/sites/dist/server/index.js` 661,890 字节，SHA-256 `a8cccddd23de102a930cfdb4a644d56756673f2874f8112e2a11b52d0b31fe5e`。
+- 日志：`reports/noa-incident-001b-gate.log`。
+- 过程说明：首次以 `d184fe4` 运行 Gate 时 283/284，唯一失败为既有测试 `P0-3: checkpoint CAS rejects interleaved writes and publishes atomically`——该测试的 batch 交错钩子硬编码匹配 `INSERT OR REPLACE INTO noa_v3_checkpoint`，本次把该语句改为普通 `INSERT` 后钩子不再触发。仅将该匹配器改为同时接受两种 SQL 文本，测试语义（交错写入必须被 CAS 原子拒绝）未变；随后以完整提交哈希重跑 Gate 全绿。未修改业务源码以适配测试。
+
+### 9.4 约束确认
+
+- 只处理 Checkpoint 真幂等与 Persona 完整 ABA 两项；未引入 V4 Action，未改 schema，未新增迁移。
+- 未恢复 owner-global `head.version` 作为普通业务 CAS；Persona 对外 revision 与全局权威语义不变。
+- 未合并 main、未部署生产、未操作正式 D1、未执行正式存档恢复；提交 NOA 独立复核后再决定 GO。
