@@ -4,7 +4,7 @@
 - 授权范围：排查、隔离复现、本地修复验证；**不含生产部署**
 - 工作分支：`incident/noa-incident-001`（从正式基线 `5c03401` 建立，**未从 `main`、未合并、未推送远端**）
 - 正式源码基线：`fix/noa-r1550-direct-v3@5c034011ec641b497367c809af5162f1dde652c7`；此前 NOA 裁决确认 Sites 部署 `4c1b1aa2…` 与该树一致。本轮无真实 MCP/生产 D1 访问，代码审计基于该已锁定基线，不声称取得新的线上运行时遥测。
-- 本地修复提交：`96f7614 fix(incident): scope V3 write CAS to authority domain instead of owner head`
+- 本地修复提交：`96f7614 fix(incident): scope V3 write CAS to authority domain instead of owner head`、`be9ec95 fix(incident): scope event id uniqueness to campaign and archive RCA`
 - 证据：`reports/noa-incident-001-pre-fix-concurrency.log`、`reports/noa-incident-001-post-fix-concurrency.log`、`reports/noa-incident-001-full-test.log`、`tests/noa-incident-001-concurrency.test.ts`
 
 ---
@@ -36,7 +36,19 @@
 | `apps/sites/src/state-core.js:123-177` | `applyEffects` 仍使用全局 head CAS，但它是组件 API，未被本次 MCP 工具分发路径调用；保留不动。 |
 | `apps/sites/src/persona-migration.js:483-484,608-609` | 迁移/回滚维护事务仍使用全局 head CAS；**修复刻意保留**，迁移围栏不降级。 |
 
-### 1.3 已排除项
+### 1.3 重点排查逐项答复
+
+| 排查项 | 结论 |
+| --- | --- |
+| Owner 级 Storage Revision 是否被所有 Campaign 共享 | 是。`noa_v3_head.version` 每个 owner 一行，所有 Campaign/世界线共用。修复保留该全局计数器，但不再用它作为普通写入的 CAS 条件。 |
+| 不同 Campaign 是否争用同一 CAS / 事务锁 / 权威指针 | CAS：是（head.version）；事务锁：同一 `noa_v3_cas_guard` 表与 D1 写事务；权威指针：普通写入只读 `noa_authority_pointer`，不争用写锁。修复消除 CAS 层面的非必要竞争。 |
+| `runtime_execute` 是否依赖无关全局版本 | 是，提交 CAS 依赖 head.version；世界线 `expectedRevision` 校验本身正确。 |
+| 不同写入路径是否互相干扰 | 是，event/state/memory/RNG/persona/restore 均经 head CAS；INC-03~11 逐一复现。 |
+| 幂等重试是否重读版本 | 是。失败不留回执，重试先走 `priorTx`，再重读 head/revision；成功后原键重放返回 stored result，不再 CAS。 |
+| 失败后是否有残留锁 / 缓存不一致 | 否。guard 行与写入同批提交/回滚；INC-07 断言残留为 0。 |
+| `concurrent_write` 是否掩盖真实 DB 错误 | 否。V3 仅把 `CHECK constraint failed: success=1` 映射为它；其他错误按原码透传。相邻问题 `event_exists` 已单列并修复。 |
+
+### 1.4 已排除项
 
 - **残留锁**：`noa_v3_cas_guard` 无独立锁表，INSERT/DELETE 与写入同在一个 D1 batch；失败即整体回滚。INC-07 断言失败后 guard 行数为 0。
 - **事务失败后缓存版本不一致**：适配器每次请求重新读取 head/revision；无进程内版本缓存。
@@ -78,7 +90,7 @@ const gods = await pendingGods;
 
 ## 4. 修复前后并发测试结果
 
-| 场景 | 修复前（`5c03401`） | 修复后（`96f7614`） |
+| 场景 | 修复前（`5c03401`） | 修复后（`be9ec95`） |
 | --- | --- | --- |
 | INC-01 单 Campaign 串行写入 | PASS | PASS |
 | INC-02 同 Campaign 并发：冲突不丢更新 | PASS（revision_conflict） | PASS（revision_conflict） |
@@ -95,7 +107,7 @@ const gods = await pendingGods;
 | INC-13 跨 Campaign 复用同一 eventId 不互相阻塞 | **FAIL**：`event_exists` | PASS（同 Campaign 仍拒绝重复 eventId） |
 | **专项合计** | **4/13** | **13/13** |
 
-完整回归：`node --test tests/*.test.ts` **270/270 PASS**（`reports/noa-incident-001-full-test.log`）。工程 Gate 结果见本报告末尾的“Gate 证据”小节（随最后证据提交刷新）。
+完整回归与工程 Gate 结果见本报告末尾的“Gate 证据”小节（随最后证据提交刷新）。`reports/noa-incident-001-full-test.log` 保存了修复初版的全量 270/270 PASS 记录。
 
 ---
 
@@ -126,7 +138,7 @@ const gods = await pendingGods;
 ### 5.3 回归测试
 
 - 新增 `tests/noa-incident-001-concurrency.test.ts`：13 个场景，覆盖用户列出的全部 7 个并发场景与 4 个共享 Persona 场景，另加幂等重试与共享 eventId 场景。
-- 全量 `node --test tests/*.test.ts`：见下方 Gate 证据（修复初版 270/270；最终含 INC-13 的版本以 Gate 结果为准）。
+- 全量 `node --test tests/*.test.ts`：**272/272 PASS**，0 跳过（Gate 内执行）。
 - typecheck：`{"ok":true,"localErrors":0,"baselineErrors":6}`。
 
 ---
@@ -135,7 +147,7 @@ const gods = await pendingGods;
 
 1. **保持现状**：在批准前继续暂停非必要生产写入；不重置 RNG、不删除 tx/回执、不关闭 CAS、不建替代实例。
 2. **部署前核对**（只读）：取 `noa_v3_head.version`、FADING-STARS/wl-main 的 `revision=137 / memory_revision=108 / rng_cursor=26`、`noa_v3_rng` 失败键是否存在、`noa_v3_tx` 原幂等键是否存在、Persona revision、frozen 标记。
-3. **部署与隔离验证**：先部署到本地/隔离 QA 环境，跑本报告 12 个场景与 Gate；确认无 `concurrent_write` 误报后，再由 NOA 决定正式部署。
+3. **部署与隔离验证**：先部署到本地/隔离 QA 环境，跑本报告 13 个场景与 Gate；确认无 `concurrent_write` 误报后，再由 NOA 决定正式部署。
 4. **恢复写入**：按 Campaign 逐个恢复，先 FADING-STARS 单次 runtime_execute，再逐步放开 GODS 等 Campaign；监控 `concurrent_write` 比例、`noa_v3_cas_guard` 残留行数和 head 递增速率。
 5. **既有幂等键处理**：
    - 先用 `event_receipt` 以**原幂等键**查询；若已有回执，直接读取结果，不重放。
@@ -159,4 +171,9 @@ const gods = await pendingGods;
 
 ### Gate 证据
 
-（待工程 Gate 完成后补录 commit、通过数、清单哈希与 Worker SHA。）
+- `NOA_GATE_COMMIT=be9ec956324fa4f7a837eb2b598d296eeabf6acb NOA_GATE_TIMEOUT_MS=1800000 npm run test:gate`：**ok=true**，GATE_EXIT=0。
+- 测试 **272/272 PASS**，0 失败、0 跳过；smoke/build/boundary/typecheck 全部 true；`worktreeDirty=false`，`commitMatch=true`。
+- `reports/local-gate.json`：commit `be9ec956…`，`reports/source-manifest.json`：178 文件，根哈希 `ffadc0a5131fce09724d3be5b461ef7e407b553146cca92eb62222b4fa1f9248`。
+- 本地 Worker 包（仅验证产物，未部署）：`apps/sites/dist/server/index.js` 656,486 字节，SHA-256 `fe23a27cfd0eaa17cfd1d032a5efb0f4a7dfd188daf870a792bfb0623f1343a4`。
+- 日志：`reports/noa-incident-001-gate.log`；此前修复初版的 270/270 全量记录在 `reports/noa-incident-001-full-test.log`。
+- 注意：第一次 Gate 因把 `--commit` 写成短 SHA 导致 `commitMatch=false`（其余检查全通过），已用完整 SHA 重跑并替换为上面的有效证据。
