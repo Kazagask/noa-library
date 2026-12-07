@@ -1,0 +1,104 @@
+BASELINE=23c67b9aa5f03a281557a3cd829b7ecb95d1e0c3
+INCIDENT=59c389aa5a63d31e59df62c0cb3574b11b6c4d48
+MERGE_HEAD=cb524b0fa5dc1806efd469547b8962180dec4da2
+--- DIFF STAT baseline..merged ---
+ apps/sites/src/storage-v3.js                       |  302 +++-
+ reports/noa-incident-001-concurrency-rca.md        |  305 ++++
+ reports/noa-incident-001-full-test.log             | 1708 ++++++++++++++++++++
+ reports/noa-incident-001-gate.log                  |    6 +
+ reports/noa-incident-001-post-fix-concurrency.log  |   90 ++
+ reports/noa-incident-001-pre-fix-concurrency.log   |  236 +++
+ reports/noa-incident-001a-gate.log                 |    6 +
+ reports/noa-incident-001a-post-fix-concurrency.log |  144 ++
+ reports/noa-incident-001b-gate.log                 |    6 +
+ reports/noa-incident-001b-mutation.log             |   79 +
+ reports/noa-incident-001b-post-fix-concurrency.log |  162 ++
+ reports/noa-incident-001c-gate.log                 |    6 +
+ reports/noa-incident-001c-mutation.log             |   34 +
+ reports/noa-incident-001c-post-fix-concurrency.log |  168 ++
+ tests/noa-adapt-002-phase-b-rework.test.ts         |    2 +-
+ tests/noa-incident-001-concurrency.test.ts         |  786 +++++++++
+ 16 files changed, 3960 insertions(+), 80 deletions(-)
+--- NAME STATUS baseline..merged ---
+M	apps/sites/src/storage-v3.js
+A	reports/noa-incident-001-concurrency-rca.md
+A	reports/noa-incident-001-full-test.log
+A	reports/noa-incident-001-gate.log
+A	reports/noa-incident-001-post-fix-concurrency.log
+A	reports/noa-incident-001-pre-fix-concurrency.log
+A	reports/noa-incident-001a-gate.log
+A	reports/noa-incident-001a-post-fix-concurrency.log
+A	reports/noa-incident-001b-gate.log
+A	reports/noa-incident-001b-mutation.log
+A	reports/noa-incident-001b-post-fix-concurrency.log
+A	reports/noa-incident-001c-gate.log
+A	reports/noa-incident-001c-mutation.log
+A	reports/noa-incident-001c-post-fix-concurrency.log
+M	tests/noa-adapt-002-phase-b-rework.test.ts
+A	tests/noa-incident-001-concurrency.test.ts
+--- SOURCE NAME STATUS baseline..merged ---
+M	apps/sites/src/storage-v3.js
+--- SOURCE NAME STATUS incident..merged ---
+M	apps/sites/src/authority-matrix.js
+M	apps/sites/src/storage-v3.js
+M	apps/sites/src/tools.js
+M	apps/sites/src/vault.js
+M	apps/sites/src/worker.js
+M	packages/core/tool-protocol.ts
+--- SCHEMA/DRIZZLE NAME STATUS baseline..merged ---
+--- TEST NAME STATUS baseline..merged ---
+M	tests/noa-adapt-002-phase-b-rework.test.ts
+A	tests/noa-incident-001-concurrency.test.ts
+--- DIFF CHECK ---
+reports/noa-incident-001-pre-fix-concurrency.log:25: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:27: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:47: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:49: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:69: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:71: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:91: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:93: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:113: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:115: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:141: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:143: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:164: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:167: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:187: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:189: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:215: trailing whitespace.
++    
+reports/noa-incident-001-pre-fix-concurrency.log:217: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:14: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:17: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:36: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:38: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:58: trailing whitespace.
++    
+reports/noa-incident-001b-mutation.log:60: trailing whitespace.
++    
+reports/noa-incident-001c-mutation.log:13: trailing whitespace.
++    
+reports/noa-incident-001c-mutation.log:15: trailing whitespace.
++    

@@ -1,0 +1,85 @@
+{
+  "report": "reports/noa-release-001-incident-001-merge.md",
+  "authorization": {
+    "independentReview": "PASS",
+    "sourceMergeAndVerification": true,
+    "productionDeployment": false,
+    "databaseMigration": false,
+    "businessRecovery": false,
+    "incident001D": false,
+    "v4": false
+  },
+  "commits": {
+    "productionBaseline": "23c67b9aa5f03a281557a3cd829b7ecb95d1e0c3",
+    "incident": "59c389aa5a63d31e59df62c0cb3574b11b6c4d48",
+    "releaseMerge": "e49a3ceb20a19367101c903e724562421cfcb4a7",
+    "gateLockedSource": "cb524b0fa5dc1806efd469547b8962180dec4da2",
+    "releaseBranch": "release/noa-incident-001-merge"
+  },
+  "conflicts": {
+    "textual": [
+      "reports/local-gate.json",
+      "reports/performance.json",
+      "reports/source-manifest.json",
+      "reports/v21-scale.json"
+    ],
+    "semantic": {
+      "file": "apps/sites/src/storage-v3.js",
+      "function": "campaignCreateV3",
+      "cause": "writableAuthority() contract changed by INCIDENT-001A; pre-existing hotfix caller returned the success object as an error",
+      "fix": "use authority.failure instead of truthy success check",
+      "scopeExpansion": false
+    }
+  },
+  "specializedTests": {
+    "campaignCreate": {
+      "file": "tests/noa-hotfix-001-campaign-create.test.ts",
+      "pass": 12,
+      "log": "reports/noa-release-merge-hotfix-001-specialized.log"
+    },
+    "incidentConcurrency": {
+      "file": "tests/noa-incident-001-concurrency.test.ts",
+      "pass": 26,
+      "log": "reports/noa-release-merge-incident-001-specialized.log"
+    }
+  },
+  "gate": {
+    "ok": true,
+    "exitCode": 0,
+    "commit": "cb524b0fa5dc1806efd469547b8962180dec4da2",
+    "declaredCommit": "cb524b0fa5dc1806efd469547b8962180dec4da2",
+    "commitMatch": true,
+    "worktreeDirty": false,
+    "pass": 297,
+    "fail": 0,
+    "skipped": 0,
+    "checks": {
+      "tests": true,
+      "skipped": true,
+      "worktreeClean": true,
+      "commitMatch": true,
+      "smoke": true,
+      "build": true,
+      "boundary": true,
+      "typecheck": true
+    },
+    "log": "reports/noa-release-merge-gate.log",
+    "report": "reports/local-gate.json"
+  },
+  "sourceManifest": {
+    "files": 179,
+    "rootSha256": "3c4bf9b887bab019c2f658f38c50c0cd80b2639db2cc67ef1e9c6e43a3a1512d",
+    "path": "reports/source-manifest.json"
+  },
+  "worker": {
+    "path": "apps/sites/dist/server/index.js",
+    "sha256": "d2bff2ca46aa8c96e5334c062b7e17acba19f167bb0761ccf7d2074482304d9d",
+    "bytes": 670659,
+    "builtFrom": "cb524b0fa5dc1806efd469547b8962180dec4da2",
+    "deployed": false
+  },
+  "diffArtifacts": {
+    "summary": "reports/noa-release-001-incident-001-merge-diff-summary.txt",
+    "sourcePatch": "reports/noa-release-001-incident-001-merge-source.diff"
+  }
+}
