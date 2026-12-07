@@ -265,3 +265,41 @@ const gods = await pendingGods;
 - 只处理 Checkpoint 真幂等与 Persona 完整 ABA 两项；未引入 V4 Action，未改 schema，未新增迁移。
 - 未恢复 owner-global `head.version` 作为普通业务 CAS；Persona 对外 revision 与全局权威语义不变。
 - 未合并 main、未部署生产、未操作正式 D1、未执行正式存档恢复；提交 NOA 独立复核后再决定 GO。
+
+---
+
+## 10. NOA-INCIDENT-001C｜快照读取窗口闭环与生产发布裁决提交
+
+独立复核关闭 Checkpoint 整改、通过 Persona 双令牌 CAS 与 INC-25 变异验证，仅指出 `personaUpdateV3` 分两次读取 Persona 正文与 `noa_v3_doc.version`。本轮只闭合该窗口，源码提交 `bb10988762c74e6756643e90cb6ff0b7ea80347d`。
+
+### 10.1 单次行快照
+
+- 新增 `readDocSnapshot()`：一次 `SELECT body,digest,version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?` 同时取得正文、摘要与存储版本；`readDoc()` 改为委托该辅助函数，对全部既有调用方的返回值不变。
+- 完整性校验完全保留：内联正文仍校验 `hashText(body)===digest`；分片正文仍读取 `noa_v3_doc_chunk`、校验分片存在性与 `hashText(joined)===digest`；`mergeTodoOverrides()` 仍按原逻辑执行。
+- `personaUpdateV3()` 改用 `snapshot.value` / `snapshot.version`，删除原来独立的 `SELECT version` 读取。双令牌 CAS 的语义不变：同批断言对外 revision 与 `noa_v3_doc.version`。无 schema 变更、无迁移、无 owner-global CAS、未改迁移语义。
+
+### 10.2 INC-26 确定性交错
+
+- 在 Persona 正文/摘要/版本快照读取后暂停请求，随后完整执行 `persona_migration` apply 与 rollback，使对外 revision 回到 N、存储 version 由 `v0` 单调推进到 `v2`，再恢复请求。
+- 断言：请求不能以"旧正文 + 刷新后的令牌"提交——返回 `revision_conflict`，人格风格与 revision 保持基线，无业务回执，无 guard 残留。
+- 变异对照：将源码临时恢复为本轮整改前版本（正文与版本分两次读）后，INC-26 **失败且实际错误地提交了** `旧正文风格`（revision 变为 2）；恢复修复后通过。证据见 `reports/noa-incident-001c-mutation.log`。
+- 专项回归 **26/26 PASS**（原 INC-01～25 全部保留）：`reports/noa-incident-001c-post-fix-concurrency.log`。
+
+### 10.3 Gate 证据
+
+- Gate 锁定提交：`bb10988762c74e6756643e90cb6ff0b7ea80347d`。
+- `NOA_GATE_COMMIT=bb10988762c74e6756643e90cb6ff0b7ea80347d NOA_GATE_TIMEOUT_MS=1800000 npm run test:gate`：**ok=true**，GATE_EXIT=0。
+- 测试 **285/285 PASS**，0 失败、0 跳过；smoke/build/boundary/typecheck 全部 true；`worktreeDirty=false`、`commitMatch=true`。
+- `reports/local-gate.json`：`commit=bb10988…`；`reports/source-manifest.json`：178 文件，根哈希 `ea03805bbab0769a7cb9a641e81f7a917585f6b66b63359a39f8a769d73687a0`。
+- 本地 Worker 包（仅验证产物，未部署）：`apps/sites/dist/server/index.js` 661,892 字节，SHA-256 `080828d0d7f055517cabd8b8214c70b6495dd1af3d6e4a1363649d15d483e7dc`。
+- 日志：`reports/noa-incident-001c-gate.log`；专项 `reports/noa-incident-001c-post-fix-concurrency.log`；变异 `reports/noa-incident-001c-mutation.log`。
+
+### 10.4 生产发布裁决提交
+
+**工程结论：证据链闭合，建议 NOA 裁决 GO，但正式部署与业务恢复仍由 NOA/Sites 执行，W 不实施。**
+
+- 发布内容：`incident/noa-incident-001@bb10988762c74e6756643e90cb6ff0b7ea80347d`，包含域级 CAS、Authority 原子围栏、Event ID 完整隔离、Checkpoint 真幂等与跨域隔离、Persona 双令牌 CAS 及单次行快照。无 schema 变更、无迁移、无 V4 Action、无 owner-global 业务 CAS 回退。
+- 发布对象必须与上述清单根哈希 `ea03805b…` 与 Worker SHA `080828d0…` 一致；哈希不符则不得发布。
+- GO 前置条件：NOA 完成独立业务验收；Sites 按既有发布流程在隔离环境先行验证；冻结/迁移维护路径不得与普通写入并发交错。
+- 正式恢复方法沿用第 6 节：按原幂等键查回执，确认无重复执行后重读 `expectedRevision` 重试；逐 Campaign 校验 State/RNG cursor（`26→27`）与 `137→138` 的连续性；Persona 以独立 revision 与本次锁定的存储 version 双令牌核对；不重置、不跳过、不重新初始化 RNG，不删除事务/幂等/回执记录。
+- 本轮未合并 main、未部署生产、未操作正式 D1/MCP、未执行正式存档恢复。裁决 GO 后再进入 Sites 发布与正式业务恢复；事故修复与 V4 Action 架构开发继续分开交付。
