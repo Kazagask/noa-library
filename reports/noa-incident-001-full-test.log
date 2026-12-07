@@ -1,0 +1,1708 @@
+TAP version 13
+# (node:30548) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. 新会话冷启动恢复人格及状态
+ok 1 - 1. 新会话冷启动恢复人格及状态
+  ---
+  duration_ms: 32803.174
+  type: 'test'
+  ...
+# Subtest: 2. 根据人物 ID 召回相关经历与关系
+ok 2 - 2. 根据人物 ID 召回相关经历与关系
+  ---
+  duration_ms: 31888.388
+  type: 'test'
+  ...
+# Subtest: 3. 多跳图谱检索
+ok 3 - 3. 多跳图谱检索
+  ---
+  duration_ms: 31316.995
+  type: 'test'
+  ...
+# Subtest: 4. 历史关系修正与失效
+ok 4 - 4. 历史关系修正与失效
+  ---
+  duration_ms: 27917.4141
+  type: 'test'
+  ...
+# Subtest: 5. NPC 秘密情报隔离
+ok 5 - 5. NPC 秘密情报隔离
+  ---
+  duration_ms: 23878.8515
+  type: 'test'
+  ...
+# Subtest: 6. 世界线分叉与回档
+ok 6 - 6. 世界线分叉与回档
+  ---
+  duration_ms: 19173.6662
+  type: 'test'
+  ...
+# Subtest: 7. 并发版本冲突检测
+ok 7 - 7. 并发版本冲突检测
+  ---
+  duration_ms: 16703.838
+  type: 'test'
+  ...
+# Subtest: 8. 重复请求幂等处理
+ok 8 - 8. 重复请求幂等处理
+  ---
+  duration_ms: 14922.7835
+  type: 'test'
+  ...
+# Subtest: 9. 确定性状态与语义记忆冲突处理
+ok 9 - 9. 确定性状态与语义记忆冲突处理
+  ---
+  duration_ms: 13303.9514
+  type: 'test'
+  ...
+# Subtest: 10. 服务重启后数据完整恢复
+ok 10 - 10. 服务重启后数据完整恢复
+  ---
+  duration_ms: 13811.2721
+  type: 'test'
+  ...
+# Subtest: 11. 非法写入与越权访问拒绝
+ok 11 - 11. 非法写入与越权访问拒绝
+  ---
+  duration_ms: 14490.5872
+  type: 'test'
+  ...
+# Subtest: 12. 存档导入、导出及恢复
+ok 12 - 12. 存档导入、导出及恢复
+  ---
+  duration_ms: 14371.4404
+  type: 'test'
+  ...
+# (node:12656) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+ok 13 - 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+  ---
+  duration_ms: 1.8294
+  type: 'test'
+  ...
+# Subtest: D1 分片契约可编码/解码同一快照
+ok 14 - D1 分片契约可编码/解码同一快照
+  ---
+  duration_ms: 21.4482
+  type: 'test'
+  ...
+# Subtest: 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+ok 15 - 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+  ---
+  duration_ms: 32977.0253
+  type: 'test'
+  ...
+# (node:45972) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: LocalD1 contract: prepare/bind/all/first/run/batch 语义
+ok 16 - LocalD1 contract: prepare/bind/all/first/run/batch 语义
+  ---
+  duration_ms: 97.8533
+  type: 'test'
+  ...
+# (node:40464) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: local host 可启动、重启并读取真实 V3 SQLite
+ok 17 - local host 可启动、重启并读取真实 V3 SQLite
+  ---
+  duration_ms: 227.4158
+  type: 'test'
+  ...
+# (node:48756) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: local HTTP MCP 可发现并调用真实工具
+ok 18 - local HTTP MCP 可发现并调用真实工具
+  ---
+  duration_ms: 235.2879
+  type: 'test'
+  ...
+# (node:67176) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Miniflare workerd D1 Binding 复用 Worker 契约
+ok 19 - Miniflare workerd D1 Binding 复用 Worker 契约
+  ---
+  duration_ms: 22108.9393
+  type: 'test'
+  ...
+# (node:50840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000
+ok 20 - P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000
+  ---
+  duration_ms: 11910.9073
+  type: 'test'
+  ...
+# Subtest: P1 artifact: exact read, continuation and unsupported operations are explicit
+ok 21 - P1 artifact: exact read, continuation and unsupported operations are explicit
+  ---
+  duration_ms: 373.394
+  type: 'test'
+  ...
+# Subtest: P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker
+ok 22 - P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker
+  ---
+  duration_ms: 1057.2028
+  type: 'test'
+  ...
+# Subtest: GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation
+ok 23 - GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation
+  ---
+  duration_ms: 503.445
+  type: 'test'
+  ...
+# (node:50924) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+ok 24 - P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+  ---
+  duration_ms: 1048.3521
+  type: 'test'
+  ...
+# Subtest: P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+ok 25 - P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+  ---
+  duration_ms: 357.2133
+  type: 'test'
+  ...
+# Subtest: P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+ok 26 - P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+  ---
+  duration_ms: 2222.6766
+  type: 'test'
+  ...
+# Subtest: P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+ok 27 - P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+  ---
+  duration_ms: 457.3747
+  type: 'test'
+  ...
+# Subtest: P1: registry/handler contracts require explicit scope, revision and expectedRevision
+ok 28 - P1: registry/handler contracts require explicit scope, revision and expectedRevision
+  ---
+  duration_ms: 457.1836
+  type: 'test'
+  ...
+# (node:29820) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope
+ok 29 - ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope
+  ---
+  duration_ms: 289.1761
+  type: 'test'
+  ...
+# Subtest: ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations
+ok 30 - ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations
+  ---
+  duration_ms: 667.8265
+  type: 'test'
+  ...
+# Subtest: ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically
+ok 31 - ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically
+  ---
+  duration_ms: 348.7852
+  type: 'test'
+  ...
+# Subtest: ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split
+ok 32 - ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split
+  ---
+  duration_ms: 394.7281
+  type: 'test'
+  ...
+# Subtest: ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze
+ok 33 - ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze
+  ---
+  duration_ms: 233.5843
+  type: 'test'
+  ...
+# (node:41344) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: A1: correct personaId reads and updates; wrong personaId read is rejected
+ok 34 - A1: correct personaId reads and updates; wrong personaId read is rejected
+  ---
+  duration_ms: 319.7101
+  type: 'test'
+  ...
+# Subtest: A1: wrong personaId write is rejected with no receipt, tx or collection side effects
+ok 35 - A1: wrong personaId write is rejected with no receipt, tx or collection side effects
+  ---
+  duration_ms: 698.9881
+  type: 'test'
+  ...
+# Subtest: A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values
+ok 36 - A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values
+  ---
+  duration_ms: 297.8504
+  type: 'test'
+  ...
+# Subtest: A3: protected and undeclared top-level patch fields are rejected without writes
+ok 37 - A3: protected and undeclared top-level patch fields are rejected without writes
+  ---
+  duration_ms: 312.2745
+  type: 'test'
+  ...
+# Subtest: A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId
+ok 38 - A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId
+  ---
+  duration_ms: 259.9813
+  type: 'test'
+  ...
+# (node:21416) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 1: registry rejects unknown parameters and declares fields/asOf aliases
+ok 39 - Task 1: registry rejects unknown parameters and declares fields/asOf aliases
+  ---
+  duration_ms: 1.6119
+  type: 'test'
+  ...
+# Subtest: Task 1: tools/list schema is strict and registry-backed
+ok 40 - Task 1: tools/list schema is strict and registry-backed
+  ---
+  duration_ms: 312.316
+  type: 'test'
+  ...
+# Subtest: Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback
+ok 41 - Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback
+  ---
+  duration_ms: 742.5659
+  type: 'test'
+  ...
+# Subtest: Task 1: fields and paths project exactly; unknown fields fail
+ok 42 - Task 1: fields and paths project exactly; unknown fields fail
+  ---
+  duration_ms: 313.4698
+  type: 'test'
+  ...
+# Subtest: Task 1: Node MCP transport uses the same strict schema
+ok 43 - Task 1: Node MCP transport uses the same strict schema
+  ---
+  duration_ms: 0.6811
+  type: 'test'
+  ...
+# Subtest: Task 1: canonical error vocabulary and aliases are deterministic
+ok 44 - Task 1: canonical error vocabulary and aliases are deterministic
+  ---
+  duration_ms: 0.2745
+  type: 'test'
+  ...
+# (node:51632) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 2: discover returns metadata and no world body
+ok 45 - Task 2: discover returns metadata and no world body
+  ---
+  duration_ms: 233.6384
+  type: 'test'
+  ...
+# Subtest: Task 2: clock read does not reconstruct unrelated state shards
+ok 46 - Task 2: clock read does not reconstruct unrelated state shards
+  ---
+  duration_ms: 244.5426
+  type: 'test'
+  ...
+# Subtest: Task 2: collection section reads are bounded and resumable
+ok 47 - Task 2: collection section reads are bounded and resumable
+  ---
+  duration_ms: 742.0455
+  type: 'test'
+  ...
+# Subtest: Task 2: generic component sections are served without a full-state fallback
+ok 48 - Task 2: generic component sections are served without a full-state fallback
+  ---
+  duration_ms: 294.9728
+  type: 'test'
+  ...
+# Subtest: Task 2: missing and unknown sections fail explicitly
+ok 49 - Task 2: missing and unknown sections fail explicitly
+  ---
+  duration_ms: 264.1176
+  type: 'test'
+  ...
+# (node:52144) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 3: server caps and caller shrink semantics
+ok 50 - Task 3: server caps and caller shrink semantics
+  ---
+  duration_ms: 1.3504
+  type: 'test'
+  ...
+# Subtest: Task 3: finalization measures UTF-8 bytes and pages list data
+ok 51 - Task 3: finalization measures UTF-8 bytes and pages list data
+  ---
+  duration_ms: 14.832
+  type: 'test'
+  ...
+# Subtest: Task 3: sub-envelope and impossible mandatory results fail with budget_too_small
+ok 52 - Task 3: sub-envelope and impossible mandatory results fail with budget_too_small
+  ---
+  duration_ms: 0.4281
+  type: 'test'
+  ...
+# Subtest: Task 3: bootstrap honors maxBytes and reports actual bytes
+ok 53 - Task 3: bootstrap honors maxBytes and reports actual bytes
+  ---
+  duration_ms: 357.3312
+  type: 'test'
+  ...
+# Subtest: Task 3: state and receipt reads expose bounded UTF-8 payloads
+ok 54 - Task 3: state and receipt reads expose bounded UTF-8 payloads
+  ---
+  duration_ms: 777.9898
+  type: 'test'
+  ...
+# (node:30960) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 4: explicit campaign without worldline does not guess a worldline
+ok 55 - Task 4: explicit campaign without worldline does not guess a worldline
+  ---
+  duration_ms: 349.6975
+  type: 'test'
+  ...
+# Subtest: Task 4: identical memory IDs remain isolated by campaign
+ok 56 - Task 4: identical memory IDs remain isolated by campaign
+  ---
+  duration_ms: 766.4271
+  type: 'test'
+  ...
+# Subtest: Task 4: relation recall does not expose a hidden endpoint
+ok 57 - Task 4: relation recall does not expose a hidden endpoint
+  ---
+  duration_ms: 319.9068
+  type: 'test'
+  ...
+# Subtest: Task 4: invalid asOf and GM-only knowledge are enforced
+ok 58 - Task 4: invalid asOf and GM-only knowledge are enforced
+  ---
+  duration_ms: 280.3629
+  type: 'test'
+  ...
+# (node:39948) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 5: alias and event resolution return provenance and sourceRefs
+ok 59 - Task 5: alias and event resolution return provenance and sourceRefs
+  ---
+  duration_ms: 356.4167
+  type: 'test'
+  ...
+# Subtest: Task 5: deterministic cursor is stable across pages and rejects stale state
+ok 60 - Task 5: deterministic cursor is stable across pages and rejects stale state
+  ---
+  duration_ms: 809.2757
+  type: 'test'
+  ...
+# Subtest: Task 5: keyword miss is reported as coverage, not as absence of history
+ok 61 - Task 5: keyword miss is reported as coverage, not as absence of history
+  ---
+  duration_ms: 327.8422
+  type: 'test'
+  ...
+# Subtest: Task 5: bounded compatibility fallback is labelled and still scoped
+ok 62 - Task 5: bounded compatibility fallback is labelled and still scoped
+  ---
+  duration_ms: 231.4617
+  type: 'test'
+  ...
+# (node:52432) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 6: every V3 write adapter rejects a frozen authority before writing
+ok 63 - Task 6: every V3 write adapter rejects a frozen authority before writing
+  ---
+  duration_ms: 316.476
+  type: 'test'
+  ...
+# Subtest: Task 6: archive import is idempotent and rejects key reuse for another archive
+ok 64 - Task 6: archive import is idempotent and rejects key reuse for another archive
+  ---
+  duration_ms: 746.1528
+  type: 'test'
+  ...
+# Subtest: Task 6: activation evidence is single-use under repeated activation
+ok 65 - Task 6: activation evidence is single-use under repeated activation
+  ---
+  duration_ms: 304.5057
+  type: 'test'
+  ...
+# Subtest: Task 7: plan validates an isolated QA target without network access
+ok 66 - Task 7: plan validates an isolated QA target without network access
+  ---
+  duration_ms: 106.2848
+  type: 'test'
+  ...
+# Subtest: Task 7: non-allowlisted host, production owner and QA scope violations are refused
+ok 67 - Task 7: non-allowlisted host, production owner and QA scope violations are refused
+  ---
+  duration_ms: 408.992
+  type: 'test'
+  ...
+# Subtest: Task 7: real replay refuses to start without the isolation attestation
+ok 68 - Task 7: real replay refuses to start without the isolation attestation
+  ---
+  duration_ms: 190.8225
+  type: 'test'
+  ...
+# Subtest: Task 7: configured production owner/campaign are rejected even with QA-like names
+ok 69 - Task 7: configured production owner/campaign are rejected even with QA-like names
+  ---
+  duration_ms: 64.6496
+  type: 'test'
+  ...
+# Subtest: Task 8: local acceptance report is auditable and explicit about blocked Hosted QA
+ok 70 - Task 8: local acceptance report is auditable and explicit about blocked Hosted QA
+  ---
+  duration_ms: 1195.7591
+  type: 'test'
+  ...
+# Subtest: Task 8: acceptance case IDs and verdicts are repeatable
+ok 71 - Task 8: acceptance case IDs and verdicts are repeatable
+  ---
+  duration_ms: 1846.6506
+  type: 'test'
+  ...
+# (node:5788) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 9: persona load returns the complete profile, not the full history
+ok 72 - Task 9: persona load returns the complete profile, not the full history
+  ---
+  duration_ms: 716.7577
+  type: 'test'
+  ...
+# Subtest: Task 9: exact persona subcomponents and ledger pages are bounded
+ok 73 - Task 9: exact persona subcomponents and ledger pages are bounded
+  ---
+  duration_ms: 563.4169
+  type: 'test'
+  ...
+# Subtest: Task 9: persona update uses independent revision, CAS and idempotency
+ok 74 - Task 9: persona update uses independent revision, CAS and idempotency
+  ---
+  duration_ms: 247.2235
+  type: 'test'
+  ...
+# Subtest: Task 9: persona authority is not reset by a worldline checkpoint restore
+ok 75 - Task 9: persona authority is not reset by a worldline checkpoint restore
+  ---
+  duration_ms: 341.0931
+  type: 'test'
+  ...
+# Subtest: Task 9: persona_update is exposed only through the V3 Sites tool and respects freeze
+ok 76 - Task 9: persona_update is exposed only through the V3 Sites tool and respects freeze
+  ---
+  duration_ms: 353.213
+  type: 'test'
+  ...
+# (node:61200) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: GA-01/02: exact group name and sourced alias resolve to the same stable business object
+ok 77 - GA-01/02: exact group name and sourced alias resolve to the same stable business object
+  ---
+  duration_ms: 54805.6592
+  type: 'test'
+  ...
+# Subtest: GA-03/04: member reverse lookup and member role facts are returned from authoritative data
+ok 78 - GA-03/04: member reverse lookup and member role facts are returned from authoritative data
+  ---
+  duration_ms: 68834.0037
+  type: 'test'
+  ...
+# Subtest: GA-05: traverse from the group reaches confirmed member objects with provenance
+ok 79 - GA-05: traverse from the group reaches confirmed member objects with provenance
+  ---
+  duration_ms: 68894.7867
+  type: 'test'
+  ...
+# Subtest: GA-06: identity is resolved from authority; caller maps and forged viewers fail closed
+ok 80 - GA-06: identity is resolved from authority; caller maps and forged viewers fail closed
+  ---
+  duration_ms: 32259.1651
+  type: 'test'
+  ...
+# Subtest: GA-07/08: GM sees full facts while the 7/6 projection divergence is preserved
+ok 81 - GA-07/08: GM sees full facts while the 7/6 projection divergence is preserved
+  ---
+  duration_ms: 34544.0129
+  type: 'test'
+  ...
+# Subtest: GA-09: rename preserves stable id and historical name remains resolvable
+ok 82 - GA-09: rename preserves stable id and historical name remains resolvable
+  ---
+  duration_ms: 23404.9743
+  type: 'test'
+  ...
+# Subtest: GA-10: repeated normalization is idempotent with stable sourceRefs
+ok 83 - GA-10: repeated normalization is idempotent with stable sourceRefs
+  ---
+  duration_ms: 14267.093
+  type: 'test'
+  ...
+# Subtest: GA-11: a worldline without a resolvable anchor is ambiguous, not a guessed group
+ok 84 - GA-11: a worldline without a resolvable anchor is ambiguous, not a guessed group
+  ---
+  duration_ms: 13174.9531
+  type: 'test'
+  ...
+# (node:39368) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: GA-01 production Worker recall resolves the group for the authenticated player
+ok 85 - GA-01 production Worker recall resolves the group for the authenticated player
+  ---
+  duration_ms: 57227.4816
+  type: 'test'
+  ...
+# Subtest: GA-02 a client cannot forge a narrative viewer
+ok 86 - GA-02 a client cannot forge a narrative viewer
+  ---
+  duration_ms: 68487.6364
+  type: 'test'
+  ...
+# Subtest: GA-03 a client-supplied identity map is not part of the tool contract
+ok 87 - GA-03 a client-supplied identity map is not part of the tool contract
+  ---
+  duration_ms: 55048.0768
+  type: 'test'
+  ...
+# Subtest: GA-04 another authenticated player cannot read this vault
+ok 88 - GA-04 another authenticated player cannot read this vault
+  ---
+  duration_ms: 34927.7999
+  type: 'test'
+  ...
+# Subtest: GA-05 a viewer valid in one worldline is rejected in another
+ok 89 - GA-05 a viewer valid in one worldline is rejected in another
+  ---
+  duration_ms: 34706.2969
+  type: 'test'
+  ...
+# Subtest: GA-06 a pending member never becomes a fact relation
+ok 90 - GA-06 a pending member never becomes a fact relation
+  ---
+  duration_ms: 21931.337
+  type: 'test'
+  ...
+# Subtest: GA-07 confirming a pending member turns it into a fact
+ok 91 - GA-07 confirming a pending member turns it into a fact
+  ---
+  duration_ms: 17225.5732
+  type: 'test'
+  ...
+# Subtest: GA-08 rejecting a pending member leaves no fact relation
+ok 92 - GA-08 rejecting a pending member leaves no fact relation
+  ---
+  duration_ms: 13609.0827
+  type: 'test'
+  ...
+# Subtest: GA-09 removing a member deletes the stale derived object and edge
+ok 93 - GA-09 removing a member deletes the stale derived object and edge
+  ---
+  duration_ms: 13954.2993
+  type: 'test'
+  ...
+# Subtest: GA-10 an already-migrated vault still refreshes its derived indexes
+ok 94 - GA-10 an already-migrated vault still refreshes its derived indexes
+  ---
+  duration_ms: 14243.7793
+  type: 'test'
+  ...
+# Subtest: GA-11 two groups in one worldline keep independent identities and members
+ok 95 - GA-11 two groups in one worldline keep independent identities and members
+  ---
+  duration_ms: 17707.6033
+  type: 'test'
+  ...
+# Subtest: GA-12 renaming a group keeps its id and resolves the historical name
+ok 96 - GA-12 renaming a group keeps its id and resolves the historical name
+  ---
+  duration_ms: 19491.5166
+  type: 'test'
+  ...
+# Subtest: GA-13 repeated refresh is idempotent
+ok 97 - GA-13 repeated refresh is idempotent
+  ---
+  duration_ms: 18032.2739
+  type: 'test'
+  ...
+# Subtest: GA-14 recall and traverse agree on identity, facts and permissions
+ok 98 - GA-14 recall and traverse agree on identity, facts and permissions
+  ---
+  duration_ms: 17280.8148
+  type: 'test'
+  ...
+# (node:82996) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ADAPT-003 P0: R1550-scale persona and binding load completely in one call
+ok 99 - ADAPT-003 P0: R1550-scale persona and binding load completely in one call
+  ---
+  duration_ms: 286.3076
+  type: 'test'
+  ...
+# Subtest: ADAPT-003 P0: bond/preferences and paged history are reachable by explicit refs
+ok 100 - ADAPT-003 P0: bond/preferences and paged history are reachable by explicit refs
+  ---
+  duration_ms: 223.6877
+  type: 'test'
+  ...
+# Subtest: ADAPT-003 P1: advertised schemas come from the registry, not a legacy compat layer
+ok 101 - ADAPT-003 P1: advertised schemas come from the registry, not a legacy compat layer
+  ---
+  duration_ms: 257.544
+  type: 'test'
+  ...
+# Subtest: ADAPT-003: archive_import without revision fails explicitly at validation
+ok 102 - ADAPT-003: archive_import without revision fails explicitly at validation
+  ---
+  duration_ms: 267.6334
+  type: 'test'
+  ...
+# Subtest: ADAPT-003: duplicate-key cleanup keeps the scoped worldline authoritative
+ok 103 - ADAPT-003: duplicate-key cleanup keeps the scoped worldline authoritative
+  ---
+  duration_ms: 386.4059
+  type: 'test'
+  ...
+# (node:43340) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ADAPT-003A: R1550-scale global persona and campaign binding load in one call
+ok 104 - ADAPT-003A: R1550-scale global persona and campaign binding load in one call
+  ---
+  duration_ms: 343.3467
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: explicit binding path is executable and authority-separate
+ok 105 - ADAPT-003A: explicit binding path is executable and authority-separate
+  ---
+  duration_ms: 223.4531
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: insufficient persona budget fails explicitly without silent degradation
+ok 106 - ADAPT-003A: insufficient persona budget fails explicitly without silent degradation
+  ---
+  duration_ms: 260.8649
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: oversized profile/binding documents fail the hard cap and writes reject growth
+ok 107 - ADAPT-003A: oversized profile/binding documents fail the hard cap and writes reject growth
+  ---
+  duration_ms: 600.0727
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: history budget keeps items, cursors and read evidence consistent
+ok 108 - ADAPT-003A: history budget keeps items, cursors and read evidence consistent
+  ---
+  duration_ms: 572.5393
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: continuous h1.* pagination has no duplicates, gaps or loops
+ok 109 - ADAPT-003A: continuous h1.* pagination has no duplicates, gaps or loops
+  ---
+  duration_ms: 645.8272
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: persona history growth does not inflate the default response
+ok 110 - ADAPT-003A: persona history growth does not inflate the default response
+  ---
+  duration_ms: 9738.4866
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: revision, CAS and idempotency semantics remain intact
+ok 111 - ADAPT-003A: revision, CAS and idempotency semantics remain intact
+  ---
+  duration_ms: 372.1944
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: ADAPT-003 registry/archive/duplicate-key fixes have no regression
+ok 112 - ADAPT-003A: ADAPT-003 registry/archive/duplicate-key fixes have no regression
+  ---
+  duration_ms: 766.8801
+  type: 'test'
+  ...
+# Subtest: ADAPT-003A: private real R1550 fixture remains available without public exposure
+ok 113 - ADAPT-003A: private real R1550 fixture remains available without public exposure
+  ---
+  duration_ms: 584.3716
+  type: 'test'
+  ...
+# (node:71424) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal facts and is idempotent
+ok 114 - ADAPT-004 P01/P02/P06/P07/P12: authoritative migration preserves formal facts and is idempotent
+  ---
+  duration_ms: 368.7929
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P03/P04: no-arg and explicit campaign share global authority with separate binding
+ok 115 - ADAPT-004 P03/P04: no-arg and explicit campaign share global authority with separate binding
+  ---
+  duration_ms: 293.5731
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P05: bootstrap and persona_load share the same Resolver version fields
+ok 116 - ADAPT-004 P05: bootstrap and persona_load share the same Resolver version fields
+  ---
+  duration_ms: 419.0573
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P08/P11: new campaign, worldline and campaign-scoped auth cannot inherit global facts
+ok 117 - ADAPT-004 P08/P11: new campaign, worldline and campaign-scoped auth cannot inherit global facts
+  ---
+  duration_ms: 319.2186
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P09/P10: checkpoint restore does not roll back global persona
+ok 118 - ADAPT-004 P09/P10: checkpoint restore does not roll back global persona
+  ---
+  duration_ms: 252.5432
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P13: stale revision and current-source checks fail closed
+ok 119 - ADAPT-004 P13: stale revision and current-source checks fail closed
+  ---
+  duration_ms: 326.7412
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P14: staging crash leaves no half-migrated authority and retry succeeds
+ok 120 - ADAPT-004 P14: staging crash leaves no half-migrated authority and retry succeeds
+  ---
+  duration_ms: 502.705
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 final micro fix: final publish CAS conflict fails closed and retry is safe
+ok 121 - ADAPT-004 final micro fix: final publish CAS conflict fails closed and retry is safe
+  ---
+  duration_ms: 947.3732
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P14: rollback is exact and refuses after a later persona write
+ok 122 - ADAPT-004 P14: rollback is exact and refuses after a later persona write
+  ---
+  duration_ms: 725.3256
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P15: hard budgets and ordinary write whitelist remain effective
+ok 123 - ADAPT-004 P15: hard budgets and ordinary write whitelist remain effective
+  ---
+  duration_ms: 1078.1737
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P16: large synthetic history keeps default reads bounded
+ok 124 - ADAPT-004 P16: large synthetic history keeps default reads bounded
+  ---
+  duration_ms: 8847.2202
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P17: owner isolation prevents cross-owner persona reads
+ok 125 - ADAPT-004 P17: owner isolation prevents cross-owner persona reads
+  ---
+  duration_ms: 667.2386
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P19/P20: freeze gate and R1550 business anchors remain unchanged
+ok 126 - ADAPT-004 P19/P20: freeze gate and R1550 business anchors remain unchanged
+  ---
+  duration_ms: 420.9956
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 maintenance route requires isolated environment and migration secret
+ok 127 - ADAPT-004 maintenance route requires isolated environment and migration secret
+  ---
+  duration_ms: 348.7723
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 real private evidence migration preserves formal facts without exposing them
+ok 128 - ADAPT-004 real private evidence migration preserves formal facts without exposing them
+  ---
+  duration_ms: 709.8924
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 Resolver is the shared read path and does not read binding for global parts
+ok 129 - ADAPT-004 Resolver is the shared read path and does not read binding for global parts
+  ---
+  duration_ms: 781.0078
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P0-01: migrated inventory is collection-authoritative through persona_load
+ok 130 - ADAPT-004 P0-01: migrated inventory is collection-authoritative through persona_load
+  ---
+  duration_ms: 816.9296
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P0-02: reused collection rows are not rewritten, reported as inserted, or deleted on rollback
+ok 131 - ADAPT-004 P0-02: reused collection rows are not rewritten, reported as inserted, or deleted on rollback
+  ---
+  duration_ms: 735.4717
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P0-02: conflicting target rows fail before staging publication
+ok 132 - ADAPT-004 P0-02: conflicting target rows fail before staging publication
+  ---
+  duration_ms: 654.0523
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 P0-03: rollback CAS baseline is captured before checks and survives injected concurrent writes
+ok 133 - ADAPT-004 P0-03: rollback CAS baseline is captured before checks and survives injected concurrent writes
+  ---
+  duration_ms: 662.6601
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 contract closure: plan drift, replay after rollback, staging isolation and stable bond IDs
+ok 134 - ADAPT-004 contract closure: plan drift, replay after rollback, staging isolation and stable bond IDs
+  ---
+  duration_ms: 564.1382
+  type: 'test'
+  ...
+# Subtest: ADAPT-004 contract closure: bond IDs derive from business identity, not mutable full records
+ok 135 - ADAPT-004 contract closure: bond IDs derive from business identity, not mutable full records
+  ---
+  duration_ms: 794.7046
+  type: 'test'
+  ...
+# (node:70392) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-01 single-campaign serial writes all succeed
+ok 136 - INC-01 single-campaign serial writes all succeed
+  ---
+  duration_ms: 429.5791
+  type: 'test'
+  ...
+# Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+ok 137 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+  ---
+  duration_ms: 340.2156
+  type: 'test'
+  ...
+# Subtest: INC-03 different campaigns concurrent writes do not block each other
+ok 138 - INC-03 different campaigns concurrent writes do not block each other
+  ---
+  duration_ms: 450.2479
+  type: 'test'
+  ...
+# Subtest: INC-04 same campaign different worldlines are isolated
+ok 139 - INC-04 same campaign different worldlines are isolated
+  ---
+  duration_ms: 291.7457
+  type: 'test'
+  ...
+# Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+ok 140 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+  ---
+  duration_ms: 448.583
+  type: 'test'
+  ...
+# Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+ok 141 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+  ---
+  duration_ms: 779.3971
+  type: 'test'
+  ...
+# Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+ok 142 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+  ---
+  duration_ms: 1247.3507
+  type: 'test'
+  ...
+# Subtest: INC-08 multiple campaigns read the same global Persona consistently
+ok 143 - INC-08 multiple campaigns read the same global Persona consistently
+  ---
+  duration_ms: 1278.0233
+  type: 'test'
+  ...
+# Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
+ok 144 - INC-09 Persona update runs in parallel with worldline RNG checks
+  ---
+  duration_ms: 780.3892
+  type: 'test'
+  ...
+# Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
+ok 145 - INC-10 concurrent Persona updates from different campaigns lose no update
+  ---
+  duration_ms: 793.8671
+  type: 'test'
+  ...
+# Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
+ok 146 - INC-11 worldline restore and Persona update do not overwrite global personality
+  ---
+  duration_ms: 792.0025
+  type: 'test'
+  ...
+# (node:73076) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INFRA-003 白名单拒绝任意表与字段
+ok 147 - INFRA-003 白名单拒绝任意表与字段
+  ---
+  duration_ms: 380.1708
+  type: 'test'
+  ...
+# Subtest: INFRA-003 owner/session/abort 安全与事务边界
+ok 148 - INFRA-003 owner/session/abort 安全与事务边界
+  ---
+  duration_ms: 137.7838
+  type: 'test'
+  ...
+# Subtest: INFRA-003 默认 DEMO 清理仅在隔离鉴权、内容精确匹配且原子条件下执行
+ok 149 - INFRA-003 默认 DEMO 清理仅在隔离鉴权、内容精确匹配且原子条件下执行
+  ---
+  duration_ms: 106.3244
+  type: 'test'
+  ...
+# Subtest: INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲突拒绝
+ok 150 - INFRA-003 begin/push/status/abort：幂等、哈希冲突、断点与冲突拒绝
+  ---
+  duration_ms: 108.8483
+  type: 'test'
+  ...
+# Subtest: INFRA-003 隔离环境与真实 MCP 身份映射不可绕过
+ok 151 - INFRA-003 隔离环境与真实 MCP 身份映射不可绕过
+  ---
+  duration_ms: 70.2667
+  type: 'test'
+  ...
+# Subtest: INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固定 owner 与权限边界
+ok 152 - INFRA-003 Machine API 网关消费认证头后的机器密钥认证、固定 owner 与权限边界
+  ---
+  duration_ms: 94.8035
+  type: 'test'
+  ...
+# Subtest: INFRA-003 两个真实 Node 进程跨服务重启续传并完成 R1550 校验
+ok 153 - INFRA-003 两个真实 Node 进程跨服务重启续传并完成 R1550 校验
+  ---
+  duration_ms: 265142.1195
+  type: 'test'
+  ...
+# Subtest: INFRA-003 校验游标 CAS 与重启续传：陈旧写入拒绝且进度不回退
+ok 154 - INFRA-003 校验游标 CAS 与重启续传：陈旧写入拒绝且进度不回退
+  ---
+  duration_ms: 78.2756
+  type: 'test'
+  ...
+# Subtest: INFRA-003 CLI 遇到 403 立即终止，不重试且不泄漏凭据
+ok 155 - INFRA-003 CLI 遇到 403 立即终止，不重试且不泄漏凭据
+  ---
+  duration_ms: 251.9479
+  type: 'test'
+  ...
+# Subtest: INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
+ok 156 - INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
+  ---
+  duration_ms: 421386.0506
+  type: 'test'
+  ...
+# Subtest: INFRA-003 checkpoint chunk 读取计入行预算，超预算返回可恢复错误
+ok 157 - INFRA-003 checkpoint chunk 读取计入行预算，超预算返回可恢复错误
+  ---
+  duration_ms: 94.2636
+  type: 'test'
+  ...
+# Subtest: INFRA-003 business:state 超预算是可恢复错误，不会被业务检查吞掉
+ok 158 - INFRA-003 business:state 超预算是可恢复错误，不会被业务检查吞掉
+  ---
+  duration_ms: 28.69
+  type: 'test'
+  ...
+# Subtest: INFRA-003 state keyset 游标不随 1000+ component keys 增长且哈希一致
+ok 159 - INFRA-003 state keyset 游标不随 1000+ component keys 增长且哈希一致
+  ---
+  duration_ms: 794.2846
+  type: 'test'
+  ...
+# Subtest: INFRA-003 排序阶段跨独立进程重启续传，旧 pass 清理先于游标推进
+ok 160 - INFRA-003 排序阶段跨独立进程重启续传，旧 pass 清理先于游标推进
+  ---
+  duration_ms: 875.0253
+  type: 'test'
+  ...
+# Subtest: INFRA-003 排序 pass 清理与 cursor 推进具备崩溃一致性
+ok 161 - INFRA-003 排序 pass 清理与 cursor 推进具备崩溃一致性
+  ---
+  duration_ms: 1191.9426
+  type: 'test'
+  ...
+# Subtest: INFRA-003 state key 排序与 stableStringify 的 UTF-16 顺序一致
+ok 162 - INFRA-003 state key 排序与 stableStringify 的 UTF-16 顺序一致
+  ---
+  duration_ms: 142.7351
+  type: 'test'
+  ...
+# Subtest: INFRA-003 component_key 长度边界在写入与分页读取处强制
+ok 163 - INFRA-003 component_key 长度边界在写入与分页读取处强制
+  ---
+  duration_ms: 54.0118
+  type: 'test'
+  ...
+# Subtest: INFRA-003 collection item_key 长度边界覆盖写入与分页读取
+ok 164 - INFRA-003 collection item_key 长度边界覆盖写入与分页读取
+  ---
+  duration_ms: 49.3168
+  type: 'test'
+  ...
+# Subtest: INFRA-003 Recovery 批量导入拒绝超长 item_key/component_key 且无部分写入
+ok 165 - INFRA-003 Recovery 批量导入拒绝超长 item_key/component_key 且无部分写入
+  ---
+  duration_ms: 30.5767
+  type: 'test'
+  ...
+# Subtest: INFRA-003 最大合法 item_key 跨页并由独立进程续传
+ok 166 - INFRA-003 最大合法 item_key 跨页并由独立进程续传
+  ---
+  duration_ms: 249.3521
+  type: 'test'
+  ...
+# Subtest: INFRA-003 真实并发 verify 由 CAS 裁决，进度只前进一次
+ok 167 - INFRA-003 真实并发 verify 由 CAS 裁决，进度只前进一次
+  ---
+  duration_ms: 49.5174
+  type: 'test'
+  ...
+# (node:68820) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INFRA-004 applying 期间普通业务接口不初始化 DEMO，恢复工具仍可用
+ok 168 - INFRA-004 applying 期间普通业务接口不初始化 DEMO，恢复工具仍可用
+  ---
+  duration_ms: 195.9268
+  type: 'test'
+  ...
+# Subtest: INFRA-004 精确 DEMO 清理：其他分段/owner 不变，单段重验与重复执行安全
+ok 169 - INFRA-004 精确 DEMO 清理：其他分段/owner 不变，单段重验与重复执行安全
+  ---
+  duration_ms: 133.7076
+  type: 'test'
+  ...
+# Subtest: INFRA-004 非标准 DEMO、非目标 owner、非零版本与异常前置条件均拒绝且无部分提交
+ok 170 - INFRA-004 非标准 DEMO、非目标 owner、非零版本与异常前置条件均拒绝且无部分提交
+  ---
+  duration_ms: 853.4112
+  type: 'test'
+  ...
+# Subtest: INFRA-004 finalize 原子护栏：额外记录重现时拒绝发布权威指针
+ok 171 - INFRA-004 finalize 原子护栏：额外记录重现时拒绝发布权威指针
+  ---
+  duration_ms: 125.4891
+  type: 'test'
+  ...
+# (node:55544) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INFRA-006A dual owner: authenticated repair identity maps to fixed recovery data owner
+ok 172 - INFRA-006A dual owner: authenticated repair identity maps to fixed recovery data owner
+  ---
+  duration_ms: 687.7215
+  type: 'test'
+  ...
+# Subtest: INFRA-006A maintenance route rejects identity, secret, owner and isolation bypasses
+ok 173 - INFRA-006A maintenance route rejects identity, secret, owner and isolation bypasses
+  ---
+  duration_ms: 551.0071
+  type: 'test'
+  ...
+# Subtest: INFRA-006B credentials are route-scoped and cannot cross maintenance routes
+ok 174 - INFRA-006B credentials are route-scoped and cannot cross maintenance routes
+  ---
+  duration_ms: 743.3613
+  type: 'test'
+  ...
+# Subtest: INFRA-006B legacy repair routes reject apply and verify without NOA_REPAIR_SECRET
+ok 175 - INFRA-006B legacy repair routes reject apply and verify without NOA_REPAIR_SECRET
+  ---
+  duration_ms: 538.1834
+  type: 'test'
+  ...
+# NOA worker failure Error injected build interruption
+# (node:82468) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: RELEASE-002B pause atomically fences V2 commits already preparing writes
+ok 176 - RELEASE-002B pause atomically fences V2 commits already preparing writes
+  ---
+  duration_ms: 65.4284
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B stale proof and a winning V2 commit inside the activation boundary are rejected
+ok 177 - RELEASE-002B stale proof and a winning V2 commit inside the activation boundary are rejected
+  ---
+  duration_ms: 64.5102
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B a V2 CAS that loses to activation cannot commit
+ok 178 - RELEASE-002B a V2 CAS that loses to activation cannot commit
+  ---
+  duration_ms: 43.1704
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B rollback wins a controlled competing authority CAS
+ok 179 - RELEASE-002B rollback wins a controlled competing authority CAS
+  ---
+  duration_ms: 29.8893
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B unfreeze wins a controlled competing authority CAS
+ok 180 - RELEASE-002B unfreeze wins a controlled competing authority CAS
+  ---
+  duration_ms: 27.3353
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B authorized production workflow resumes, binds its proof, rejects expiry and audits rollback once
+ok 181 - RELEASE-002B authorized production workflow resumes, binds its proof, rejects expiry and audits rollback once
+  ---
+  duration_ms: 55.4021
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B production Persona apply/rollback and independent release authorization
+ok 182 - RELEASE-002B production Persona apply/rollback and independent release authorization
+  ---
+  duration_ms: 58.4547
+  type: 'test'
+  ...
+# Subtest: RELEASE-002B paged V2 backup reconstructs and restores >3 MB checkpoint without projection truncation
+ok 183 - RELEASE-002B paged V2 backup reconstructs and restores >3 MB checkpoint without projection truncation
+  ---
+  duration_ms: 1031.3649
+  type: 'test'
+  ...
+# (node:73964) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: UAT-001 P0: recovery_unfreeze is discoverable through real MCP and only runs in isolated owner context
+ok 184 - UAT-001 P0: recovery_unfreeze is discoverable through real MCP and only runs in isolated owner context
+  ---
+  duration_ms: 318.5603
+  type: 'test'
+  ...
+# Subtest: INFRA-007B: isolated machine unfreeze uses existing credentials and records the audited operation
+ok 185 - INFRA-007B: isolated machine unfreeze uses existing credentials and records the audited operation
+  ---
+  duration_ms: 552.8672
+  type: 'test'
+  ...
+# Subtest: UAT-001 P0: unfreeze rejects missing finalization and generation mismatch
+ok 186 - UAT-001 P0: unfreeze rejects missing finalization and generation mismatch
+  ---
+  duration_ms: 502.2409
+  type: 'test'
+  ...
+# Subtest: UAT-002/003: real R1550 actors support collection paging, item reads and nested projection
+ok 187 - UAT-002/003: real R1550 actors support collection paging, item reads and nested projection
+  ---
+  duration_ms: 314.4218
+  type: 'test'
+  ...
+# Subtest: UAT-005: chunked real R1550 working slices read without service_error and stay bounded
+ok 188 - UAT-005: chunked real R1550 working slices read without service_error and stay bounded
+  ---
+  duration_ms: 310.702
+  type: 'test'
+  ...
+# Subtest: INFRA-008: legacy MCP rolls use authority revision and replay without another RNG write
+ok 189 - INFRA-008: legacy MCP rolls use authority revision and replay without another RNG write
+  ---
+  duration_ms: 355.6873
+  type: 'test'
+  ...
+# Subtest: 1. 仅通过仓库入口恢复指定 campaign
+ok 190 - 1. 仅通过仓库入口恢复指定 campaign
+  ---
+  duration_ms: 35067.299
+  type: 'test'
+  ...
+# Subtest: 2. 通过实体索引检索人物相关记忆
+ok 191 - 2. 通过实体索引检索人物相关记忆
+  ---
+  duration_ms: 32029.654
+  type: 'test'
+  ...
+# Subtest: 3. 模拟 1000 情景与 10000 关系后的按需读取
+ok 192 - 3. 模拟 1000 情景与 10000 关系后的按需读取
+  ---
+  duration_ms: 35507.5199
+  type: 'test'
+  ...
+# Subtest: 4. GitHub Native 变更请求与执行回执
+ok 193 - 4. GitHub Native 变更请求与执行回执
+  ---
+  duration_ms: 26881.9209
+  type: 'test'
+  ...
+# Subtest: 5. 拒绝过期 revision
+ok 194 - 5. 拒绝过期 revision
+  ---
+  duration_ms: 20946.7421
+  type: 'test'
+  ...
+# Subtest: 6. 并发请求不覆盖权威状态
+ok 195 - 6. 并发请求不覆盖权威状态
+  ---
+  duration_ms: 17966.9718
+  type: 'test'
+  ...
+# Subtest: 7. 重复请求不会重复结算
+ok 196 - 7. 重复请求不会重复结算
+  ---
+  duration_ms: 17288.3181
+  type: 'test'
+  ...
+# Subtest: 8. 历史存档 dry-run 导入与冲突报告
+ok 197 - 8. 历史存档 dry-run 导入与冲突报告
+  ---
+  duration_ms: 13923.4738
+  type: 'test'
+  ...
+# Subtest: 9. 诺娅独立记忆不受游戏回档影响
+ok 198 - 9. 诺娅独立记忆不受游戏回档影响
+  ---
+  duration_ms: 13976.4919
+  type: 'test'
+  ...
+# Subtest: 10. 世界线之间不泄露记忆
+ok 199 - 10. 世界线之间不泄露记忆
+  ---
+  duration_ms: 14181.1964
+  type: 'test'
+  ...
+# Subtest: 11. 恶意请求与记忆文本不能触发代码执行
+ok 200 - 11. 恶意请求与记忆文本不能触发代码执行
+  ---
+  duration_ms: 14248.2321
+  type: 'test'
+  ...
+# Subtest: 12. 公开仓与私有仓分离后仍可运行
+ok 201 - 12. 公开仓与私有仓分离后仍可运行
+  ---
+  duration_ms: 23102.0708
+  type: 'test'
+  ...
+# Subtest: 13. HTTP Streamable MCP 与生产 token 行为
+ok 202 - 13. HTTP Streamable MCP 与生产 token 行为
+  ---
+  duration_ms: 10755.2595
+  type: 'test'
+  ...
+# (node:13928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. 正式档案迁移：validate/dry-run/apply/verify
+ok 203 - 1. 正式档案迁移：validate/dry-run/apply/verify
+  ---
+  duration_ms: 33773.8286
+  type: 'test'
+  ...
+# Subtest: 2. 资产层：内容寻址、去重、授权解析与 GC dry-run
+ok 204 - 2. 资产层：内容寻址、去重、授权解析与 GC dry-run
+  ---
+  duration_ms: 33466.681
+  type: 'test'
+  ...
+# Subtest: 3. 图谱性能：邻接查询不反序列化完整世界线
+ok 205 - 3. 图谱性能：邻接查询不反序列化完整世界线
+  ---
+  duration_ms: 33466.4361
+  type: 'test'
+  ...
+# Subtest: 4. 备份：全量/增量、校验、差异与 authorityEpoch
+ok 206 - 4. 备份：全量/增量、校验、差异与 authorityEpoch
+  ---
+  duration_ms: 26227.3368
+  type: 'test'
+  ...
+# (node:79188) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. Campaign ID 映射与旧迁移包覆盖保护
+ok 207 - 1. Campaign ID 映射与旧迁移包覆盖保护
+  ---
+  duration_ms: 34565.5192
+  type: 'test'
+  ...
+# Subtest: 2. 增量对账：父链、幂等、落后权威报告
+ok 208 - 2. 增量对账：父链、幂等、落后权威报告
+  ---
+  duration_ms: 31921.2315
+  type: 'test'
+  ...
+# Subtest: 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新
+ok 209 - 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新
+  ---
+  duration_ms: 29430.9081
+  type: 'test'
+  ...
+# Subtest: 4. 图谱 BFS 等价性、预算与权限隔离
+ok 210 - 4. 图谱 BFS 等价性、预算与权限隔离
+  ---
+  duration_ms: 27846.8559
+  type: 'test'
+  ...
+# Subtest: 5. 资产权限、原始证据保护与 GC 引用覆盖
+ok 211 - 5. 资产权限、原始证据保护与 GC 引用覆盖
+  ---
+  duration_ms: 23689.4095
+  type: 'test'
+  ...
+# Subtest: 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致
+ok 212 - 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致
+  ---
+  duration_ms: 65608.6328
+  type: 'test'
+  ...
+# Subtest: 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入
+ok 213 - 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入
+  ---
+  duration_ms: 29200.0722
+  type: 'test'
+  ...
+# (node:35080) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: SAVE-481 同结构同规模本地生命周期
+ok 214 - SAVE-481 同结构同规模本地生命周期
+  ---
+  duration_ms: 16907.0954
+  type: 'test'
+  ...
+# (node:38824) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 真实 Sites Worker + 隔离 D1：工具链可调用
+ok 215 - 真实 Sites Worker + 隔离 D1：工具链可调用
+  ---
+  duration_ms: 264.8765
+  type: 'test'
+  ...
+# Subtest: 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+ok 216 - 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+  ---
+  duration_ms: 226.3835
+  type: 'test'
+  ...
+# Subtest: 真实 D1：并发 CAS 冲突只有一个成功
+ok 217 - 真实 D1：并发 CAS 冲突只有一个成功
+  ---
+  duration_ms: 199.1698
+  type: 'test'
+  ...
+# Subtest: 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+ok 218 - 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+  ---
+  duration_ms: 605.6255
+  type: 'test'
+  ...
+# (node:57904) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Storage contract: LocalD1
+ok 219 - Storage contract: LocalD1
+  ---
+  duration_ms: 379.8214
+  type: 'test'
+  ...
+# Subtest: Storage contract: D1Sqlite
+ok 220 - Storage contract: D1Sqlite
+  ---
+  duration_ms: 261.4257
+  type: 'test'
+  ...
+# (node:59620) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: batch 原子性：LocalD1
+ok 221 - batch 原子性：LocalD1
+  ---
+  duration_ms: 163.3227
+  type: 'test'
+  ...
+# Subtest: batch 原子性：D1Sqlite
+ok 222 - batch 原子性：D1Sqlite
+  ---
+  duration_ms: 190.7585
+  type: 'test'
+  ...
+# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+ok 223 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+  ---
+  duration_ms: 34148.7411
+  type: 'test'
+  ...
+# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+ok 224 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+  ---
+  duration_ms: 30816.5696
+  type: 'test'
+  ...
+# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+ok 225 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+  ---
+  duration_ms: 28899.3865
+  type: 'test'
+  ...
+# Subtest: 5. 所有常规读取接口具备服务端硬预算
+ok 226 - 5. 所有常规读取接口具备服务端硬预算
+  ---
+  duration_ms: 27007.7026
+  type: 'test'
+  ...
+# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整
+ok 227 - 6. 封存事件仍可审计，原始骰值与回执完整
+  ---
+  duration_ms: 21030.4683
+  type: 'test'
+  ...
+# Subtest: 7. checkpoint 恢复与历史时序校验
+ok 228 - 7. checkpoint 恢复与历史时序校验
+  ---
+  duration_ms: 17723.0525
+  type: 'test'
+  ...
+# Subtest: 8. 1万/10万轮合成数据的读取趋势
+ok 229 - 8. 1万/10万轮合成数据的读取趋势
+  ---
+  duration_ms: 181.9687
+  type: 'test'
+  ...
+# Subtest: 9. 人格独立记忆不受世界线归档影响
+ok 230 - 9. 人格独立记忆不受世界线归档影响
+  ---
+  duration_ms: 16740.589
+  type: 'test'
+  ...
+# Subtest: 10. SAVE-481 迁移基准校验项不被改写
+ok 231 - 10. SAVE-481 迁移基准校验项不被改写
+  ---
+  duration_ms: 1.1179
+  type: 'test'
+  ...
+# Subtest: 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝
+ok 232 - 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝
+  ---
+  duration_ms: 0.8889
+  type: 'test'
+  ...
+# Subtest: HTTP MCP：只读 Token 调用全部写工具返回 403
+ok 233 - HTTP MCP：只读 Token 调用全部写工具返回 403
+  ---
+  duration_ms: 32745.6056
+  type: 'test'
+  ...
+# Subtest: 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果
+ok 234 - 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果
+  ---
+  duration_ms: 32007.0748
+  type: 'test'
+  ...
+# Subtest: 叙述交付状态来自显式回执标记，不从摘要推断
+ok 235 - 叙述交付状态来自显式回执标记，不从摘要推断
+  ---
+  duration_ms: 29009.9998
+  type: 'test'
+  ...
+# Subtest: 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘
+ok 236 - 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘
+  ---
+  duration_ms: 25244.5912
+  type: 'test'
+  ...
+# Subtest: checkpoint 真实增量恢复并校验状态/记忆哈希
+ok 237 - checkpoint 真实增量恢复并校验状态/记忆哈希
+  ---
+  duration_ms: 21658.5444
+  type: 'test'
+  ...
+# Subtest: memory.layers 按世界线隔离、权限过滤与陈旧检测
+ok 238 - memory.layers 按世界线隔离、权限过滤与陈旧检测
+  ---
+  duration_ms: 17349.8286
+  type: 'test'
+  ...
+# Subtest: 投影覆盖 Sites 业务分片与全部待办状态
+ok 239 - 投影覆盖 Sites 业务分片与全部待办状态
+  ---
+  duration_ms: 16774.6822
+  type: 'test'
+  ...
+# (node:75124) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取
+ok 240 - V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取
+  ---
+  duration_ms: 355.287
+  type: 'test'
+  ...
+# Subtest: V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG
+ok 241 - V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG
+  ---
+  duration_ms: 158.9034
+  type: 'test'
+  ...
+# Subtest: V3 双世界线与双 owner 隔离
+ok 242 - V3 双世界线与双 owner 隔离
+  ---
+  duration_ms: 521.0977
+  type: 'test'
+  ...
+# Subtest: 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执
+ok 243 - 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执
+  ---
+  duration_ms: 223.4704
+  type: 'test'
+  ...
+# (node:69684) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 通用组件 Schema、精确读取、CAS 与集合独立增长
+ok 244 - 通用组件 Schema、精确读取、CAS 与集合独立增长
+  ---
+  duration_ms: 490.2121
+  type: 'test'
+  ...
+# Subtest: V3 写入对所有 V3 读取接口立即可见
+ok 245 - V3 写入对所有 V3 读取接口立即可见
+  ---
+  duration_ms: 346.7333
+  type: 'test'
+  ...
+# Subtest: 统计分别报告 V2 与 V3 数据
+ok 246 - 统计分别报告 V2 与 V3 数据
+  ---
+  duration_ms: 373.0761
+  type: 'test'
+  ...
+# Subtest: 契约版本存在且不暴露执行器
+ok 247 - 契约版本存在且不暴露执行器
+  ---
+  duration_ms: 0.2693
+  type: 'test'
+  ...
+# (node:57840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint
+ok 248 - V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint
+  ---
+  duration_ms: 565.3781
+  type: 'test'
+  ...
+# Subtest: 迁移保持数组顺序与空集合
+ok 249 - 迁移保持数组顺序与空集合
+  ---
+  duration_ms: 275.5008
+  type: 'test'
+  ...
+# Subtest: checkpoint 恢复不倒退 revision，且幂等
+ok 250 - checkpoint 恢复不倒退 revision，且幂等
+  ---
+  duration_ms: 457.1521
+  type: 'test'
+  ...
+# Subtest: P1 协议：clock 分片、工具注册、冷启动与 GM 召回
+ok 251 - P1 协议：clock 分片、工具注册、冷启动与 GM 召回
+  ---
+  duration_ms: 356.4231
+  type: 'test'
+  ...
+# (node:79796) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致
+ok 252 - 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致
+  ---
+  duration_ms: 1.3304
+  type: 'test'
+  ...
+# Subtest: V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变
+ok 253 - V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变
+  ---
+  duration_ms: 343.5266
+  type: 'test'
+  ...
+# Subtest: 已适配写入 V3 后所有 V3 读取立即可见
+ok 254 - 已适配写入 V3 后所有 V3 读取立即可见
+  ---
+  duration_ms: 403.4047
+  type: 'test'
+  ...
+# Subtest: Checkpoint 元数据完整且恢复 revision 不倒退
+ok 255 - Checkpoint 元数据完整且恢复 revision 不倒退
+  ---
+  duration_ms: 156.5381
+  type: 'test'
+  ...
+# Subtest: Bootstrap 显式 scope 优先且不存在时拒绝
+ok 256 - Bootstrap 显式 scope 优先且不存在时拒绝
+  ---
+  duration_ms: 166.6383
+  type: 'test'
+  ...
+# Subtest: 归档完整分页、哈希、结束标记与往返导入
+ok 257 - 归档完整分页、哈希、结束标记与往返导入
+  ---
+  duration_ms: 581.9929
+  type: 'test'
+  ...
+# Subtest: 迁移中途故障后可恢复且不重复
+ok 258 - 迁移中途故障后可恢复且不重复
+  ---
+  duration_ms: 190.5583
+  type: 'test'
+  ...
+# Subtest: 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变
+ok 259 - 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变
+  ---
+  duration_ms: 205.2244
+  type: 'test'
+  ...
+# Subtest: Recall 按稳定身份去重，不误删不同来源
+ok 260 - Recall 按稳定身份去重，不误删不同来源
+  ---
+  duration_ms: 156.2132
+  type: 'test'
+  ...
+# Subtest: state_read fields/limit 生效且 traverse 返回多跳边
+ok 261 - state_read fields/limit 生效且 traverse 返回多跳边
+  ---
+  duration_ms: 228.3462
+  type: 'test'
+  ...
+# Subtest: 旧库无邻接表时仍返回全部同向关系
+ok 262 - 旧库无邻接表时仍返回全部同向关系
+  ---
+  duration_ms: 465.6792
+  type: 'test'
+  ...
+# Subtest: 旧库邻接回填从 family 解析 scope 且部分邻接不漏边
+ok 263 - 旧库邻接回填从 family 解析 scope 且部分邻接不漏边
+  ---
+  duration_ms: 382.3247
+  type: 'test'
+  ...
+# Subtest: 大型 checkpoint 自动分片且可恢复
+ok 264 - 大型 checkpoint 自动分片且可恢复
+  ---
+  duration_ms: 7541.1876
+  type: 'test'
+  ...
+# Subtest: 事件历史与回执同步增长，归档缓存随权威写入失效
+ok 265 - 事件历史与回执同步增长，归档缓存随权威写入失效
+  ---
+  duration_ms: 1389.8919
+  type: 'test'
+  ...
+# Subtest: 归档分片缺失或损坏必须拒绝分页
+ok 266 - 归档分片缺失或损坏必须拒绝分页
+  ---
+  duration_ms: 522.5398
+  type: 'test'
+  ...
+# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切
+ok 267 - 发布状态机 build→verify→activate 与 V2 指针回切
+  ---
+  duration_ms: 349.9068
+  type: 'test'
+  ...
+# Subtest: checkpoint 缺片时归档必须 fail-closed
+ok 268 - checkpoint 缺片时归档必须 fail-closed
+  ---
+  duration_ms: 1403.7644
+  type: 'test'
+  ...
+# Subtest: 冻结阶段回切 V2，原库保留且可写
+ok 269 - 冻结阶段回切 V2，原库保留且可写
+  ---
+  duration_ms: 352.9976
+  type: 'test'
+  ...
+# Subtest: Recall 全量扫描可命中后部实体与属性文本
+ok 270 - Recall 全量扫描可命中后部实体与属性文本
+  ---
+  duration_ms: 756.9792
+  type: 'test'
+  ...
+1..270
+# tests 270
+# suites 0
+# pass 270
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 699537.8856
+FULL_TEST_EXIT=0

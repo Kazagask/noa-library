@@ -175,7 +175,7 @@ test('P0-3: checkpoint CAS rejects interleaved writes and publishes atomically',
     const originalBatch = s.db.batch.bind(s.db);
     let interleaved = false;
     (s.db as any).batch = async (statements: any[]) => {
-      if (!interleaved && statements.some(st => String(st.sql).includes('INSERT OR REPLACE INTO noa_v3_checkpoint'))) {
+      if (!interleaved && statements.some(st => /INSERT (?:OR REPLACE )?INTO noa_v3_checkpoint VALUES/.test(String(st.sql)))) {
         interleaved = true;
         const event = await commitEventV3(s.db, s.owner, {
           campaignId: 'demo', worldlineId: 'wl-main', eventId: 'INTERLEAVE-EVENT',

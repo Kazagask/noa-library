@@ -1,0 +1,236 @@
+TAP version 13
+# (node:52084) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-01 single-campaign serial writes all succeed
+ok 1 - INC-01 single-campaign serial writes all succeed
+  ---
+  duration_ms: 160.3783
+  type: 'test'
+  ...
+# Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+ok 2 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+  ---
+  duration_ms: 115.3238
+  type: 'test'
+  ...
+# Subtest: INC-03 different campaigns concurrent writes do not block each other
+not ok 3 - INC-03 different campaigns concurrent writes do not block each other
+  ---
+  duration_ms: 114.1851
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:168:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    GODS write blocked: {"ok":false,"code":"concurrent_write","message":"检定写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:178:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-04 same campaign different worldlines are isolated
+not ok 4 - INC-04 same campaign different worldlines are isolated
+  ---
+  duration_ms: 116.7988
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:184:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    sibling worldline blocked: {"ok":false,"code":"concurrent_write","message":"检定写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:197:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+not ok 5 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+  ---
+  duration_ms: 116.536
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:202:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    FADING-STARS RNG check starved: {"ok":false,"code":"concurrent_write","message":"检定写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:215:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+not ok 6 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+  ---
+  duration_ms: 121.5013
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:219:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    result 0: {"ok":false,"code":"concurrent_write","message":"检定写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:231:59)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+not ok 7 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+  ---
+  duration_ms: 115.7349
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:250:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    stale global version must not fail an unrelated scope: {"ok":false,"code":"concurrent_write","message":"检定写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:260:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-08 multiple campaigns read the same global Persona consistently
+ok 8 - INC-08 multiple campaigns read the same global Persona consistently
+  ---
+  duration_ms: 106.4491
+  type: 'test'
+  ...
+# Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
+not ok 9 - INC-09 Persona update runs in parallel with worldline RNG checks
+  ---
+  duration_ms: 111.8884
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:280:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Persona update starved by worldline write: {"ok":false,"code":"concurrent_write","message":"Persona 写入并发冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:291:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
+not ok 10 - INC-10 concurrent Persona updates from different campaigns lose no update
+  ---
+  duration_ms: 108.8635
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:297:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    same Persona must conflict on its own revision
+    + actual - expected
+    
+    + 'concurrent_write'
+    - 'revision_conflict'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'revision_conflict'
+  actual: 'concurrent_write'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:309:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
+not ok 11 - INC-11 worldline restore and Persona update do not overwrite global personality
+  ---
+  duration_ms: 109.8343
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:317:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    restore blocked by Persona update: {"ok":false,"code":"concurrent_write","message":"恢复时发生并发写入冲突"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:330:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: INC-12 failed transaction retried with the original idempotency key recovers exactly once
+ok 12 - INC-12 failed transaction retried with the original idempotency key recovers exactly once
+  ---
+  duration_ms: 114.0801
+  type: 'test'
+  ...
+# Subtest: INC-13 shared event id across campaigns is not a cross-campaign collision
+not ok 13 - INC-13 shared event id across campaigns is not a cross-campaign collision
+  ---
+  duration_ms: 113.9758
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:362:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    same event id in another Campaign must not collide: {"ok":false,"code":"event_exists","message":"事件 ID 已存在"}
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:368:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 4
+# fail 9
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1749.7143

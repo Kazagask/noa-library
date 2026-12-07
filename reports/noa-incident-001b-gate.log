@@ -1,0 +1,6 @@
+
+> noa-library@0.3.0 test:gate
+> node scripts/test-gate.mjs
+
+{"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":284,"fail":0,"skipped":0,"ms":674878},"commit":"eacd12ca12a07ab789fb6e10b4ed3a3acd4597b7","declaredCommit":"eacd12ca12a07ab789fb6e10b4ed3a3acd4597b7","worktreeDirty":false,"smoke":true,"report":"reports/local-gate.json"}
+GATE_EXIT=0
