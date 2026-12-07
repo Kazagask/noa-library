@@ -2625,8 +2625,8 @@ export async function campaignCreateV3(db, owner, input = {}) {
     ? campaignId
     : (typeof input.worldId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(input.worldId) ? input.worldId : null);
   if (!worldId) return fail('invalid_arguments', 'worldId 格式不合法');
-  const frozen = await writableAuthority(db, owner);
-  if (frozen) return frozen;
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
   if (!(await hasV3(db, owner))) return fail('v3_governance_not_adapted', 'campaign_create 仅支持 V3 权威');
 
   const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
