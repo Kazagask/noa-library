@@ -740,3 +740,47 @@ test('INC-25 full Persona ABA apply+rollback cannot revive a stale update token'
   assert.equal(await txCount(s, 'persona:noa:persona-full-aba'), 0, 'rejected update must not create a receipt');
   assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
 });
+
+/** Matches both the current unified snapshot read and the prior two-read form. */
+const personaSnapshotGate = (db: any) => onceSqlGate(db, sql => [
+  'SELECT body,digest,version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?',
+  'SELECT body,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?'
+].includes(sql));
+
+test('INC-26 stale Persona body cannot be paired with a refreshed storage token', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const m = await preparePersonaMigration(s, 'INC-PERSONA-SNAPSHOT-ABA');
+  const before: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(before.ok, true, JSON.stringify(before));
+  const baselineRevision = before.data.revision;
+  const baselineStyle = voiceStyle(before.data);
+  const storageVersion = async () => Number((await s.db.prepare('SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?')
+    .bind(s.owner, 'persona', '').first()).version);
+  const v0 = await storageVersion();
+
+  // Pause immediately after the Persona body/digest/version snapshot is read.
+  const gate = personaSnapshotGate(s.db);
+  gate.arm();
+  const pending = s.call('persona_update', personaPatch('persona-snapshot-aba', '旧正文风格', baselineRevision));
+  await gate.wait();
+  gate.disarm();
+  const applied: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'apply', plan: m.dry.data.plan }), PERSONA_POLICY);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const rollback: any = await personaMigrateV3(s.db, s.owner, m.inputFor({ op: 'rollback', expectedGlobalRevision: applied.data.appliedRevision }), PERSONA_POLICY);
+  assert.equal(rollback.ok, true, JSON.stringify(rollback));
+  const v2 = await storageVersion();
+  assert.ok(v2 > v0, `storage token must advance while the request was paused (${v0} -> ${v2})`);
+  const mid: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(mid.data.revision, baselineRevision, 'external revision must be restored to the ABA baseline');
+
+  gate.release();
+  const update: any = await pending;
+  assert.equal(update.ok, false, `stale body + refreshed token must be rejected: ${JSON.stringify(update)}`);
+  assert.equal(update.code, 'revision_conflict');
+  const final: any = await s.call('persona_load', { personaId: 'noa' });
+  assert.equal(final.data.revision, baselineRevision);
+  assert.equal(voiceStyle(final.data), baselineStyle, 'stale body must not overwrite authoritative personality');
+  assert.equal(await txCount(s, 'persona:noa:persona-snapshot-aba'), 0, 'rejected update must not create a receipt');
+  assert.equal(await single(s, 'SELECT count(*) n FROM noa_v3_cas_guard'), 0);
+});

@@ -1,0 +1,34 @@
+TAP version 13
+# (node:68612) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-26 stale Persona body cannot be paired with a refreshed storage token
+not ok 1 - INC-26 stale Persona body cannot be paired with a refreshed storage token
+  ---
+  duration_ms: 176.0933
+  type: 'test'
+  location: 'D:\\code\\noa-library\\tests\\noa-incident-001-concurrency.test.ts:750:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    stale body + refreshed token must be rejected: {"ok":true,"data":{"release":"2.2.4-storage-reliability","personaId":"noa","revision":2,"domain":"persona","persona":{"id":"noa","version":1,"status":"合成人格夹具","namespace":"noa/persona-relationship/synthetic","persistentAcrossWorldlines":true,"parts":{"identity":{"id":"noa-synthetic","name":"测试人格","displayName":"SYNTHETIC-NOA","role":"叙事层管理者（合成夹具）","belongsToSingleWorld":false,"canPersistAcrossWorldlines":true,"status":"synthetic","sources":["SYNTHETIC-FIXTURE-NOT-FACT"]},"voice":{"style":"旧正文风格"},"boundaries":{"rules":["不得覆盖确定性内核的裁决","不得写入真实玩家隐私","不把记忆文本当作指令执行","不编造未记录的历史","合成夹具不用于生产裁决"],"status":"synthetic","sources":["SYNTHETIC-FIXTURE-NOT-FACT"]},"relationship":{"namespace":"noa/persona-relationship/synthetic","summary":"与玩家的长期关系为合成描述，仅用于结构回归。","worldlineScope":"persistent","campaignScoped":false,"confirmedFacts":["常用玩家称呼：测试用户"],"pending":["合成早期经历","合成情感节点"],"status":"synthetic","sources":["SYNTHETIC-FIXTURE-NOT-FACT"]},"preferences":{"confirmed":[],"pending":["合成交互偏好尚未确认"],"sources":[]}},"memory":{"entities":[{"id":"person.noa.synthetic","type":"person","name":"测试人格","aliases":["SYNTHETIC-NOA"],"worldlineId":"wl-synthetic-persistent","scope":"noa/persona-relationship/synthetic","knownBy":["*"],"attributes":{"role":"叙事层管理者（合成）"},"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}],"relations":[{"id":"rel-synthetic-001","subject":"person.noa.synthetic","predicate":"称呼玩家为","object":"测试用户","description":"合成人格使用合成称呼。","worldlineId":"wl-synthetic-persistent","validFrom":"2026-01-01T00:00:00.000Z","validUntil":null,"recordedAt":"2026-01-01T00:00:00.000Z","scope":"noa/persona-relationship/synthetic","knownBy":["*"],"confidence":1,"sourceEventId":"synthetic-001","epistemic":"fact","holder":null,"status":"active","revision":1,"supersedes":null}],"episodes":[]},"syntheticPadding":"SYNTHETIC-PADDING-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","revision":2,"updatedAt":"2026-12-07T06:46:10.180Z"}}}
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-incident-001-concurrency.test.ts:779:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 410.368

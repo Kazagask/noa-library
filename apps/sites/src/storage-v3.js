@@ -452,18 +452,30 @@ async function mergeTodoOverrides(db, owner, family, value) {
   return { ...value, pendingEvents: value.pendingEvents.map(todo => map.has(todo.id) ? { ...todo, status: map.get(todo.id) } : todo) };
 }
 
-async function readDoc(db, owner, family, slot = '') {
-  const row = await q(db, 'SELECT body,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, family, slot).first();
+/**
+ * Single-row document snapshot: body, digest and storage version are read
+ * together so a caller cannot mix a stale body with a refreshed version.
+ * Checksum and chunk-integrity validation are unchanged from readDoc.
+ */
+async function readDocSnapshot(db, owner, family, slot = '') {
+  const row = await q(db, 'SELECT body,digest,version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, family, slot).first();
   if (!row) return null;
+  let value;
   if (row.body) {
     if (hashText(row.body) !== row.digest) throw new Error('v3_shard_checksum');
-    return mergeTodoOverrides(db, owner, family, decode(row.body));
+    value = decode(row.body);
+  } else {
+    const chunks = await q(db, 'SELECT body FROM noa_v3_doc_chunk WHERE owner_id=? AND family=? AND slot=? ORDER BY ordinal', owner, family, slot).all();
+    if (!chunks.results.length) throw new Error('v3_shard_checksum');
+    const text = joinCheckpointChunks(chunks.results.map(r => r.body));
+    if (hashText(text) !== row.digest) throw new Error('v3_shard_checksum');
+    value = decode(text);
   }
-  const chunks = await q(db, 'SELECT body FROM noa_v3_doc_chunk WHERE owner_id=? AND family=? AND slot=? ORDER BY ordinal', owner, family, slot).all();
-  if (!chunks.results.length) throw new Error('v3_shard_checksum');
-  const text = joinCheckpointChunks(chunks.results.map(r => r.body));
-  if (hashText(text) !== row.digest) throw new Error('v3_shard_checksum');
-  return mergeTodoOverrides(db, owner, family, decode(text));
+  return { value: await mergeTodoOverrides(db, owner, family, value), version: Number(row.version) };
+}
+async function readDoc(db, owner, family, slot = '') {
+  const snapshot = await readDocSnapshot(db, owner, family, slot);
+  return snapshot ? snapshot.value : null;
 }
 async function readIndex(db, owner, kind, key) {
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, kind, key).first();
@@ -2511,14 +2523,15 @@ export async function personaUpdateV3(db, owner, input = {}) {
   if (!input.idempotencyKey) return fail('invalid_arguments', 'persona_update 必须提供 idempotencyKey');
   const patchCheck = validatePersonaPatch(input.patch);
   if (patchCheck.error) return patchCheck.error;
-  const persona = await readDoc(db, owner, 'persona');
-  if (!persona) return fail('persona_not_found', '人格档案不存在');
+  // Body, digest and storage version come from the same row snapshot; the CAS
+  // therefore cannot be satisfied by a stale body paired with a newer token.
+  const snapshot = await readDocSnapshot(db, owner, 'persona');
+  if (!snapshot) return fail('persona_not_found', '人格档案不存在');
+  const persona = snapshot.value;
+  const expectedStorageVersion = snapshot.version;
   if (String(input.personaId) !== String(persona.id)) {
     return fail('scope_mismatch', 'personaId 与权威 Persona 不一致', { actual: persona.id });
   }
-  const personaStorage = await q(db, 'SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, 'persona', '').first();
-  if (!personaStorage) return fail('persona_not_found', '人格档案存储记录不存在');
-  const expectedStorageVersion = Number(personaStorage.version);
   const personaId = String(persona.id);
   const txKey = `persona:${personaId}:${input.idempotencyKey}`;
   // Replay is resolved before the revision check: a successful write advances
