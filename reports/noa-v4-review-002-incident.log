@@ -1,0 +1,168 @@
+TAP version 13
+# (node:25996) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-01 single-campaign serial writes all succeed
+ok 1 - INC-01 single-campaign serial writes all succeed
+  ---
+  duration_ms: 148.0869
+  type: 'test'
+  ...
+# Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+ok 2 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+  ---
+  duration_ms: 108.8463
+  type: 'test'
+  ...
+# Subtest: INC-03 different campaigns concurrent writes do not block each other
+ok 3 - INC-03 different campaigns concurrent writes do not block each other
+  ---
+  duration_ms: 109.4885
+  type: 'test'
+  ...
+# Subtest: INC-04 same campaign different worldlines are isolated
+ok 4 - INC-04 same campaign different worldlines are isolated
+  ---
+  duration_ms: 115.4424
+  type: 'test'
+  ...
+# Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+ok 5 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+  ---
+  duration_ms: 116.2215
+  type: 'test'
+  ...
+# Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+ok 6 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+  ---
+  duration_ms: 118.9502
+  type: 'test'
+  ...
+# Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+ok 7 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+  ---
+  duration_ms: 112.5137
+  type: 'test'
+  ...
+# Subtest: INC-08 multiple campaigns read the same global Persona consistently
+ok 8 - INC-08 multiple campaigns read the same global Persona consistently
+  ---
+  duration_ms: 100.2567
+  type: 'test'
+  ...
+# Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
+ok 9 - INC-09 Persona update runs in parallel with worldline RNG checks
+  ---
+  duration_ms: 106.8768
+  type: 'test'
+  ...
+# Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
+ok 10 - INC-10 concurrent Persona updates from different campaigns lose no update
+  ---
+  duration_ms: 114.8422
+  type: 'test'
+  ...
+# Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
+ok 11 - INC-11 worldline restore and Persona update do not overwrite global personality
+  ---
+  duration_ms: 106.6019
+  type: 'test'
+  ...
+# Subtest: INC-12 failed transaction retried with the original idempotency key recovers exactly once
+ok 12 - INC-12 failed transaction retried with the original idempotency key recovers exactly once
+  ---
+  duration_ms: 103.307
+  type: 'test'
+  ...
+# Subtest: INC-13 shared event id across campaigns is not a cross-campaign collision
+ok 13 - INC-13 shared event id across campaigns is not a cross-campaign collision
+  ---
+  duration_ms: 105.7651
+  type: 'test'
+  ...
+# Subtest: INC-14 authority freeze after precheck cannot commit a business write
+ok 14 - INC-14 authority freeze after precheck cannot commit a business write
+  ---
+  duration_ms: 98.0013
+  type: 'test'
+  ...
+# Subtest: INC-15 authority generation change after precheck cannot commit a business write
+ok 15 - INC-15 authority generation change after precheck cannot commit a business write
+  ---
+  duration_ms: 103.855
+  type: 'test'
+  ...
+# Subtest: INC-16 authority target switch after precheck cannot commit a business write
+ok 16 - INC-16 authority target switch after precheck cannot commit a business write
+  ---
+  duration_ms: 103.5195
+  type: 'test'
+  ...
+# Subtest: INC-17 concurrent checkpoint publish with the same id is scope-safe
+ok 17 - INC-17 concurrent checkpoint publish with the same id is scope-safe
+  ---
+  duration_ms: 107.3543
+  type: 'test'
+  ...
+# Subtest: INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+ok 18 - INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+  ---
+  duration_ms: 107.8144
+  type: 'test'
+  ...
+# Subtest: INC-19 authority-fenced checkpoint rejection leaves no partial write
+ok 19 - INC-19 authority-fenced checkpoint rejection leaves no partial write
+  ---
+  duration_ms: 103.2663
+  type: 'test'
+  ...
+# Subtest: INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+ok 20 - INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+  ---
+  duration_ms: 119.0887
+  type: 'test'
+  ...
+# Subtest: INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+ok 21 - INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+  ---
+  duration_ms: 486.1175
+  type: 'test'
+  ...
+# Subtest: INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+ok 22 - INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+  ---
+  duration_ms: 114.563
+  type: 'test'
+  ...
+# Subtest: INC-23 same-fingerprint checkpoint race replays the original result without a second publish
+ok 23 - INC-23 same-fingerprint checkpoint race replays the original result without a second publish
+  ---
+  duration_ms: 128.1417
+  type: 'test'
+  ...
+# Subtest: INC-24 different-fingerprint checkpoint race cannot overwrite committed artifacts
+ok 24 - INC-24 different-fingerprint checkpoint race cannot overwrite committed artifacts
+  ---
+  duration_ms: 110.7703
+  type: 'test'
+  ...
+# Subtest: INC-25 full Persona ABA apply+rollback cannot revive a stale update token
+ok 25 - INC-25 full Persona ABA apply+rollback cannot revive a stale update token
+  ---
+  duration_ms: 125.9574
+  type: 'test'
+  ...
+# Subtest: INC-26 stale Persona body cannot be paired with a refreshed storage token
+ok 26 - INC-26 stale Persona body cannot be paired with a refreshed storage token
+  ---
+  duration_ms: 159.9852
+  type: 'test'
+  ...
+1..26
+# tests 26
+# suites 0
+# pass 26
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3539.2786
