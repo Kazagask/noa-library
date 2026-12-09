@@ -1,0 +1,294 @@
+TAP version 13
+# (node:44844) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+ok 1 - 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+  ---
+  duration_ms: 1.145
+  type: 'test'
+  ...
+# Subtest: D1 分片契约可编码/解码同一快照
+ok 2 - D1 分片契约可编码/解码同一快照
+  ---
+  duration_ms: 19.1263
+  type: 'test'
+  ...
+# Subtest: 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+ok 3 - 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+  ---
+  duration_ms: 11113.1964
+  type: 'test'
+  ...
+# (node:59676) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+ok 4 - P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+  ---
+  duration_ms: 347.1994
+  type: 'test'
+  ...
+# Subtest: P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+ok 5 - P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+  ---
+  duration_ms: 339.4272
+  type: 'test'
+  ...
+# Subtest: P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+ok 6 - P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+  ---
+  duration_ms: 909.565
+  type: 'test'
+  ...
+# Subtest: P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+ok 7 - P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+  ---
+  duration_ms: 159.0841
+  type: 'test'
+  ...
+# Subtest: P1: registry/handler contracts require explicit scope, revision and expectedRevision
+ok 8 - P1: registry/handler contracts require explicit scope, revision and expectedRevision
+  ---
+  duration_ms: 137.6724
+  type: 'test'
+  ...
+# (node:80744) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: campaign_create 已注册，Schema 严格且与权威矩阵一致
+ok 9 - campaign_create 已注册，Schema 严格且与权威矩阵一致
+  ---
+  duration_ms: 188.3677
+  type: 'test'
+  ...
+# Subtest: 正式创建原子落库，可被列表发现、独立读取并恢复
+ok 10 - 正式创建原子落库，可被列表发现、独立读取并恢复
+  ---
+  duration_ms: 169.3143
+  type: 'test'
+  ...
+# Subtest: 幂等重放返回原回执，冲突与重复 ID 创建被拒绝
+ok 11 - 幂等重放返回原回执，冲突与重复 ID 创建被拒绝
+  ---
+  duration_ms: 315.3582
+  type: 'test'
+  ...
+# Subtest: RNG 不隐式初始化；显式 runtime_init 后可通过既有接口继续写入
+ok 12 - RNG 不隐式初始化；显式 runtime_init 后可通过既有接口继续写入
+  ---
+  duration_ms: 224.233
+  type: 'test'
+  ...
+# Subtest: 全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状态与记忆隔离
+ok 13 - 全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状态与记忆隔离
+  ---
+  duration_ms: 193.5982
+  type: 'test'
+  ...
+# Subtest: V2、冻结、QA 作用域、非法参数与未授权调用正确拒绝
+ok 14 - V2、冻结、QA 作用域、非法参数与未授权调用正确拒绝
+  ---
+  duration_ms: 340.3407
+  type: 'test'
+  ...
+# Subtest: P1: 真实 SQLite 批次中途失败完整回滚，原幂等键可安全重试
+ok 15 - P1: 真实 SQLite 批次中途失败完整回滚，原幂等键可安全重试
+  ---
+  duration_ms: 162.0408
+  type: 'test'
+  ...
+# Subtest: P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Worldline、不同幂等键）
+ok 16 - P0: 可控交错的 Campaign 级并发唯一性（同 Campaign、不同 Worldline、不同幂等键）
+  ---
+  duration_ms: 147.0258
+  type: 'test'
+  ...
+# Subtest: P0: 精确 TOCTOU 交错——B 预检后暂停、A 创建完成、B 读最新 head 仍被批次内断言拒绝
+ok 17 - P0: 精确 TOCTOU 交错——B 预检后暂停、A 创建完成、B 读最新 head 仍被批次内断言拒绝
+  ---
+  duration_ms: 139.4285
+  type: 'test'
+  ...
+# Subtest: P0: 相同请求并发提交后，原幂等键重试取得原成功回执
+ok 18 - P0: 相同请求并发提交后，原幂等键重试取得原成功回执
+  ---
+  duration_ms: 122.0099
+  type: 'test'
+  ...
+# Subtest: RNG: 已初始化随机流不得被 state_commit / event_commit 清空、换 seed 或回退 cursor
+ok 19 - RNG: 已初始化随机流不得被 state_commit / event_commit 清空、换 seed 或回退 cursor
+  ---
+  duration_ms: 129.382
+  type: 'test'
+  ...
+# Subtest: 并发不同幂等键创建同一 ID 只有一个成功，不产生重复世界线
+ok 20 - 并发不同幂等键创建同一 ID 只有一个成功，不产生重复世界线
+  ---
+  duration_ms: 118.5309
+  type: 'test'
+  ...
+# (node:48172) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: INC-01 single-campaign serial writes all succeed
+ok 21 - INC-01 single-campaign serial writes all succeed
+  ---
+  duration_ms: 234.5081
+  type: 'test'
+  ...
+# Subtest: INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+ok 22 - INC-02 same campaign concurrent writes report a semantic revision conflict and lose no update
+  ---
+  duration_ms: 298.2623
+  type: 'test'
+  ...
+# Subtest: INC-03 different campaigns concurrent writes do not block each other
+ok 23 - INC-03 different campaigns concurrent writes do not block each other
+  ---
+  duration_ms: 256.3471
+  type: 'test'
+  ...
+# Subtest: INC-04 same campaign different worldlines are isolated
+ok 24 - INC-04 same campaign different worldlines are isolated
+  ---
+  duration_ms: 203.3125
+  type: 'test'
+  ...
+# Subtest: INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+ok 25 - INC-05 sustained GODS writes do not starve a FADING-STARS RNG check
+  ---
+  duration_ms: 216.6014
+  type: 'test'
+  ...
+# Subtest: INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+ok 26 - INC-06 mixed state/memory/RNG writes across campaigns do not pollute domains
+  ---
+  duration_ms: 168.7226
+  type: 'test'
+  ...
+# Subtest: INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+ok 27 - INC-07 serial write after high concurrency has no residual lock or stale CAS guard
+  ---
+  duration_ms: 194.349
+  type: 'test'
+  ...
+# Subtest: INC-08 multiple campaigns read the same global Persona consistently
+ok 28 - INC-08 multiple campaigns read the same global Persona consistently
+  ---
+  duration_ms: 166.1808
+  type: 'test'
+  ...
+# Subtest: INC-09 Persona update runs in parallel with worldline RNG checks
+ok 29 - INC-09 Persona update runs in parallel with worldline RNG checks
+  ---
+  duration_ms: 175.1192
+  type: 'test'
+  ...
+# Subtest: INC-10 concurrent Persona updates from different campaigns lose no update
+ok 30 - INC-10 concurrent Persona updates from different campaigns lose no update
+  ---
+  duration_ms: 141.575
+  type: 'test'
+  ...
+# Subtest: INC-11 worldline restore and Persona update do not overwrite global personality
+ok 31 - INC-11 worldline restore and Persona update do not overwrite global personality
+  ---
+  duration_ms: 145.3285
+  type: 'test'
+  ...
+# Subtest: INC-12 failed transaction retried with the original idempotency key recovers exactly once
+ok 32 - INC-12 failed transaction retried with the original idempotency key recovers exactly once
+  ---
+  duration_ms: 143.6775
+  type: 'test'
+  ...
+# Subtest: INC-13 shared event id across campaigns is not a cross-campaign collision
+ok 33 - INC-13 shared event id across campaigns is not a cross-campaign collision
+  ---
+  duration_ms: 123.823
+  type: 'test'
+  ...
+# Subtest: INC-14 authority freeze after precheck cannot commit a business write
+ok 34 - INC-14 authority freeze after precheck cannot commit a business write
+  ---
+  duration_ms: 121.7013
+  type: 'test'
+  ...
+# Subtest: INC-15 authority generation change after precheck cannot commit a business write
+ok 35 - INC-15 authority generation change after precheck cannot commit a business write
+  ---
+  duration_ms: 140.4985
+  type: 'test'
+  ...
+# Subtest: INC-16 authority target switch after precheck cannot commit a business write
+ok 36 - INC-16 authority target switch after precheck cannot commit a business write
+  ---
+  duration_ms: 170.098
+  type: 'test'
+  ...
+# Subtest: INC-17 concurrent checkpoint publish with the same id is scope-safe
+ok 37 - INC-17 concurrent checkpoint publish with the same id is scope-safe
+  ---
+  duration_ms: 201.378
+  type: 'test'
+  ...
+# Subtest: INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+ok 38 - INC-18 concurrent checkpoint publish with the same id and scope is idempotent
+  ---
+  duration_ms: 169.5422
+  type: 'test'
+  ...
+# Subtest: INC-19 authority-fenced checkpoint rejection leaves no partial write
+ok 39 - INC-19 authority-fenced checkpoint rejection leaves no partial write
+  ---
+  duration_ms: 217.2399
+  type: 'test'
+  ...
+# Subtest: INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+ok 40 - INC-20 in-flight Persona update cannot overwrite a migration applied concurrently
+  ---
+  duration_ms: 176.916
+  type: 'test'
+  ...
+# Subtest: INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+ok 41 - INC-21 in-flight Persona update cannot survive a concurrent migration rollback
+  ---
+  duration_ms: 244.5288
+  type: 'test'
+  ...
+# Subtest: INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+ok 42 - INC-22 migration rollback cannot overwrite a Persona update committed while rollback was in flight
+  ---
+  duration_ms: 195.2386
+  type: 'test'
+  ...
+# Subtest: INC-23 same-fingerprint checkpoint race replays the original result without a second publish
+ok 43 - INC-23 same-fingerprint checkpoint race replays the original result without a second publish
+  ---
+  duration_ms: 145.4627
+  type: 'test'
+  ...
+# Subtest: INC-24 different-fingerprint checkpoint race cannot overwrite committed artifacts
+ok 44 - INC-24 different-fingerprint checkpoint race cannot overwrite committed artifacts
+  ---
+  duration_ms: 174.8262
+  type: 'test'
+  ...
+# Subtest: INC-25 full Persona ABA apply+rollback cannot revive a stale update token
+ok 45 - INC-25 full Persona ABA apply+rollback cannot revive a stale update token
+  ---
+  duration_ms: 300.1586
+  type: 'test'
+  ...
+# Subtest: INC-26 stale Persona body cannot be paired with a refreshed storage token
+ok 46 - INC-26 stale Persona body cannot be paired with a refreshed storage token
+  ---
+  duration_ms: 233.1801
+  type: 'test'
+  ...
+1..46
+# tests 46
+# suites 0
+# pass 46
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11416.199

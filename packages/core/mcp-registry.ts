@@ -41,7 +41,10 @@ export const MCP_REGISTRY: RegistryTool[] = [
   { canonical: 'recovery.finalize', aliases: ['recovery_finalize'], scope: 'admin', backends: ['sites'], description: '全量核验后发布 V3 权威指针（保持冻结）', schema: { sessionId: str }, required: ['sessionId'] },
   { canonical: 'recovery.unfreeze', aliases: ['recovery_unfreeze'], scope: 'admin', backends: ['sites'], description: '隔离实例解冻 V3 权威并写入 smoke 标记（仅授权所有者）', schema: {}, required: [] },
   { canonical: 'recovery.repairDemo', aliases: ['recovery_repair_demo'], scope: 'admin', backends: ['sites'], description: '单次清理托管验收残留的标准 initialVault DEMO 记录', schema: { sessionId: str, manifestSha256: str }, required: ['sessionId', 'manifestSha256'] },
-  { canonical: 'recovery.abort', aliases: ['recovery_abort'], scope: 'admin', backends: ['sites'], description: '中止恢复会话并清理该 owner 数据', schema: { sessionId: str }, required: ['sessionId'] }
+  { canonical: 'recovery.abort', aliases: ['recovery_abort'], scope: 'admin', backends: ['sites'], description: '中止恢复会话并清理该 owner 数据', schema: { sessionId: str }, required: ['sessionId'] },
+  { canonical: 'action.manage', aliases: ['action_manage'], scope: 'admin', backends: ['sites'], description: '发布/激活版本化 Action 规则与 UI 资产（仅所有者）', schema: { ...scopeFields, op: { type: 'string', enum: ['publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'listConfigs', 'listAssets'] }, actionId: str, version: int, config: obj, asset: obj, assetId: str, surface: str }, required: ['campaignId', 'op'] },
+  { canonical: 'action.execute', aliases: ['action_execute'], scope: 'admin', backends: ['sites'], description: '按已激活配置原子执行一个业务 Action', schema: { ...scopeFields, actionId: str, expectedRevision: int, params: obj, ...idem }, required: ['campaignId', 'worldlineId', 'actionId', 'expectedRevision', 'idempotencyKey'] },
+  { canonical: 'ui.view', aliases: ['ui_view'], scope: 'admin', backends: ['sites'], description: '读取已提交 Action 的 UI 资产与绑定投影（只读）', schema: { ...scopeFields, surface: str, receiptId: str }, required: ['campaignId', 'worldlineId', 'surface'] }
 ];
 
 const byName = new Map<string, RegistryTool>();

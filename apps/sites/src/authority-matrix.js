@@ -39,7 +39,10 @@ export const AUTHORITY_MATRIX = {
   recovery_finalize: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'evidence', idempotency: 'required' },
   recovery_unfreeze: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'generation', idempotency: 'duplicate-ok' },
   recovery_repair_demo: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
-  recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' }
+  recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
+  action_manage: { access: 'write', backend: 'v4-action-config', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'version-key' },
+  action_execute: { access: 'write', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'expectedRevision', idempotency: 'required' },
+  ui_view: { access: 'read', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'bound', idempotency: 'none' }
 };
 
 export const ADMIN_API_MATRIX = {

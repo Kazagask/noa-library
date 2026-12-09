@@ -13,7 +13,7 @@ import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats, promoteVault, compactVault } from './storage-v2.js';
 import { migrateProjections } from './projections-v2.js';
 import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3 } from './storage-v3.js';
+import { hasV3, documentV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, uiViewV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -82,6 +82,11 @@ async function executeTool(env,owner,params) {
     // Sites authenticates this identity at the owner-only gateway. The configured
     // GM identity additionally ties privileged tools to the canonical owner.
     const allowGM=owner===(env.NOA_REPAIR_OWNER);
+    // V4 management/execution/UI are owner-scoped first-cut entries. Gate them
+    // before the V3-bytecode branch so a non-owner cannot fall through to a
+    // legacy path that reports a different error or reaches unrelated state.
+    if (['action_manage','action_execute','ui_view'].includes(name) && !allowGM)
+      return fail('permission_denied','该操作需要所有者权限');
     const legacyRoll=name==='runtime_execute' && !Object.hasOwn(args,'expectedRevision');
     const isolatedLegacyRoll=env.NOA_RECOVERY_MODE==='isolated' && !!env.NOA_RECOVERY_OWNER;
     const productionLegacyRoll=env.NOA_RECOVERY_MODE!=='isolated'
@@ -167,7 +172,7 @@ async function executeTool(env,owner,params) {
       if (args.viewer === 'gm' && !allowGM) return fail('permission_denied', 'viewer=gm 必须携带已验证的所有者身份');
       // Persona is a global domain, not a Campaign/Worldline resource; its own
       // personaId/expectedRevision contract is validated by the adapter.
-      if (matrix.access === 'write' && name !== 'persona_update' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
+      if (matrix.access === 'write' && name !== 'persona_update' && name !== 'action_manage' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
       const frozen = await authorityFrozen(env.DB,vaultOwner);
       if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
@@ -195,6 +200,9 @@ async function executeTool(env,owner,params) {
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='action_execute') { const result=await actionExecuteV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args); return result.ok?ok(withRelease(result.data)):result; }
     }

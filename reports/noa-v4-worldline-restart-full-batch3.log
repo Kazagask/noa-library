@@ -1,0 +1,317 @@
+TAP version 13
+# (node:63160) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+ok 1 - V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+  ---
+  duration_ms: 264.5162
+  type: 'test'
+  ...
+# Subtest: V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+ok 2 - V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+  ---
+  duration_ms: 959.2023
+  type: 'test'
+  ...
+# Subtest: V4-03 idempotent replay returns the original receipt without a second settlement
+ok 3 - V4-03 idempotent replay returns the original receipt without a second settlement
+  ---
+  duration_ms: 741.022
+  type: 'test'
+  ...
+# Subtest: V4-04 a new config and asset version changes behavior without code changes
+ok 4 - V4-04 a new config and asset version changes behavior without code changes
+  ---
+  duration_ms: 270.1767
+  type: 'test'
+  ...
+# Subtest: V4-05 stale anchors, non-owners and mutable definitions are rejected
+ok 5 - V4-05 stale anchors, non-owners and mutable definitions are rejected
+  ---
+  duration_ms: 252.0328
+  type: 'test'
+  ...
+# (node:11900) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+ok 6 - W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+  ---
+  duration_ms: 306.6207
+  type: 'test'
+  ...
+# Subtest: W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+ok 7 - W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+  ---
+  duration_ms: 1359.331
+  type: 'test'
+  ...
+# Subtest: W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+ok 8 - W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+  ---
+  duration_ms: 373.0272
+  type: 'test'
+  ...
+# Subtest: 1. 仅通过仓库入口恢复指定 campaign
+ok 9 - 1. 仅通过仓库入口恢复指定 campaign
+  ---
+  duration_ms: 22996.7572
+  type: 'test'
+  ...
+# Subtest: 2. 通过实体索引检索人物相关记忆
+ok 10 - 2. 通过实体索引检索人物相关记忆
+  ---
+  duration_ms: 19738.9905
+  type: 'test'
+  ...
+# Subtest: 3. 模拟 1000 情景与 10000 关系后的按需读取
+ok 11 - 3. 模拟 1000 情景与 10000 关系后的按需读取
+  ---
+  duration_ms: 24805.2565
+  type: 'test'
+  ...
+# Subtest: 4. GitHub Native 变更请求与执行回执
+ok 12 - 4. GitHub Native 变更请求与执行回执
+  ---
+  duration_ms: 16266.3714
+  type: 'test'
+  ...
+# Subtest: 5. 拒绝过期 revision
+ok 13 - 5. 拒绝过期 revision
+  ---
+  duration_ms: 12599.3866
+  type: 'test'
+  ...
+# Subtest: 6. 并发请求不覆盖权威状态
+ok 14 - 6. 并发请求不覆盖权威状态
+  ---
+  duration_ms: 10957.6578
+  type: 'test'
+  ...
+# Subtest: 7. 重复请求不会重复结算
+ok 15 - 7. 重复请求不会重复结算
+  ---
+  duration_ms: 10332.6055
+  type: 'test'
+  ...
+# Subtest: 8. 历史存档 dry-run 导入与冲突报告
+ok 16 - 8. 历史存档 dry-run 导入与冲突报告
+  ---
+  duration_ms: 8940.68
+  type: 'test'
+  ...
+# Subtest: 9. 诺娅独立记忆不受游戏回档影响
+ok 17 - 9. 诺娅独立记忆不受游戏回档影响
+  ---
+  duration_ms: 8925.0465
+  type: 'test'
+  ...
+# Subtest: 10. 世界线之间不泄露记忆
+ok 18 - 10. 世界线之间不泄露记忆
+  ---
+  duration_ms: 8919.0943
+  type: 'test'
+  ...
+# Subtest: 11. 恶意请求与记忆文本不能触发代码执行
+ok 19 - 11. 恶意请求与记忆文本不能触发代码执行
+  ---
+  duration_ms: 8342.7214
+  type: 'test'
+  ...
+# Subtest: 12. 公开仓与私有仓分离后仍可运行
+ok 20 - 12. 公开仓与私有仓分离后仍可运行
+  ---
+  duration_ms: 16331.4909
+  type: 'test'
+  ...
+# Subtest: 13. HTTP Streamable MCP 与生产 token 行为
+ok 21 - 13. HTTP Streamable MCP 与生产 token 行为
+  ---
+  duration_ms: 9018.3974
+  type: 'test'
+  ...
+# (node:51984) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. 正式档案迁移：validate/dry-run/apply/verify
+ok 22 - 1. 正式档案迁移：validate/dry-run/apply/verify
+  ---
+  duration_ms: 22709.6133
+  type: 'test'
+  ...
+# Subtest: 2. 资产层：内容寻址、去重、授权解析与 GC dry-run
+ok 23 - 2. 资产层：内容寻址、去重、授权解析与 GC dry-run
+  ---
+  duration_ms: 21003.9039
+  type: 'test'
+  ...
+# Subtest: 3. 图谱性能：邻接查询不反序列化完整世界线
+ok 24 - 3. 图谱性能：邻接查询不反序列化完整世界线
+  ---
+  duration_ms: 21667.8289
+  type: 'test'
+  ...
+# Subtest: 4. 备份：全量/增量、校验、差异与 authorityEpoch
+ok 25 - 4. 备份：全量/增量、校验、差异与 authorityEpoch
+  ---
+  duration_ms: 18399.2564
+  type: 'test'
+  ...
+# (node:41416) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. Campaign ID 映射与旧迁移包覆盖保护
+ok 26 - 1. Campaign ID 映射与旧迁移包覆盖保护
+  ---
+  duration_ms: 23288.4595
+  type: 'test'
+  ...
+# Subtest: 2. 增量对账：父链、幂等、落后权威报告
+ok 27 - 2. 增量对账：父链、幂等、落后权威报告
+  ---
+  duration_ms: 19698.9682
+  type: 'test'
+  ...
+# Subtest: 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新
+ok 28 - 3. 增量回放、parentHash 链、乱序/重复/记忆独立更新
+  ---
+  duration_ms: 20695.3604
+  type: 'test'
+  ...
+# Subtest: 4. 图谱 BFS 等价性、预算与权限隔离
+ok 29 - 4. 图谱 BFS 等价性、预算与权限隔离
+  ---
+  duration_ms: 18033.6364
+  type: 'test'
+  ...
+# Subtest: 5. 资产权限、原始证据保护与 GC 引用覆盖
+ok 30 - 5. 资产权限、原始证据保护与 GC 引用覆盖
+  ---
+  duration_ms: 14200.9507
+  type: 'test'
+  ...
+# Subtest: 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致
+ok 31 - 真实业务调用 → 导出 → 空库恢复：状态与记忆哈希一致
+  ---
+  duration_ms: 43387.4237
+  type: 'test'
+  ...
+# Subtest: 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入
+ok 32 - 实时权威不可确认时 fail-closed，冷备份 Runtime 拒绝写入
+  ---
+  duration_ms: 19865.7313
+  type: 'test'
+  ...
+# (node:74420) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: SAVE-481 同结构同规模本地生命周期
+ok 33 - SAVE-481 同结构同规模本地生命周期
+  ---
+  duration_ms: 18646.1297
+  type: 'test'
+  ...
+# (node:64508) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 真实 Sites Worker + 隔离 D1：工具链可调用
+ok 34 - 真实 Sites Worker + 隔离 D1：工具链可调用
+  ---
+  duration_ms: 271.0245
+  type: 'test'
+  ...
+# Subtest: 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+ok 35 - 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+  ---
+  duration_ms: 1090.6369
+  type: 'test'
+  ...
+# Subtest: 真实 D1：并发 CAS 冲突只有一个成功
+ok 36 - 真实 D1：并发 CAS 冲突只有一个成功
+  ---
+  duration_ms: 476.5313
+  type: 'test'
+  ...
+# Subtest: 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+ok 37 - 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+  ---
+  duration_ms: 667.8611
+  type: 'test'
+  ...
+# (node:9380) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Storage contract: LocalD1
+ok 38 - Storage contract: LocalD1
+  ---
+  duration_ms: 121.126
+  type: 'test'
+  ...
+# Subtest: Storage contract: D1Sqlite
+ok 39 - Storage contract: D1Sqlite
+  ---
+  duration_ms: 303.9458
+  type: 'test'
+  ...
+# (node:79732) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: batch 原子性：LocalD1
+ok 40 - batch 原子性：LocalD1
+  ---
+  duration_ms: 57.2411
+  type: 'test'
+  ...
+# Subtest: batch 原子性：D1Sqlite
+ok 41 - batch 原子性：D1Sqlite
+  ---
+  duration_ms: 171.1725
+  type: 'test'
+  ...
+# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+ok 42 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+  ---
+  duration_ms: 23246.1576
+  type: 'test'
+  ...
+# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+ok 43 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+  ---
+  duration_ms: 20426.2184
+  type: 'test'
+  ...
+# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+ok 44 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+  ---
+  duration_ms: 19554.3033
+  type: 'test'
+  ...
+# Subtest: 5. 所有常规读取接口具备服务端硬预算
+ok 45 - 5. 所有常规读取接口具备服务端硬预算
+  ---
+  duration_ms: 18113.2563
+  type: 'test'
+  ...
+# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整
+ok 46 - 6. 封存事件仍可审计，原始骰值与回执完整
+  ---
+  duration_ms: 14068.1821
+  type: 'test'
+  ...
+# Subtest: 7. checkpoint 恢复与历史时序校验
+ok 47 - 7. checkpoint 恢复与历史时序校验
+  ---
+  duration_ms: 10967.3059
+  type: 'test'
+  ...
+# Subtest: 8. 1万/10万轮合成数据的读取趋势
+ok 48 - 8. 1万/10万轮合成数据的读取趋势
+  ---
+  duration_ms: 60.5116
+  type: 'test'
+  ...
+# Subtest: 9. 人格独立记忆不受世界线归档影响
+ok 49 - 9. 人格独立记忆不受世界线归档影响
+  ---
+  duration_ms: 10287.5989
+  type: 'test'
+  ...
+# Subtest: 10. SAVE-481 迁移基准校验项不被改写
+ok 50 - 10. SAVE-481 迁移基准校验项不被改写
+  ---
+  duration_ms: 1.1878
+  type: 'test'
+  ...

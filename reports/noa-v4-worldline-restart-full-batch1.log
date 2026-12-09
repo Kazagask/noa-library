@@ -1,0 +1,433 @@
+TAP version 13
+# (node:72612) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 1. 新会话冷启动恢复人格及状态
+ok 1 - 1. 新会话冷启动恢复人格及状态
+  ---
+  duration_ms: 11400.3108
+  type: 'test'
+  ...
+# Subtest: 2. 根据人物 ID 召回相关经历与关系
+ok 2 - 2. 根据人物 ID 召回相关经历与关系
+  ---
+  duration_ms: 9117.2434
+  type: 'test'
+  ...
+# Subtest: 3. 多跳图谱检索
+ok 3 - 3. 多跳图谱检索
+  ---
+  duration_ms: 8566.6565
+  type: 'test'
+  ...
+# Subtest: 4. 历史关系修正与失效
+ok 4 - 4. 历史关系修正与失效
+  ---
+  duration_ms: 8621.4087
+  type: 'test'
+  ...
+# Subtest: 5. NPC 秘密情报隔离
+ok 5 - 5. NPC 秘密情报隔离
+  ---
+  duration_ms: 8340.9641
+  type: 'test'
+  ...
+# Subtest: 6. 世界线分叉与回档
+ok 6 - 6. 世界线分叉与回档
+  ---
+  duration_ms: 9597.166
+  type: 'test'
+  ...
+# Subtest: 7. 并发版本冲突检测
+ok 7 - 7. 并发版本冲突检测
+  ---
+  duration_ms: 8885.8389
+  type: 'test'
+  ...
+# Subtest: 8. 重复请求幂等处理
+ok 8 - 8. 重复请求幂等处理
+  ---
+  duration_ms: 8745.2213
+  type: 'test'
+  ...
+# Subtest: 9. 确定性状态与语义记忆冲突处理
+ok 9 - 9. 确定性状态与语义记忆冲突处理
+  ---
+  duration_ms: 8458.2332
+  type: 'test'
+  ...
+# Subtest: 10. 服务重启后数据完整恢复
+ok 10 - 10. 服务重启后数据完整恢复
+  ---
+  duration_ms: 8430.518
+  type: 'test'
+  ...
+# Subtest: 11. 非法写入与越权访问拒绝
+ok 11 - 11. 非法写入与越权访问拒绝
+  ---
+  duration_ms: 8768.5576
+  type: 'test'
+  ...
+# Subtest: 12. 存档导入、导出及恢复
+ok 12 - 12. 存档导入、导出及恢复
+  ---
+  duration_ms: 8650.9669
+  type: 'test'
+  ...
+# (node:50464) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+ok 13 - 统一 MCP 协议兼容 main 点分名与 Sites snake_case
+  ---
+  duration_ms: 1.9614
+  type: 'test'
+  ...
+# Subtest: D1 分片契约可编码/解码同一快照
+ok 14 - D1 分片契约可编码/解码同一快照
+  ---
+  duration_ms: 13.9665
+  type: 'test'
+  ...
+# Subtest: 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+ok 15 - 跨平台契约：FS / SQLite / Memory 三后端业务结果一致
+  ---
+  duration_ms: 11261.1844
+  type: 'test'
+  ...
+# (node:3304) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: LocalD1 contract: prepare/bind/all/first/run/batch 语义
+ok 16 - LocalD1 contract: prepare/bind/all/first/run/batch 语义
+  ---
+  duration_ms: 61.5536
+  type: 'test'
+  ...
+# (node:26008) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: local host 可启动、重启并读取真实 V3 SQLite
+ok 17 - local host 可启动、重启并读取真实 V3 SQLite
+  ---
+  duration_ms: 237.5641
+  type: 'test'
+  ...
+# (node:65116) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: local HTTP MCP 可发现并调用真实工具
+ok 18 - local HTTP MCP 可发现并调用真实工具
+  ---
+  duration_ms: 210.6122
+  type: 'test'
+  ...
+# (node:58496) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Miniflare workerd D1 Binding 复用 Worker 契约
+ok 19 - Miniflare workerd D1 Binding 复用 Worker 契约
+  ---
+  duration_ms: 16746.1252
+  type: 'test'
+  ...
+# (node:39928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000
+ok 20 - P1 growth: default core and artifact pages never issue COUNT(*) and stay flat at 100/1000/10000
+  ---
+  duration_ms: 4015.3233
+  type: 'test'
+  ...
+# Subtest: P1 artifact: exact read, continuation and unsupported operations are explicit
+ok 21 - P1 artifact: exact read, continuation and unsupported operations are explicit
+  ---
+  duration_ms: 181.154
+  type: 'test'
+  ...
+# Subtest: P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker
+ok 22 - P1 legacy inline fixture: no full-history-read-then-truncate, explicit compatibility marker
+  ---
+  duration_ms: 139.8463
+  type: 'test'
+  ...
+# Subtest: GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation
+ok 23 - GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation
+  ---
+  duration_ms: 206.9594
+  type: 'test'
+  ...
+# (node:45680) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+ok 24 - P0-1: /api/admin is matrix-driven default-deny at the real Worker route
+  ---
+  duration_ms: 961.0754
+  type: 'test'
+  ...
+# Subtest: P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+ok 25 - P0-2: legacy receipts replay only with provable scope and fingerprint; unverifiable scope fails closed
+  ---
+  duration_ms: 296.4922
+  type: 'test'
+  ...
+# Subtest: P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+ok 26 - P0-3: checkpoint CAS rejects interleaved writes and publishes atomically
+  ---
+  duration_ms: 1118.4294
+  type: 'test'
+  ...
+# Subtest: P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+ok 27 - P0-4: default viewer sees only player-known entities; gm-only links need explicit authorized GM
+  ---
+  duration_ms: 146.6332
+  type: 'test'
+  ...
+# Subtest: P1: registry/handler contracts require explicit scope, revision and expectedRevision
+ok 28 - P1: registry/handler contracts require explicit scope, revision and expectedRevision
+  ---
+  duration_ms: 123.9479
+  type: 'test'
+  ...
+# (node:55316) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope
+ok 29 - ADAPT-B1/B2: idempotency and receipts are isolated by full campaign scope
+  ---
+  duration_ms: 309.8697
+  type: 'test'
+  ...
+# Subtest: ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations
+ok 30 - ADAPT-B3/B4: viewer=gm cannot self-elevate; graph filters expired, belief and superseded relations
+  ---
+  duration_ms: 741.5946
+  type: 'test'
+  ...
+# Subtest: ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically
+ok 31 - ADAPT-B5: same idempotency key with a different fingerprint is rejected atomically
+  ---
+  duration_ms: 264.819
+  type: 'test'
+  ...
+# Subtest: ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split
+ok 32 - ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and archive split
+  ---
+  duration_ms: 371.6482
+  type: 'test'
+  ...
+# Subtest: ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze
+ok 33 - ADAPT-B6/B8: frozen authority denies writes, V2 persona write and archive unfreeze
+  ---
+  duration_ms: 210.7095
+  type: 'test'
+  ...
+# (node:48628) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: A1: correct personaId reads and updates; wrong personaId read is rejected
+ok 34 - A1: correct personaId reads and updates; wrong personaId read is rejected
+  ---
+  duration_ms: 283.9127
+  type: 'test'
+  ...
+# Subtest: A1: wrong personaId write is rejected with no receipt, tx or collection side effects
+ok 35 - A1: wrong personaId write is rejected with no receipt, tx or collection side effects
+  ---
+  duration_ms: 667.0058
+  type: 'test'
+  ...
+# Subtest: A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values
+ok 36 - A2: identity/protocol/boundaries/relationship reject null, empty and wrong-type values
+  ---
+  duration_ms: 264.2539
+  type: 'test'
+  ...
+# Subtest: A3: protected and undeclared top-level patch fields are rejected without writes
+ok 37 - A3: protected and undeclared top-level patch fields are rejected without writes
+  ---
+  duration_ms: 316.6224
+  type: 'test'
+  ...
+# Subtest: A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId
+ok 38 - A1/A3: valid protocol alias writes canonical voice and MCP schema requires personaId
+  ---
+  duration_ms: 264.0442
+  type: 'test'
+  ...
+# (node:48660) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 1: registry rejects unknown parameters and declares fields/asOf aliases
+ok 39 - Task 1: registry rejects unknown parameters and declares fields/asOf aliases
+  ---
+  duration_ms: 2.6872
+  type: 'test'
+  ...
+# Subtest: Task 1: tools/list schema is strict and registry-backed
+ok 40 - Task 1: tools/list schema is strict and registry-backed
+  ---
+  duration_ms: 472.5766
+  type: 'test'
+  ...
+# Subtest: Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback
+ok 41 - Task 1: unknown section and unknown parameter fail explicitly without a full-state fallback
+  ---
+  duration_ms: 463.6176
+  type: 'test'
+  ...
+# Subtest: Task 1: fields and paths project exactly; unknown fields fail
+ok 42 - Task 1: fields and paths project exactly; unknown fields fail
+  ---
+  duration_ms: 273.2179
+  type: 'test'
+  ...
+# Subtest: Task 1: Node MCP transport uses the same strict schema
+ok 43 - Task 1: Node MCP transport uses the same strict schema
+  ---
+  duration_ms: 0.6837
+  type: 'test'
+  ...
+# Subtest: Task 1: canonical error vocabulary and aliases are deterministic
+ok 44 - Task 1: canonical error vocabulary and aliases are deterministic
+  ---
+  duration_ms: 0.3753
+  type: 'test'
+  ...
+# (node:32472) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 2: discover returns metadata and no world body
+ok 45 - Task 2: discover returns metadata and no world body
+  ---
+  duration_ms: 272.4603
+  type: 'test'
+  ...
+# Subtest: Task 2: clock read does not reconstruct unrelated state shards
+ok 46 - Task 2: clock read does not reconstruct unrelated state shards
+  ---
+  duration_ms: 675.6195
+  type: 'test'
+  ...
+# Subtest: Task 2: collection section reads are bounded and resumable
+ok 47 - Task 2: collection section reads are bounded and resumable
+  ---
+  duration_ms: 245.1412
+  type: 'test'
+  ...
+# Subtest: Task 2: generic component sections are served without a full-state fallback
+ok 48 - Task 2: generic component sections are served without a full-state fallback
+  ---
+  duration_ms: 304.5034
+  type: 'test'
+  ...
+# Subtest: Task 2: missing and unknown sections fail explicitly
+ok 49 - Task 2: missing and unknown sections fail explicitly
+  ---
+  duration_ms: 258.8871
+  type: 'test'
+  ...
+# (node:64332) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 3: server caps and caller shrink semantics
+ok 50 - Task 3: server caps and caller shrink semantics
+  ---
+  duration_ms: 1.3253
+  type: 'test'
+  ...
+# Subtest: Task 3: finalization measures UTF-8 bytes and pages list data
+ok 51 - Task 3: finalization measures UTF-8 bytes and pages list data
+  ---
+  duration_ms: 15.775
+  type: 'test'
+  ...
+# Subtest: Task 3: sub-envelope and impossible mandatory results fail with budget_too_small
+ok 52 - Task 3: sub-envelope and impossible mandatory results fail with budget_too_small
+  ---
+  duration_ms: 0.4097
+  type: 'test'
+  ...
+# Subtest: Task 3: bootstrap honors maxBytes and reports actual bytes
+ok 53 - Task 3: bootstrap honors maxBytes and reports actual bytes
+  ---
+  duration_ms: 519.4082
+  type: 'test'
+  ...
+# Subtest: Task 3: state and receipt reads expose bounded UTF-8 payloads
+ok 54 - Task 3: state and receipt reads expose bounded UTF-8 payloads
+  ---
+  duration_ms: 430.967
+  type: 'test'
+  ...
+# (node:46272) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 4: explicit campaign without worldline does not guess a worldline
+ok 55 - Task 4: explicit campaign without worldline does not guess a worldline
+  ---
+  duration_ms: 485.3817
+  type: 'test'
+  ...
+# Subtest: Task 4: identical memory IDs remain isolated by campaign
+ok 56 - Task 4: identical memory IDs remain isolated by campaign
+  ---
+  duration_ms: 481.8278
+  type: 'test'
+  ...
+# Subtest: Task 4: relation recall does not expose a hidden endpoint
+ok 57 - Task 4: relation recall does not expose a hidden endpoint
+  ---
+  duration_ms: 299.5043
+  type: 'test'
+  ...
+# Subtest: Task 4: invalid asOf and GM-only knowledge are enforced
+ok 58 - Task 4: invalid asOf and GM-only knowledge are enforced
+  ---
+  duration_ms: 317.3783
+  type: 'test'
+  ...
+# (node:46184) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 5: alias and event resolution return provenance and sourceRefs
+ok 59 - Task 5: alias and event resolution return provenance and sourceRefs
+  ---
+  duration_ms: 514.883
+  type: 'test'
+  ...
+# Subtest: Task 5: deterministic cursor is stable across pages and rejects stale state
+ok 60 - Task 5: deterministic cursor is stable across pages and rejects stale state
+  ---
+  duration_ms: 478.9294
+  type: 'test'
+  ...
+# Subtest: Task 5: keyword miss is reported as coverage, not as absence of history
+ok 61 - Task 5: keyword miss is reported as coverage, not as absence of history
+  ---
+  duration_ms: 279.9673
+  type: 'test'
+  ...
+# Subtest: Task 5: bounded compatibility fallback is labelled and still scoped
+ok 62 - Task 5: bounded compatibility fallback is labelled and still scoped
+  ---
+  duration_ms: 305.3923
+  type: 'test'
+  ...
+# (node:32520) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Task 6: every V3 write adapter rejects a frozen authority before writing
+ok 63 - Task 6: every V3 write adapter rejects a frozen authority before writing
+  ---
+  duration_ms: 570.3067
+  type: 'test'
+  ...
+# Subtest: Task 6: archive import is idempotent and rejects key reuse for another archive
+ok 64 - Task 6: archive import is idempotent and rejects key reuse for another archive
+  ---
+  duration_ms: 348.7134
+  type: 'test'
+  ...
+# Subtest: Task 6: activation evidence is single-use under repeated activation
+ok 65 - Task 6: activation evidence is single-use under repeated activation
+  ---
+  duration_ms: 265.7931
+  type: 'test'
+  ...
+1..65
+# tests 65
+# suites 0
+# pass 65
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 107869.1207
+EXIT=0

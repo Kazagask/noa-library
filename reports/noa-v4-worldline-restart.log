@@ -1,0 +1,30 @@
+TAP version 13
+# (node:47752) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+ok 1 - W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+  ---
+  duration_ms: 127.3585
+  type: 'test'
+  ...
+# Subtest: W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+ok 2 - W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+  ---
+  duration_ms: 144.0782
+  type: 'test'
+  ...
+# Subtest: W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+ok 3 - W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+  ---
+  duration_ms: 116.1858
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 584.6059

@@ -1,0 +1,361 @@
+TAP version 13
+# (node:69640) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 真实 Sites Worker + 隔离 D1：工具链可调用
+ok 1 - 真实 Sites Worker + 隔离 D1：工具链可调用
+  ---
+  duration_ms: 188.0004
+  type: 'test'
+  ...
+# Subtest: 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+ok 2 - 真实 D1 event_commit：幂等、CAS 冲突与重启后回执
+  ---
+  duration_ms: 459.6456
+  type: 'test'
+  ...
+# Subtest: 真实 D1：并发 CAS 冲突只有一个成功
+ok 3 - 真实 D1：并发 CAS 冲突只有一个成功
+  ---
+  duration_ms: 419.4772
+  type: 'test'
+  ...
+# Subtest: 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+ok 4 - 真实 D1：50 轮事件提交后普通召回不返回 L3 原文
+  ---
+  duration_ms: 571.5001
+  type: 'test'
+  ...
+# (node:47032) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Storage contract: LocalD1
+ok 5 - Storage contract: LocalD1
+  ---
+  duration_ms: 89.4744
+  type: 'test'
+  ...
+# Subtest: Storage contract: D1Sqlite
+ok 6 - Storage contract: D1Sqlite
+  ---
+  duration_ms: 254.818
+  type: 'test'
+  ...
+# (node:3968) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: batch 原子性：LocalD1
+ok 7 - batch 原子性：LocalD1
+  ---
+  duration_ms: 53.0772
+  type: 'test'
+  ...
+# Subtest: batch 原子性：D1Sqlite
+ok 8 - batch 原子性：D1Sqlite
+  ---
+  duration_ms: 118.4599
+  type: 'test'
+  ...
+# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+ok 9 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载
+  ---
+  duration_ms: 11004.1261
+  type: 'test'
+  ...
+# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+ok 10 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间
+  ---
+  duration_ms: 10140.8449
+  type: 'test'
+  ...
+# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+ok 11 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧
+  ---
+  duration_ms: 10585.8471
+  type: 'test'
+  ...
+# Subtest: 5. 所有常规读取接口具备服务端硬预算
+ok 12 - 5. 所有常规读取接口具备服务端硬预算
+  ---
+  duration_ms: 10130.4785
+  type: 'test'
+  ...
+# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整
+ok 13 - 6. 封存事件仍可审计，原始骰值与回执完整
+  ---
+  duration_ms: 10156.171
+  type: 'test'
+  ...
+# Subtest: 7. checkpoint 恢复与历史时序校验
+ok 14 - 7. checkpoint 恢复与历史时序校验
+  ---
+  duration_ms: 10192.0253
+  type: 'test'
+  ...
+# Subtest: 8. 1万/10万轮合成数据的读取趋势
+ok 15 - 8. 1万/10万轮合成数据的读取趋势
+  ---
+  duration_ms: 51.9976
+  type: 'test'
+  ...
+# Subtest: 9. 人格独立记忆不受世界线归档影响
+ok 16 - 9. 人格独立记忆不受世界线归档影响
+  ---
+  duration_ms: 10207.2603
+  type: 'test'
+  ...
+# Subtest: 10. SAVE-481 迁移基准校验项不被改写
+ok 17 - 10. SAVE-481 迁移基准校验项不被改写
+  ---
+  duration_ms: 0.6113
+  type: 'test'
+  ...
+# Subtest: 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝
+ok 18 - 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝
+  ---
+  duration_ms: 1.4414
+  type: 'test'
+  ...
+# Subtest: HTTP MCP：只读 Token 调用全部写工具返回 403
+ok 19 - HTTP MCP：只读 Token 调用全部写工具返回 403
+  ---
+  duration_ms: 11073.3608
+  type: 'test'
+  ...
+# Subtest: 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果
+ok 20 - 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果
+  ---
+  duration_ms: 10015.8011
+  type: 'test'
+  ...
+# Subtest: 叙述交付状态来自显式回执标记，不从摘要推断
+ok 21 - 叙述交付状态来自显式回执标记，不从摘要推断
+  ---
+  duration_ms: 10538.9716
+  type: 'test'
+  ...
+# Subtest: 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘
+ok 22 - 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘
+  ---
+  duration_ms: 10102.9614
+  type: 'test'
+  ...
+# Subtest: checkpoint 真实增量恢复并校验状态/记忆哈希
+ok 23 - checkpoint 真实增量恢复并校验状态/记忆哈希
+  ---
+  duration_ms: 10308.3392
+  type: 'test'
+  ...
+# Subtest: memory.layers 按世界线隔离、权限过滤与陈旧检测
+ok 24 - memory.layers 按世界线隔离、权限过滤与陈旧检测
+  ---
+  duration_ms: 10168.4524
+  type: 'test'
+  ...
+# Subtest: 投影覆盖 Sites 业务分片与全部待办状态
+ok 25 - 投影覆盖 Sites 业务分片与全部待办状态
+  ---
+  duration_ms: 10221.288
+  type: 'test'
+  ...
+# (node:37136) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取
+ok 26 - V3 增量提交：回执查询、幂等重传、CAS 冲突与有界读取
+  ---
+  duration_ms: 270.4757
+  type: 'test'
+  ...
+# Subtest: V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG
+ok 27 - V3 checkpoint：增量创建、篡改后恢复并校验状态/记忆/RNG
+  ---
+  duration_ms: 723.5049
+  type: 'test'
+  ...
+# Subtest: V3 双世界线与双 owner 隔离
+ok 28 - V3 双世界线与双 owner 隔离
+  ---
+  duration_ms: 238.9022
+  type: 'test'
+  ...
+# Subtest: 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执
+ok 29 - 故障注入：批次提交前失败可回滚，响应丢失后重传返回原回执
+  ---
+  duration_ms: 155.2997
+  type: 'test'
+  ...
+# (node:41168) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 通用组件 Schema、精确读取、CAS 与集合独立增长
+ok 30 - 通用组件 Schema、精确读取、CAS 与集合独立增长
+  ---
+  duration_ms: 281.2875
+  type: 'test'
+  ...
+# Subtest: V3 写入对所有 V3 读取接口立即可见
+ok 31 - V3 写入对所有 V3 读取接口立即可见
+  ---
+  duration_ms: 735.4782
+  type: 'test'
+  ...
+# Subtest: 统计分别报告 V2 与 V3 数据
+ok 32 - 统计分别报告 V2 与 V3 数据
+  ---
+  duration_ms: 189.4553
+  type: 'test'
+  ...
+# Subtest: 契约版本存在且不暴露执行器
+ok 33 - 契约版本存在且不暴露执行器
+  ---
+  duration_ms: 0.273
+  type: 'test'
+  ...
+# (node:26256) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint
+ok 34 - V3 迁移覆盖全部世界线、人格、RNG、回执与 checkpoint
+  ---
+  duration_ms: 334.02
+  type: 'test'
+  ...
+# Subtest: 迁移保持数组顺序与空集合
+ok 35 - 迁移保持数组顺序与空集合
+  ---
+  duration_ms: 677.8216
+  type: 'test'
+  ...
+# Subtest: checkpoint 恢复不倒退 revision，且幂等
+ok 36 - checkpoint 恢复不倒退 revision，且幂等
+  ---
+  duration_ms: 250.0915
+  type: 'test'
+  ...
+# Subtest: P1 协议：clock 分片、工具注册、冷启动与 GM 召回
+ok 37 - P1 协议：clock 分片、工具注册、冷启动与 GM 召回
+  ---
+  duration_ms: 183.3809
+  type: 'test'
+  ...
+# (node:43636) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致
+ok 38 - 权威矩阵覆盖全部 MCP 工具且注解与读写属性一致
+  ---
+  duration_ms: 1.7119
+  type: 'test'
+  ...
+# Subtest: V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变
+ok 39 - V3 激活后 V2 业务写入被存储层拒绝，V2 哈希不变
+  ---
+  duration_ms: 303.8468
+  type: 'test'
+  ...
+# Subtest: 已适配写入 V3 后所有 V3 读取立即可见
+ok 40 - 已适配写入 V3 后所有 V3 读取立即可见
+  ---
+  duration_ms: 680.7879
+  type: 'test'
+  ...
+# Subtest: Checkpoint 元数据完整且恢复 revision 不倒退
+ok 41 - Checkpoint 元数据完整且恢复 revision 不倒退
+  ---
+  duration_ms: 212.5074
+  type: 'test'
+  ...
+# Subtest: Bootstrap 显式 scope 优先且不存在时拒绝
+ok 42 - Bootstrap 显式 scope 优先且不存在时拒绝
+  ---
+  duration_ms: 162.8017
+  type: 'test'
+  ...
+# Subtest: 归档完整分页、哈希、结束标记与往返导入
+ok 43 - 归档完整分页、哈希、结束标记与往返导入
+  ---
+  duration_ms: 270.7285
+  type: 'test'
+  ...
+# Subtest: 迁移中途故障后可恢复且不重复
+ok 44 - 迁移中途故障后可恢复且不重复
+  ---
+  duration_ms: 97.562
+  type: 'test'
+  ...
+# Subtest: 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变
+ok 45 - 全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变
+  ---
+  duration_ms: 139.4936
+  type: 'test'
+  ...
+# Subtest: Recall 按稳定身份去重，不误删不同来源
+ok 46 - Recall 按稳定身份去重，不误删不同来源
+  ---
+  duration_ms: 100.0391
+  type: 'test'
+  ...
+# Subtest: state_read fields/limit 生效且 traverse 返回多跳边
+ok 47 - state_read fields/limit 生效且 traverse 返回多跳边
+  ---
+  duration_ms: 103.8099
+  type: 'test'
+  ...
+# Subtest: 旧库无邻接表时仍返回全部同向关系
+ok 48 - 旧库无邻接表时仍返回全部同向关系
+  ---
+  duration_ms: 95.7276
+  type: 'test'
+  ...
+# Subtest: 旧库邻接回填从 family 解析 scope 且部分邻接不漏边
+ok 49 - 旧库邻接回填从 family 解析 scope 且部分邻接不漏边
+  ---
+  duration_ms: 102.0613
+  type: 'test'
+  ...
+# Subtest: 大型 checkpoint 自动分片且可恢复
+ok 50 - 大型 checkpoint 自动分片且可恢复
+  ---
+  duration_ms: 1475.5273
+  type: 'test'
+  ...
+# Subtest: 事件历史与回执同步增长，归档缓存随权威写入失效
+ok 51 - 事件历史与回执同步增长，归档缓存随权威写入失效
+  ---
+  duration_ms: 410.2298
+  type: 'test'
+  ...
+# Subtest: 归档分片缺失或损坏必须拒绝分页
+ok 52 - 归档分片缺失或损坏必须拒绝分页
+  ---
+  duration_ms: 234.6143
+  type: 'test'
+  ...
+# Subtest: 发布状态机 build→verify→activate 与 V2 指针回切
+ok 53 - 发布状态机 build→verify→activate 与 V2 指针回切
+  ---
+  duration_ms: 220.3425
+  type: 'test'
+  ...
+# Subtest: checkpoint 缺片时归档必须 fail-closed
+ok 54 - checkpoint 缺片时归档必须 fail-closed
+  ---
+  duration_ms: 633.9223
+  type: 'test'
+  ...
+# Subtest: 冻结阶段回切 V2，原库保留且可写
+ok 55 - 冻结阶段回切 V2，原库保留且可写
+  ---
+  duration_ms: 209.0464
+  type: 'test'
+  ...
+# Subtest: Recall 全量扫描可命中后部实体与属性文本
+ok 56 - Recall 全量扫描可命中后部实体与属性文本
+  ---
+  duration_ms: 308.4777
+  type: 'test'
+  ...
+1..56
+# tests 56
+# suites 0
+# pass 56
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 72728.5339
+EXIT=0

@@ -1,6 +1,6 @@
 import { PRODUCTION_SCHEMA_SQL } from './production-schema.js';
 import { commitEvent } from './events.js';
-import { sha256, hashText, deterministicRoll, stableStringify, ok, fail } from '../../../packages/core/shared.ts';
+import { sha256, hashText, deterministicRoll, stableStringify, isObject, ok, fail } from '../../../packages/core/shared.ts';
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats, readCollection } from './state-core.js';
 import { readStateSection } from './state-access.js';
@@ -3119,5 +3119,868 @@ export async function todoStatusV3(db, owner, input) {
   return ok({ id: input.id, status: input.status, memoryRevision: nextMemoryRevision, receipt });
 }
 
+/* -------------------------------------------------------------------------- *
+ * NOA V4 action first cut.
+ *
+ * The executor deliberately owns no content. NOA publishes immutable,
+ * versioned action rules and UI assets through action_manage; action_execute
+ * resolves the active version on the server, performs one atomic V3 commit,
+ * and ui_view only projects already-committed data. There is no plugin API,
+ * no client-supplied code, and no second storage engine.
+ * -------------------------------------------------------------------------- */
+
+const V4_ACTION_CONFIG_SCHEMA = 'noa-v4-action-config/v1';
+const V4_UI_ASSET_SCHEMA = 'noa-v4-ui-asset/v1';
+const V4_ACTION_KINDS = new Set(['gods.match.resolve/v1']);
+const V4_INDEX = Object.freeze({
+  actionConfig: 'v4.action.config',
+  actionActive: 'v4.action.active',
+  uiAsset: 'v4.ui.asset',
+  uiActive: 'v4.ui.active',
+  actionLast: 'v4.action.last'
+});
+const v4Id = (value, max = 64) => typeof value === 'string' && value.length > 0 && value.length <= max
+  && /^[A-Za-z0-9_.:-]+$/.test(value) && !['__proto__', 'prototype', 'constructor'].includes(value);
+const v4Version = value => Number.isSafeInteger(value) && value >= 1 && value <= 1_000_000;
+const v4Int = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+const v4Keys = (value, allowed) => isObject(value) && Object.keys(value).every(key => allowed.includes(key));
+const v4Digest = value => sha256(value);
+
+function validateActionConfig(config) {
+  if (!v4Keys(config, ['schema', 'actionId', 'version', 'campaignId', 'rule', 'ui', 'digest']))
+    return { failure: fail('invalid_arguments', 'Action 配置含未知字段或不是对象') };
+  if (config.schema !== V4_ACTION_CONFIG_SCHEMA) return { failure: fail('invalid_arguments', 'Action 配置 schema 不支持') };
+  if (!v4Id(config.actionId, 64)) return { failure: fail('invalid_arguments', 'actionId 无效') };
+  if (!v4Version(config.version)) return { failure: fail('invalid_arguments', 'Action 配置版本无效') };
+  if (!v4Id(config.campaignId, 64)) return { failure: fail('invalid_arguments', 'campaignId 无效') };
+  const rule = config.rule;
+  if (!v4Keys(rule, ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit']))
+    return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
+  if (!V4_ACTION_KINDS.has(rule.kind)) return { failure: fail('unsupported_rule_kind', '未登记的结算规则') };
+  if (!v4Id(rule.skillKey, 32) || !v4Id(rule.tagKey, 32)) return { failure: fail('invalid_arguments', 'skillKey/tagKey 无效') };
+  if (!v4Int(rule.difficulty, 0, 100)) return { failure: fail('invalid_arguments', 'difficulty 必须在 0–100') };
+  if (!isObject(rule.bonusByTag) || Array.isArray(rule.bonusByTag) || Object.keys(rule.bonusByTag).length > 16
+    || Object.entries(rule.bonusByTag).some(([key, value]) => !v4Id(key, 32) || !v4Int(value, -10, 10)))
+    return { failure: fail('invalid_arguments', 'bonusByTag 必须是至多 16 个有界整数权重') };
+  if (!v4Int(rule.winScore, 1, 10) || !v4Int(rule.lossScore, 0, 10)
+    || !v4Int(rule.maxTurns, 1, 1000) || !v4Int(rule.historyLimit, 1, 50))
+    return { failure: fail('invalid_arguments', '结算参数为有界整数') };
+  const ui = config.ui;
+  if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion'])
+    || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion))
+    return { failure: fail('invalid_arguments', 'ui 引用无效') };
+  const digest = v4Digest({ ...config, digest: undefined });
+  if (config.digest !== undefined && config.digest !== digest)
+    return { failure: fail('config_digest_mismatch', 'Action 配置摘要不匹配') };
+  return { config: { ...config, digest } };
+}
+
+function validateUiAsset(asset) {
+  if (!v4Keys(asset, ['schema', 'assetId', 'version', 'surface', 'format', 'html', 'bindings', 'digest']))
+    return { failure: fail('invalid_arguments', 'UI 资产含未知字段或不是对象') };
+  if (asset.schema !== V4_UI_ASSET_SCHEMA) return { failure: fail('invalid_arguments', 'UI 资产 schema 不支持') };
+  if (!v4Id(asset.assetId, 64) || !v4Version(asset.version) || !v4Id(asset.surface, 32))
+    return { failure: fail('invalid_arguments', 'UI 资产标识无效') };
+  if (asset.format !== 'html-fragment') return { failure: fail('invalid_arguments', '仅支持 html-fragment 资产') };
+  if (typeof asset.html !== 'string' || asset.html.length > 20000 || /<script\b/i.test(asset.html)
+    || /\son[a-z]+\s*=/i.test(asset.html) || /javascript:/i.test(asset.html))
+    return { failure: fail('invalid_arguments', 'UI 资产必须是无脚本的有界 HTML 片段') };
+  if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
+    || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
+      || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
+    return { failure: fail('invalid_arguments', 'UI 绑定必须是至多 20 个安全投影路径') };
+  const digest = v4Digest({ ...asset, digest: undefined });
+  if (asset.digest !== undefined && asset.digest !== digest) return { failure: fail('asset_digest_mismatch', 'UI 资产摘要不匹配') };
+  return { asset: { ...asset, digest } };
+}
+
+/** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
+export async function actionManageV3(db, owner, input) {
+  if (!v4Id(input?.campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const campaignId = input.campaignId;
+  const op = input.op;
+  const operations = new Set(['publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'listConfigs', 'listAssets']);
+  if (!operations.has(op)) return fail('invalid_arguments', '未知的 action_manage 操作');
+
+  if (op === 'listConfigs' || op === 'listAssets') {
+    const kind = op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
+    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
+      owner, kind, `${campaignId}:%`).all();
+    return ok({ items: rows.results.map(row => {
+      const value = decode(row.value);
+      return { key: row.key, version: value.version, digest: value.digest, ...(op === 'listConfigs'
+        ? { actionId: value.actionId, ruleKind: value.rule?.kind }
+        : { assetId: value.assetId, surface: value.surface }) };
+    }) });
+  }
+
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
+  const at = new Date().toISOString();
+  try {
+    if (op === 'publishConfig') {
+      const checked = validateActionConfig(input.config);
+      if (checked.failure) return checked.failure;
+      const config = checked.config;
+      if (config.campaignId !== campaignId) return fail('scope_mismatch', '配置 campaignId 与目标不一致');
+      const key = `${campaignId}:${config.actionId}:${config.version}`;
+      const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionConfig, key).first();
+      if (prior) return decode(prior.value).digest === config.digest
+        ? ok({ actionId: config.actionId, version: config.version, digest: config.digest, duplicate: true })
+        : fail('config_version_conflict', '同版本配置内容不可变');
+      await db.batch([
+        authority.statement,
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionConfig, key, encode(config))
+      ]);
+      return ok({ actionId: config.actionId, version: config.version, digest: config.digest, duplicate: false, at });
+    }
+    if (op === 'publishAsset') {
+      const checked = validateUiAsset(input.asset);
+      if (checked.failure) return checked.failure;
+      const asset = checked.asset;
+      const key = `${campaignId}:${asset.assetId}:${asset.version}`;
+      const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiAsset, key).first();
+      if (prior) return decode(prior.value).digest === asset.digest
+        ? ok({ assetId: asset.assetId, version: asset.version, digest: asset.digest, duplicate: true })
+        : fail('asset_version_conflict', '同版本 UI 资产内容不可变');
+      await db.batch([
+        authority.statement,
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.uiAsset, key, encode(asset))
+      ]);
+      return ok({ assetId: asset.assetId, version: asset.version, digest: asset.digest, duplicate: false, at });
+    }
+    if (op === 'activateConfig') {
+      if (!v4Id(input.actionId, 64) || !v4Version(input.version)) return fail('invalid_arguments', 'actionId/version 无效');
+      const key = `${campaignId}:${input.actionId}:${input.version}`;
+      const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionConfig, key).first();
+      if (!row) return fail('action_config_not_found', 'Action 配置版本不存在');
+      const config = decode(row.value);
+      if (config.campaignId !== campaignId || config.actionId !== input.actionId) return fail('scope_mismatch', '配置作用域不一致');
+      const activeKey = `${campaignId}:${input.actionId}`;
+      const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
+      if (active && decode(active.value).version === input.version)
+        return ok({ actionId: input.actionId, version: input.version, digest: config.digest, duplicate: true });
+      await db.batch([
+        authority.statement,
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionActive, activeKey,
+          encode({ version: input.version, digest: config.digest, at }))
+      ]);
+      return ok({ actionId: input.actionId, version: input.version, digest: config.digest, duplicate: false, at });
+    }
+    if (!v4Id(input.assetId, 64) || !v4Version(input.version) || !v4Id(input.surface, 32))
+      return fail('invalid_arguments', 'assetId/version/surface 无效');
+    const key = `${campaignId}:${input.assetId}:${input.version}`;
+    const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiAsset, key).first();
+    if (!row) return fail('ui_asset_not_found', 'UI 资产版本不存在');
+    const asset = decode(row.value);
+    if (asset.assetId !== input.assetId || asset.surface !== input.surface) return fail('scope_mismatch', 'UI 资产作用域不一致');
+    const activeKey = `${campaignId}:${input.surface}`;
+    const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiActive, activeKey).first();
+    if (active && decode(active.value).version === input.version)
+      return ok({ assetId: input.assetId, version: input.version, surface: input.surface, digest: asset.digest, duplicate: true });
+    await db.batch([
+      authority.statement,
+      advanceHeadStatement(db, owner),
+      q(db, 'DELETE FROM noa_v3_cas_guard'),
+      q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.uiActive, activeKey,
+        encode({ assetId: input.assetId, version: input.version, digest: asset.digest, at }))
+    ]);
+    return ok({ assetId: input.assetId, version: input.version, surface: input.surface, digest: asset.digest, duplicate: false, at });
+  } catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+      return authorityRaceFailure(db, owner, authority, fail('concurrent_write', '配置发布期间权威状态变化'));
+    throw error;
+  }
+}
+
+async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
+  const activeKey = `${campaignId}:${actionId}`;
+  const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
+  if (!active) return { failure: fail('action_config_not_active', 'Action 没有已激活配置') };
+  const pointer = decode(active.value);
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.actionConfig, `${campaignId}:${actionId}:${pointer.version}`).first();
+  if (!row) return { failure: fail('action_config_not_found', '已激活的 Action 配置缺失') };
+  const config = decode(row.value);
+  if (config.version !== pointer.version || config.digest !== pointer.digest)
+    return { failure: fail('action_config_integrity', '已激活配置摘要不一致') };
+  return { config };
+}
+
+/**
+ * One business intent, one atomic commit. No runtime_execute → event_commit
+ * split: RNG cursor, state delta, event, receipt and UI binding are committed
+ * in the same D1 batch under the V3 authority fence and scope CAS.
+ */
+export async function actionExecuteV3(db, owner, input) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  if (!v4Id(input.actionId, 64)) return fail('invalid_arguments', 'actionId 无效');
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)
+    return fail('invalid_arguments', 'action_execute 必须显式提供 expectedRevision');
+  if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
+  if (!isObject(input.params) || !v4Id(input.params.matchId, 64)
+    || (input.params.opponentId !== undefined && !v4Id(input.params.opponentId, 64)))
+    return fail('invalid_arguments', 'params.matchId 无效');
+
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
+  const { campaignId, worldlineId, actionId, idempotencyKey, params } = input;
+  const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
+  if (prior?.error) return prior.error;
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
+  }
+
+  const resolved = await resolveActiveActionConfig(db, owner, campaignId, actionId);
+  if (resolved.failure) return resolved.failure;
+  const config = resolved.config;
+  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+  if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if (revisionRow.revision !== input.expectedRevision)
+    return fail('revision_conflict', 'revision 不匹配', { actual: revisionRow.revision });
+  const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
+  if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
+  if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
+  const actorState = state.actors?.[owner];
+  if (!isObject(actorState)) return fail('actor_not_found', '执行者状态不存在');
+  const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
+  if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行者技能值无效');
+  const tag = String(actorState[config.rule.tagKey] ?? '');
+  const adjustedSkill = skill + Number(config.rule.bonusByTag[tag] ?? 0);
+  const roll = deterministicRoll({ skill: adjustedSkill, difficulty: config.rule.difficulty, seed: state.rng.seed, cursor: state.rng.cursor });
+
+  const matchId = params.matchId;
+  const extension = isObject(state.extension) ? state.extension : {};
+  const v4 = isObject(extension.v4) ? extension.v4 : {};
+  const gods = isObject(v4.gods) ? v4.gods : {};
+  const matches = isObject(gods.matches) ? gods.matches : {};
+  const previousMatch = isObject(matches[matchId]) ? structuredClone(matches[matchId]) : null;
+  const match = previousMatch ?? { matchId, score: { player: 0, opponent: 0 }, turn: 0, history: [] };
+  if (!v4Int(match.turn, 0, config.rule.maxTurns - 1)) return fail('match_turn_invalid', '比赛回合状态无效');
+  const outcome = roll.success ? 'WIN' : 'LOSS';
+  const scoreDelta = roll.success ? config.rule.winScore : -config.rule.lossScore;
+  const nextState = structuredClone(state);
+  const nextExtension = isObject(nextState.extension) ? nextState.extension : {};
+  const nextV4 = isObject(nextExtension.v4) ? nextExtension.v4 : {};
+  const nextGods = isObject(nextV4.gods) ? nextV4.gods : {};
+  const nextMatches = isObject(nextGods.matches) ? nextGods.matches : {};
+  const nextMatch = structuredClone(match);
+  nextMatch.score = { player: Number(match.score?.player ?? 0) + (roll.success ? config.rule.winScore : 0),
+    opponent: Number(match.score?.opponent ?? 0) + (roll.success ? 0 : config.rule.lossScore) };
+  nextMatch.turn = match.turn + 1;
+  nextMatch.history = [...(Array.isArray(match.history) ? match.history : []),
+    { key: idempotencyKey, at: new Date().toISOString(), outcome, roll: roll.value, configVersion: config.version }].slice(-config.rule.historyLimit);
+  nextMatches[matchId] = nextMatch;
+  nextGods.matches = nextMatches;
+  nextGods.activeMatchId = matchId;
+  nextGods.pendingDecisionId = null;
+  nextV4.gods = nextGods;
+  nextExtension.v4 = nextV4;
+  nextState.extension = nextExtension;
+  nextState.rng.cursor = roll.cursor + 1;
+  nextState.revision = state.revision + 1;
+  nextState.updatedAt = new Date().toISOString();
+
+  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
+  const version = head.version + 1;
+  const eventId = `v4-action-${hashText(txKey).slice(0, 12)}`;
+  const receiptId = `v4receipt-${hashText(txKey).slice(0, 12)}`;
+  const fingerprint = requestFingerprint(input);
+  const receipt = {
+    id: receiptId, op: 'action_execute', status: 'applied', actor: owner, at: nextState.updatedAt,
+    campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
+    configDigest: config.digest, appliedRevision: nextState.revision, outcome, rollValue: roll.value,
+    rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint }))
+  };
+  const projection = {
+    surface: config.ui.surface, assetId: config.ui.assetId, assetVersion: config.ui.assetVersion,
+    matchId, score: nextMatch.score, turn: nextMatch.turn, outcome, scoreDelta,
+    configVersion: config.version, configDigest: config.digest
+  };
+  const event = {
+    id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
+    actionId, matchId, actor: owner, configVersion: config.version, configDigest: config.digest,
+    roll: { value: roll.value, threshold: roll.threshold, success: roll.success, cursor: roll.cursor, nextCursor: nextState.rng.cursor },
+    outcome, scoreDelta, skill: adjustedSkill, difficulty: config.rule.difficulty,
+    delta: { [`extension.v4.gods.matches.${matchId}`]: { before: previousMatch, after: nextMatch } },
+    projection
+  };
+  const result = { event, roll, outcome, projection, revision: nextState.revision };
+  const txBody = { receipt, result, fingerprint };
+  const statements = [
+    authority.statement,
+    scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revisionRow)),
+    advanceHeadStatement(db, owner),
+    q(db, 'DELETE FROM noa_v3_cas_guard'),
+    q(db, 'INSERT INTO noa_v3_rng VALUES (?,?,?,?,?)', owner, receiptId, eventId, 0, encode({ receipt, result: { roll, event } })),
+    q(db, 'INSERT INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId, eventId, revisionRow.revision, encode(event), hashText(encode(event))),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId, worldlineId, revisionRow.revision, fingerprint, encode(txBody)),
+    q(db, `UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
+      nextState.revision, nextState.rng.cursor, hashText(encode(nextState)), owner, campaignId, worldlineId),
+    q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionLast,
+      `${campaignId}:${worldlineId}:${projection.surface}`,
+      encode({ receiptId, eventId, revision: nextState.revision, assetId: projection.assetId,
+        assetVersion: projection.assetVersion, surface: projection.surface, at: receipt.at }))
+  ];
+  const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }),
+    batch: async collected => { statements.push(...collected); return []; } };
+  await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);
+  try { await db.batch(statements); }
+  catch (error) {
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+      return authorityRaceFailure(db, owner, authority, fail('concurrent_write', 'Action 执行期间作用域权威已变化'));
+    throw error;
+  }
+  return ok({ ...result, receipt });
+}
+
+/** Read-only UI projection. First cut is GM/owner scoped; it never writes state or RNG. */
+export async function uiViewV3(db, owner, input) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  if (!v4Id(input.surface, 32)) return fail('invalid_arguments', 'surface 无效');
+  const { campaignId, worldlineId, surface } = input;
+  let receiptId = input.receiptId;
+  if (receiptId !== undefined && !v4Id(receiptId, 128)) return fail('invalid_arguments', 'receiptId 无效');
+  if (!receiptId) {
+    const last = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, V4_INDEX.actionLast, `${campaignId}:${worldlineId}:${surface}`).first();
+    if (!last) return fail('ui_binding_not_found', '该投影尚无已提交的 Action 绑定');
+    receiptId = decode(last.value).receiptId;
+  }
+  const tx = await q(db, `SELECT body FROM noa_v3_tx WHERE owner_id=? AND receipt_id=? AND worldline_id=?
+    AND json_extract(body,'$.receipt.campaignId')=?`, owner, receiptId, worldlineId, campaignId).first();
+  if (!tx) return fail('ui_binding_not_found', '找不到对应 Action 回执');
+  const stored = decode(tx.body);
+  const projection = stored.result?.projection;
+  if (!projection || projection.surface !== surface) return fail('ui_binding_mismatch', '回执与投影 surface 不一致');
+  const assetRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.uiAsset, `${campaignId}:${projection.assetId}:${projection.assetVersion}`).first();
+  if (!assetRow) return fail('ui_asset_not_found', '回执引用的 UI 资产版本不存在');
+  const asset = decode(assetRow.value);
+  const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
+  const viewData = {
+    receipt: stored.receipt,
+    action: stored.result?.event ?? null,
+    match: state.extension?.v4?.gods?.matches?.[projection.matchId] ?? null
+  };
+  const bindings = asset.bindings.map(binding => {
+    const segments = parseProjectPath(binding.path);
+    const read = segments ? readProjectPath(viewData, segments) : null;
+    return { id: binding.id, path: binding.path, label: binding.label ?? null, found: Boolean(read?.found), value: read?.found ? read.value : null };
+  });
+  return ok({
+    asset: { assetId: asset.assetId, version: asset.version, surface: asset.surface, format: asset.format,
+      html: asset.html, digest: asset.digest },
+    bindings, projection, viewData,
+    receiptId, revision: stored.receipt?.appliedRevision ?? null
+  });
+}
+/* -------------------------------------------------------------------------- *
+ * NOA V4 Worldline slice — Epic restart (§4.2 supplement).
+ *
+ * This is intentionally separate from the GODS Action first cut. The library
+ * owns versioned world-setting documents; an approved template owns the opening
+ * state. Restart never reads the source worldline, never copies its flags, and
+ * publishes the target scope (state components, memory, RNG, receipt and
+ * setting binding) in one D1 batch. A missing template/ref/hash is a hard fail.
+ * -------------------------------------------------------------------------- */
+
+const V4_LIBRARY_DOC_SCHEMA = 'noa-v4-library-document/v1';
+const V4_WORLDLINE_TEMPLATE_SCHEMA = 'noa-v4-worldline-template/v1';
+const V4_SETTING_SECTIONS = Object.freeze(['worldBible', 'axioms', 'prehistory', 'archetypes', 'factions', 'secrets']);
+const V4_WORLDLINE_INDEX = Object.freeze({
+  libraryDoc: 'v4.worldline.library',
+  template: 'v4.worldline.template',
+  binding: 'v4.worldline.settingBinding'
+});
+const V4_TEMPLATE_REF_KINDS = Object.freeze({
+  actionConfig: V4_INDEX.actionConfig,
+  uiAsset: V4_INDEX.uiAsset,
+  libraryDoc: V4_WORLDLINE_INDEX.libraryDoc
+});
+const V4_TEMPLATE_STATE_FIELDS = Object.freeze([
+  'actors', 'inventory', 'resources', 'quests', 'flags', 'extension',
+  'clock', 'scene', 'pendingEvents', 'entities', 'relations', 'episodes'
+]);
+const V4_TEMPLATE_MEMORY_KINDS = Object.freeze(['entities', 'relations', 'episodes']);
+
+const v4Sha = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const v4Ref = value => isObject(value)
+  && v4Keys(value, ['documentId', 'version', 'digest'])
+  && v4Id(value.documentId, 64) && v4Version(value.version) && v4Sha(value.digest);
+const v4Refs = (value, limit = 32) => Array.isArray(value) && value.length <= limit && value.every(v4Ref);
+const v4Viewer = value => value === '*' || v4Id(value, 64);
+const v4BoundJson = value => typeof value === 'string' && value.length <= 65536;
+const v4Iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+function validateLibraryDocument(document) {
+  if (!v4Keys(document, ['schema', 'campaignId', 'documentId', 'kind', 'version', 'visibility', 'title', 'content', 'digest']))
+    return { failure: fail('invalid_arguments', '图书馆文档含未知字段或不是对象') };
+  if (document.schema !== V4_LIBRARY_DOC_SCHEMA) return { failure: fail('invalid_arguments', '图书馆文档 schema 不支持') };
+  if (!v4Id(document.campaignId, 64) || !v4Id(document.documentId, 64) || !v4Id(document.kind, 32))
+    return { failure: fail('invalid_arguments', '图书馆文档标识无效') };
+  if (!V4_SETTING_SECTIONS.includes(document.kind)) return { failure: fail('invalid_arguments', '图书馆文档类型未登记') };
+  if (!v4Version(document.version)) return { failure: fail('invalid_arguments', '图书馆文档版本无效') };
+  if (!['public', 'gm'].includes(document.visibility)) return { failure: fail('invalid_arguments', 'visibility 仅支持 public/gm') };
+  if (typeof document.title !== 'string' || document.title.length > 200 || !v4BoundJson(encode(document.content)))
+    return { failure: fail('invalid_arguments', '图书馆文档标题或正文超限') };
+  const digest = v4Digest({ ...document, digest: undefined });
+  if (document.digest !== undefined && document.digest !== digest)
+    return { failure: fail('document_digest_mismatch', '图书馆文档摘要不匹配') };
+  return { document: { ...document, digest } };
+}
+
+function validateTemplateInitial(initial) {
+  if (!v4Keys(initial, V4_TEMPLATE_STATE_FIELDS))
+    return { failure: fail('invalid_arguments', '开局模板初始字段含未知项') };
+  for (const [key, value] of Object.entries(initial)) {
+    const bytes = encode(value).length;
+    if (bytes > 262144) return { failure: fail('invalid_arguments', `模板字段 ${key} 超出有界大小`) };
+  }
+  if (initial.actors !== undefined && (!isObject(initial.actors) || Array.isArray(initial.actors)
+      || Object.keys(initial.actors).length > 64 || Object.entries(initial.actors).some(([key, value]) => !v4Id(key, 64) || !isObject(value))))
+    return { failure: fail('invalid_arguments', '初始人物属性必须是有界对象映射') };
+  for (const key of ['inventory', 'quests', 'pendingEvents']) {
+    if (initial[key] !== undefined && (!Array.isArray(initial[key]) || initial[key].length > 128
+        || initial[key].some(item => !isObject(item))))
+      return { failure: fail('invalid_arguments', `${key} 必须是有界对象数组`) };
+  }
+  for (const key of ['resources', 'flags', 'extension']) {
+    if (initial[key] !== undefined && (!isObject(initial[key]) || Array.isArray(initial[key])))
+      return { failure: fail('invalid_arguments', `${key} 必须是对象`) };
+  }
+  if (initial.flags !== undefined && Object.keys(initial.flags).length > 64)
+    return { failure: fail('invalid_arguments', '初始 flags 不得超过 64 项') };
+  if (initial.clock !== undefined && (!isObject(initial.clock) || Array.isArray(initial.clock)
+      || Object.keys(initial.clock).some(key => !['turn', 'date', 'period'].includes(key))))
+    return { failure: fail('invalid_arguments', '初始时钟字段不受支持') };
+  if (initial.scene !== undefined && (typeof initial.scene !== 'string' || initial.scene.length > 500))
+    return { failure: fail('invalid_arguments', '初始场景超长') };
+  for (const kind of V4_TEMPLATE_MEMORY_KINDS) {
+    const rows = initial[kind];
+    if (rows === undefined) continue;
+    if (!Array.isArray(rows) || rows.length > 64 || rows.some(row => !isObject(row) || !v4Id(row.id, 64)))
+      return { failure: fail('invalid_arguments', `${kind} 必须是有界且带 id 的数组`) };
+    if (rows.some(row => row.knownBy !== undefined
+        && (!Array.isArray(row.knownBy) || row.knownBy.length > 32 || row.knownBy.some(viewer => !v4Viewer(viewer)))))
+      return { failure: fail('invalid_arguments', `${kind}.knownBy 必须是受控视角列表`) };
+    if (kind === 'relations' && rows.some(row => !v4Id(row.subject, 64) || !v4Id(row.object, 64)))
+      return { failure: fail('invalid_arguments', '初始关系缺少有效端点') };
+  }
+  return { initial };
+}
+
+function validateWorldlineTemplate(template) {
+  if (!v4Keys(template, ['schema', 'campaignId', 'templateId', 'version', 'worldId', 'title',
+    'approvedBy', 'approvedAt', 'settingRefs', 'initial', 'requiredRefs', 'digest']))
+    return { failure: fail('invalid_arguments', '开局模板含未知字段或不是对象') };
+  if (template.schema !== V4_WORLDLINE_TEMPLATE_SCHEMA) return { failure: fail('invalid_arguments', '开局模板 schema 不支持') };
+  if (!v4Id(template.campaignId, 64) || !v4Id(template.templateId, 64) || !v4Id(template.worldId, 64))
+    return { failure: fail('invalid_arguments', '开局模板标识无效') };
+  if (!v4Version(template.version)) return { failure: fail('invalid_arguments', '开局模板版本无效') };
+  if (typeof template.title !== 'string' || !template.title.trim() || template.title.length > 120)
+    return { failure: fail('invalid_arguments', '开局模板标题无效') };
+  if (!v4Id(template.approvedBy, 64) || !v4Iso(template.approvedAt))
+    return { failure: fail('invalid_arguments', '开局模板缺少作者确认信息') };
+  if (!isObject(template.settingRefs) || !v4Keys(template.settingRefs, V4_SETTING_SECTIONS)
+      || !v4Ref(template.settingRefs.worldBible)
+      || V4_SETTING_SECTIONS.slice(1).some(section => !v4Refs(template.settingRefs[section])))
+    return { failure: fail('invalid_arguments', '设定清单必须逐节引用已版本化的图书馆文档') };
+  if (!Array.isArray(template.requiredRefs) || template.requiredRefs.length > 20
+      || template.requiredRefs.some(ref => !isObject(ref) || !v4Keys(ref, ['kind', 'key', 'version', 'digest'])
+        || !Object.hasOwn(V4_TEMPLATE_REF_KINDS, ref.kind) || typeof ref.key !== 'string'
+        || !ref.key.startsWith(`${template.campaignId}:`) || !v4Version(ref.version) || !v4Sha(ref.digest)))
+    return { failure: fail('invalid_arguments', '必需引用列表无效') };
+  const initial = validateTemplateInitial(template.initial);
+  if (initial.failure) return initial;
+  const digest = v4Digest({ ...template, digest: undefined });
+  if (template.digest !== undefined && template.digest !== digest)
+    return { failure: fail('template_digest_mismatch', '开局模板摘要不匹配') };
+  return { template: { ...template, digest } };
+}
+
+async function resolveLibraryDocument(db, owner, campaignId, ref) {
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_WORLDLINE_INDEX.libraryDoc, `${campaignId}:${ref.documentId}:${ref.version}`).first();
+  if (!row) return { error: fail('setting_ref_missing', '设定引用不存在', { documentId: ref.documentId, version: ref.version }) };
+  let document;
+  try { document = decode(row.value); } catch { return { error: fail('setting_ref_integrity', '设定引用不可解析') }; }
+  if (document.campaignId !== campaignId || document.documentId !== ref.documentId
+      || document.version !== ref.version || document.digest !== ref.digest)
+    return { error: fail('setting_ref_digest_mismatch', '设定引用摘要不匹配', { documentId: ref.documentId }) };
+  return { document };
+}
+
+async function resolveWorldlineSettingDocs(db, owner, campaignId, refs, includeGm) {
+  const sections = {};
+  for (const section of V4_SETTING_SECTIONS) {
+    const list = section === 'worldBible' ? [refs.worldBible] : refs[section];
+    const resolved = [];
+    for (const ref of list) {
+      const found = await resolveLibraryDocument(db, owner, campaignId, ref);
+      if (found.error) return found;
+      if (found.document.visibility === 'gm' && !includeGm) continue;
+      resolved.push({
+        documentId: found.document.documentId, kind: found.document.kind, version: found.document.version,
+        visibility: found.document.visibility, title: found.document.title, digest: found.document.digest,
+        content: structuredClone(found.document.content)
+      });
+    }
+    sections[section] = resolved;
+  }
+  return { sections };
+}
+
+async function verifyWorldlineTemplateRefs(db, owner, template) {
+  for (const ref of template.requiredRefs) {
+    const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, V4_TEMPLATE_REF_KINDS[ref.kind], ref.key).first();
+    if (!row) return fail('template_ref_missing', '开局模板必需引用缺失', { key: ref.key });
+    let value;
+    try { value = decode(row.value); } catch { return fail('template_ref_integrity', '开局模板必需引用不可解析'); }
+    if (value?.version !== ref.version || value?.digest !== ref.digest)
+      return fail('template_ref_digest_mismatch', '开局模板必需引用摘要不匹配', { key: ref.key });
+  }
+  const setting = await resolveWorldlineSettingDocs(db, owner, template.campaignId, template.settingRefs, true);
+  if (setting.error) return setting.error;
+  return null;
+}
+
+/** Author/owner only. Library documents and templates are immutable at a version. */
+export async function worldlineManageV3(db, owner, input = {}) {
+  const campaignId = input?.campaignId;
+  if (!v4Id(campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const op = input.op;
+  if (!['publishSettingDocument', 'publishTemplate', 'listTemplates'].includes(op))
+    return fail('invalid_arguments', '未知的 worldline_manage 操作');
+  if (op === 'listTemplates') {
+    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
+      owner, V4_WORLDLINE_INDEX.template, `${campaignId}:%`).all();
+    return ok({ items: rows.results.map(row => decode(row.value)) });
+  }
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
+
+  let kind, key, value;
+  if (op === 'publishSettingDocument') {
+    if (input.document?.campaignId !== campaignId) return fail('invalid_arguments', '文档 campaignId 与请求不一致');
+    const checked = validateLibraryDocument(input.document);
+    if (checked.failure) return checked.failure;
+    const document = { ...checked.document, campaignId };
+    kind = V4_WORLDLINE_INDEX.libraryDoc;
+    key = `${campaignId}:${document.documentId}:${document.version}`;
+    value = document;
+  } else {
+    if (input.template?.campaignId !== campaignId) return fail('invalid_arguments', '模板 campaignId 与请求不一致');
+    const checked = validateWorldlineTemplate(input.template);
+    if (checked.failure) return checked.failure;
+    const template = { ...checked.template, campaignId };
+    const refs = await verifyWorldlineTemplateRefs(db, owner, template);
+    if (refs) return refs;
+    kind = V4_WORLDLINE_INDEX.template;
+    key = `${campaignId}:${template.templateId}:${template.version}`;
+    value = template;
+  }
+  const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, kind, key).first();
+  if (prior) {
+    const stored = decode(prior.value);
+    return v4Digest(stored) === v4Digest(value)
+      ? ok({ ...value, duplicate: true })
+      : fail('version_conflict', '同一版本已绑定其他内容，禁止覆盖');
+  }
+  const statements = [
+    authority.statement,
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT (SELECT count(*) FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?)=0', owner, kind, key),
+    q(db, 'DELETE FROM noa_v3_cas_guard'),
+    q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, kind, key, encode(value))
+  ];
+  try { await db.batch(statements); }
+  catch (error) {
+    if (/UNIQUE constraint failed: noa_v3_index/.test(String(error?.message ?? '')))
+      return fail('version_conflict', '同一版本已被并发发布');
+    throw error;
+  }
+  return ok(value);
+}
+
+/** Read-only projection of a line's version-bound library setting, filtered by visibility. */
+export async function worldlineSettingViewV3(db, owner, input = {}) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  const { campaignId, worldlineId } = input;
+  const includeGm = input.viewer === 'gm';
+  if (input.viewer !== undefined && !['gm', 'player'].includes(input.viewer))
+    return fail('invalid_arguments', 'viewer 仅支持 gm/player');
+  const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
+  if (!state?.revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  let bindingRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_WORLDLINE_INDEX.binding, `${campaignId}:${worldlineId}`).first();
+  let legacy = Boolean(input.legacyWorldBible);
+  if (!bindingRow && input.legacyWorldBible) {
+    const pointer = state.flags?.worldBible;
+    const ref = pointer?.template ?? pointer?.ref?.template ?? pointer;
+    if (ref?.templateId && v4Version(ref.version) && v4Sha(ref.digest)) {
+      bindingRow = { value: encode({ templateId: ref.templateId, version: ref.version, digest: ref.digest }) };
+      legacy = true;
+    }
+  }
+  if (!bindingRow) return fail('setting_not_bound', '该世界线尚未绑定已确认的设定版本');
+  let binding;
+  try { binding = decode(bindingRow.value); } catch { return fail('setting_binding_integrity', '设定绑定不可解析'); }
+  if (binding.campaignId && binding.campaignId !== campaignId) return fail('scope_mismatch', '设定绑定属于其他 Campaign');
+  const templateRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_WORLDLINE_INDEX.template, `${campaignId}:${binding.templateId}:${binding.version}`).first();
+  if (!templateRow) return fail('template_not_found', '设定绑定引用的模板不存在');
+  let template;
+  try { template = decode(templateRow.value); } catch { return fail('template_integrity', '模板不可解析'); }
+  const checked = validateWorldlineTemplate(template);
+  if (checked.failure) return checked.failure;
+  if (checked.template.digest !== binding.digest)
+    return fail('template_digest_mismatch', '设定绑定摘要与模板不一致');
+  if (input.legacyWorldBible) {
+    const pointer = state.flags?.worldBible?.template;
+    if (!pointer || pointer.version !== binding.version || pointer.digest !== binding.digest)
+      return fail('world_bible_pointer_mismatch', 'flags.worldBible 未解析到目标线绑定的模板版本');
+  }
+  const setting = await resolveWorldlineSettingDocs(db, owner, campaignId, checked.template.settingRefs, includeGm);
+  if (setting.error) return setting.error;
+  return ok({
+    campaignId, worldlineId, viewer: input.viewer ?? 'player',
+    template: {
+      templateId: template.templateId, version: template.version, digest: template.digest,
+      approvedBy: template.approvedBy, approvedAt: template.approvedAt
+    },
+    worldBibleRef: template.settingRefs.worldBible,
+    sections: setting.sections,
+    legacyRead: legacy ? { source: 'flags.worldBible', version: binding.version, digest: binding.digest } : null
+  });
+}
+
+function worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, template, version) {
+  const statements = [];
+  const families = { entities: 'entity', relations: 'relation', episodes: 'episode' };
+  for (const group of V4_TEMPLATE_MEMORY_KINDS) {
+    const kind = families[group];
+    for (const row of template.initial[group] ?? []) {
+      const value = { ...structuredClone(row), campaignId, worldlineId };
+      statements.push(putDocStatement(db, owner, wfamily(kind, campaignId, worldlineId), row.id, value, version));
+      statements.push(q(db, 'INSERT INTO noa_v3_memory_order VALUES (?,?,?,?,?,?)',
+        owner, campaignId, worldlineId, kind, row.id, (template.initial[group] ?? []).indexOf(row)));
+      statements.push(q(db, `INSERT INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(owner_id,campaign_id,worldline_id,index_name,index_key) DO NOTHING`,
+        owner, campaignId, worldlineId, 'memory.tier', `${localTier(row, kind)}:${kind}:${row.id}`, row.id, kind, row.id));
+      for (const viewer of row.knownBy ?? []) {
+        statements.push(q(db, `INSERT INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)
+          ON CONFLICT(owner_id,campaign_id,worldline_id,index_name,index_key) DO NOTHING`,
+          owner, campaignId, worldlineId, 'memory.known', `${viewer}:${kind}:${row.id}`, row.id, kind, row.id));
+      }
+      statements.push(...memoryIndexStatements(db, owner, campaignId, worldlineId, kind, row));
+      if (kind === 'relation') {
+        statements.push(q(db, `INSERT INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)
+          ON CONFLICT(owner_id,campaign_id,worldline_id,index_name,index_key) DO NOTHING`,
+          owner, campaignId, worldlineId, 'memory.edge', row.subject, row.object, kind, row.id));
+        statements.push(q(db, `INSERT INTO noa_v3_component_index VALUES (?,?,?,?,?,?,?,?)
+          ON CONFLICT(owner_id,campaign_id,worldline_id,index_name,index_key) DO NOTHING`,
+          owner, campaignId, worldlineId, 'memory.edge.reverse', row.object, row.subject, kind, row.id));
+        statements.push(q(db, 'INSERT OR IGNORE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)',
+          owner, campaignId, worldlineId, row.subject, row.object, row.id, 'forward'));
+        statements.push(q(db, 'INSERT OR IGNORE INTO noa_v3_adjacency VALUES (?,?,?,?,?,?,?)',
+          owner, campaignId, worldlineId, row.object, row.subject, row.id, 'reverse'));
+      }
+    }
+  }
+  return statements;
+}
+
+/**
+ * One business intent, one D1 batch. The source worldline is never read.
+ * Target scope absence, head version, authority state and template integrity are
+ * asserted inside the batch; failed creation leaves no visible half-line.
+ */
+export async function worldlineRestartV3(db, owner, input = {}) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  const { campaignId, worldlineId } = input;
+  if (!v4Id(input.templateId, 64) || !v4Version(input.templateVersion) || !v4Sha(input.templateDigest))
+    return fail('invalid_arguments', '必须显式提供模板 ID、版本与摘要');
+  if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
+  if (input.rngSeed !== undefined && (!Number.isSafeInteger(input.rngSeed) || input.rngSeed < 0))
+    return fail('invalid_arguments', 'rngSeed 必须是非负安全整数');
+  const authority = await writableAuthority(db, owner);
+  if (authority.failure) return authority.failure;
+
+  const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
+  const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, input.idempotencyKey), { campaignId, worldlineId });
+  if (prior?.error) return prior.error;
+  if (prior) {
+    const stored = decode(prior.body);
+    if (stored.receipt?.campaignId && stored.receipt.campaignId !== campaignId) return fail('scope_mismatch', '幂等键属于其他 Campaign');
+    const conflict = assertSameFingerprint(prior, input);
+    if (conflict) return conflict;
+    return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
+  }
+
+  const templateKey = `${campaignId}:${input.templateId}:${input.templateVersion}`;
+  const templateRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_WORLDLINE_INDEX.template, templateKey).first();
+  if (!templateRow) return fail('template_not_found', '开局模板不存在');
+  let template;
+  try { template = decode(templateRow.value); } catch { return fail('template_integrity', '开局模板不可解析'); }
+  const checked = validateWorldlineTemplate(template);
+  if (checked.failure) return checked.failure;
+  if (checked.template.digest !== input.templateDigest)
+    return fail('template_digest_mismatch', '开局模板摘要与请求不一致');
+  const refs = await verifyWorldlineTemplateRefs(db, owner, checked.template);
+  if (refs) return refs;
+
+  const existing = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+    owner, campaignId, worldlineId).first();
+  if (existing) return fail('worldline_exists', '目标世界线已存在，禁止覆盖');
+  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
+
+  const at = input.at ?? new Date().toISOString();
+  const seed = input.rngSeed ?? globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+  const templateMeta = {
+    templateId: checked.template.templateId, version: checked.template.version, digest: checked.template.digest,
+    approvedBy: checked.template.approvedBy, approvedAt: checked.template.approvedAt
+  };
+  const flags = { ...structuredClone(checked.template.initial.flags ?? {}), worldBible: {
+    source: 'library', ref: checked.template.settingRefs.worldBible, template: {
+      templateId: templateMeta.templateId, version: templateMeta.version, digest: templateMeta.digest
+    }
+  } };
+  const extension = structuredClone(checked.template.initial.extension ?? {});
+  extension.v4 = {
+    ...(isObject(extension.v4) ? extension.v4 : {}),
+    worldlineRestart: { ...templateMeta, createdAt: at }
+  };
+  const state = {
+    schemaVersion: 1, docId: `state-${campaignId}-${worldlineId}`, worldlineId,
+    worldId: checked.template.worldId, revision: 1, updatedAt: at,
+    rng: { algorithm: 'mulberry32', seed, cursor: 0 },
+    clock: structuredClone(checked.template.initial.clock ?? { turn: 0, date: '', period: 'day' }),
+    actors: structuredClone(checked.template.initial.actors ?? {}),
+    inventory: structuredClone(checked.template.initial.inventory ?? []),
+    resources: structuredClone(checked.template.initial.resources ?? {}),
+    quests: structuredClone(checked.template.initial.quests ?? []),
+    flags, extension
+  };
+  const working = {
+    memoryRevision: 0, scene: checked.template.initial.scene ?? '',
+    pendingEvents: structuredClone(checked.template.initial.pendingEvents ?? []), playerViewer: null
+  };
+  const manifest = {
+    manifestVersion: 1, id: campaignId, title: checked.template.title, worldId: checked.template.worldId,
+    worldlineId, status: 'active', template: templateMeta,
+    paths: {
+      state: `campaigns/${campaignId}/${worldlineId}/state`,
+      entities: `campaigns/${campaignId}/${worldlineId}/entities`,
+      relations: `campaigns/${campaignId}/${worldlineId}/relations`,
+      episodesIndex: `campaigns/${campaignId}/${worldlineId}/episodes/index`,
+      episodesDir: `campaigns/${campaignId}/${worldlineId}/episodes`,
+      journals: `campaigns/${campaignId}/${worldlineId}/journals`,
+      checkpoints: `campaigns/${campaignId}/${worldlineId}/checkpoints`,
+      working: `campaigns/${campaignId}/${worldlineId}/working`
+    }
+  };
+  const version = head.version + 1;
+  const fingerprint = requestFingerprint(input);
+  const eventId = `worldline-restart-${hashText(txKey).slice(0, 12)}`;
+  const receiptId = `worldlinereq-${hashText(txKey).slice(0, 12)}`;
+  const receipt = {
+    id: receiptId, op: 'worldline_restart', status: 'applied', at, actor: input.actor ?? 'gm',
+    campaignId, worldlineId, idempotencyKey: input.idempotencyKey, appliedRevision: 1,
+    templateId: templateMeta.templateId, templateVersion: templateMeta.version, templateDigest: templateMeta.digest,
+    rngSeed: seed, rngCursor: 0, hash: fingerprint
+  };
+  const event = {
+    id: eventId, eventId, kind: 'worldline_restart', status: 'applied', at, actor: input.actor ?? 'gm',
+    campaignId, worldlineId, revision: 1, template: templateMeta, rng: state.rng, receiptId
+  };
+  const result = {
+    campaignId, worldlineId, template: templateMeta, revision: 1, memoryRevision: 0,
+    rng: state.rng, rngCursor: 0, eventId, receiptId, receipt,
+    setting: { source: 'library', worldBibleRef: checked.template.settingRefs.worldBible }
+  };
+
+  const statements = [
+    authority.statement,
+    q(db, `INSERT INTO noa_v3_cas_guard SELECT
+        EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)
+        AND (SELECT count(*) FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=? AND value=?)=1
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_checkpoint_meta WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?
+          AND json_extract(body,'$.receipt.campaignId')=?)`,
+      owner, head.version, owner, V4_WORLDLINE_INDEX.template, templateKey, templateRow.value,
+      owner, campaignId, worldlineId,
+      owner, `*:${campaignId}:${worldlineId}`,
+      owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, campaignId, worldlineId,
+      owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, worldlineId, campaignId),
+    advanceHeadStatement(db, owner),
+    q(db, 'DELETE FROM noa_v3_cas_guard'),
+    putDocStatement(db, owner, wfamily('manifest', campaignId, worldlineId), '', manifest, version),
+    ...putWorkingStatements(db, owner, wfamily('working', campaignId, worldlineId), working, version),
+    q(db, 'INSERT INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)',
+      owner, campaignId, worldlineId, 1, 0, 0, hashText(encode(state))),
+    ...worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, checked.template, version),
+    q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.binding,
+      `${campaignId}:${worldlineId}`, encode({ campaignId, worldlineId, ...templateMeta, receiptId, createdAt: at })),
+    q(db, 'INSERT INTO noa_v3_event VALUES (?,?,?,?,?,?,?)',
+      owner, campaignId, worldlineId, eventId, 0, encode(event), hashText(encode(event))),
+    q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)',
+      owner, eventId, txKey, receiptId, worldlineId, 0, fingerprint, encode({ receipt, result, event, fingerprint }))
+  ];
+  const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }), batch: async collected => { statements.push(...collected); return []; } };
+  await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, {}, state, version, at);
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    const message = String(error?.message ?? '');
+    if (message.includes('CHECK constraint failed: success=1')) {
+      const raced = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+      if (raced) {
+        const stored = decode(raced.body);
+        if (stored.receipt?.campaignId === campaignId && !assertSameFingerprint(raced, input))
+          return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
+      }
+      const target = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+        owner, campaignId, worldlineId).first();
+      return target
+        ? fail('worldline_exists', '目标世界线已被并发创建，禁止覆盖')
+        : fail('concurrent_write', '世界线创建期间权威已变化，拒绝写入');
+    }
+    if (/UNIQUE constraint failed: noa_v3_(revision|doc|index|event|tx|component|collection_item)/.test(message)) {
+      const raced = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+      if (raced && !assertSameFingerprint(raced, input)) {
+        const stored = decode(raced.body);
+        return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
+      }
+      return fail('worldline_exists', '目标世界线或模板版本已被并发创建，禁止覆盖');
+    }
+    throw error;
+  }
+  return ok(result);
+}
 
 export { readDoc, wfamily };
