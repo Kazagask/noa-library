@@ -4,14 +4,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
-import { deterministicRoll, sha256 } from '../packages/core/shared.ts';
+import { deterministicRoll, hashText, sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import {
   promoteV3AndActivate, actionManageV3, worldlineManageV3, worldlineRestartV3, worldlineSettingViewV3,
-  v4IndexKey, v4IndexPrefix
+  checkpointV3, restoreCheckpointV3, v4IndexKey, v4IndexPrefix
 } from '../apps/sites/src/storage-v3.js';
+import { stateFromComponents } from '../apps/sites/src/state-core.js';
 import worker from '../apps/sites/src/worker.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
@@ -67,11 +68,12 @@ async function setup() {
     const json: any = await (await worker.fetch(request, activeEnv, {})).json();
     return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
   };
-  const revision = () => db.prepare(
+  const revision = (worldlineId = WORLD) => db.prepare(
     'SELECT revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?'
-  ).bind(OWNER, CAMPAIGN, WORLD).first();
+  ).bind(OWNER, CAMPAIGN, worldlineId).first();
+  const count = async (sql: string, ...params: any[]) => Number((await db.prepare(sql).bind(...params).first()).n ?? 0);
   return {
-    dir, db, env, revision,
+    dir, db, env, revision, count,
     call: (name: string, args: Record<string, any> = {}, activeEnv = env) => callAs(OWNER, name, args, activeEnv),
     callAs, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); }
   };
@@ -87,26 +89,26 @@ async function publishAssetAndConfig(s: any, asset: any, config: any) {
   return { a, c, ac };
 }
 
-test('IS-01 action config keys isolate colon and LIKE-wildcard campaign/action collisions', async t => {
+test('IS-01 action config keys isolate V3-legal campaigns with colon action ids and LIKE wildcards', async t => {
   const s = await setup();
   t.after(s.close);
   const cases = [
-    { campaignId: 'A:B', actionId: 'C', collision: 'A:B:C:1' },
-    { campaignId: 'A', actionId: 'B:C', collision: 'A:B:C:1' },
-    { campaignId: 'C_A', actionId: 'wild', collision: 'C_A:wild:1' },
-    { campaignId: 'CXA', actionId: 'wild', collision: 'CXA:wild:1' },
-    { campaignId: 'GODS', actionId: 'case', collision: 'GODS:case:1' },
-    { campaignId: 'gods', actionId: 'case', collision: 'gods:case:1' }
+    { campaignId: 'A', actionId: 'B:C' },
+    { campaignId: 'AB', actionId: 'C' },
+    { campaignId: 'C_A', actionId: 'wild' },
+    { campaignId: 'CXA', actionId: 'wild' },
+    { campaignId: 'GODS', actionId: 'case' },
+    { campaignId: 'gods', actionId: 'case' }
   ];
   for (const item of cases) {
     const asset = makeAsset(item.campaignId, `asset-${item.actionId}`);
     const config = makeConfig(item.campaignId, item.actionId, 1, asset);
     await publishAssetAndConfig(s, asset, config);
   }
-  // A config published only in A:B must not be visible when activating A/B:C.
-  const direct = await actionManageV3(s.db, OWNER, { campaignId: 'A', op: 'activateConfig', actionId: 'B:C', version: 2 });
+  // A config published only in A must not be visible when activating AB/B:C.
+  const direct = await actionManageV3(s.db, OWNER, { campaignId: 'AB', op: 'activateConfig', actionId: 'B:C', version: 2 });
   assert.equal(direct.code, 'action_config_not_found');
-  for (const campaignId of ['A:B', 'A', 'C_A', 'CXA', 'GODS', 'gods']) {
+  for (const campaignId of ['A', 'AB', 'C_A', 'CXA', 'GODS', 'gods']) {
     const listed = await actionManageV3(s.db, OWNER, { campaignId, op: 'listConfigs' });
     assert.equal(listed.ok, true, JSON.stringify(listed));
     assert.equal(listed.data.items.length, 1, `${campaignId} 只能看到本作用域配置`);
@@ -114,31 +116,31 @@ test('IS-01 action config keys isolate colon and LIKE-wildcard campaign/action c
   }
 });
 
-test('IS-02 UI asset keys isolate asset-id collisions and list only own campaign', async t => {
+test('IS-02 UI asset keys isolate V3-legal campaigns with colon asset ids and LIKE wildcards', async t => {
   const s = await setup();
   t.after(s.close);
-  const first = makeAsset('A:B', 'C', 1, SURFACE, '<section>scope-A:B</section>');
-  const second = makeAsset('A', 'B:C', 1, SURFACE, '<section>scope-A</section>');
+  const first = makeAsset('A', 'B:C', 1, SURFACE, '<section>scope-A</section>');
+  const second = makeAsset('AB', 'C', 1, SURFACE, '<section>scope-AB</section>');
   const wildcard = makeAsset('C_A', 'asset', 1, SURFACE, '<section>scope-C_A</section>');
   const matched = makeAsset('CXA', 'asset', 1, SURFACE, '<section>scope-CXA</section>');
-  for (const [campaignId, asset] of [['A:B', first], ['A', second], ['C_A', wildcard], ['CXA', matched]] as const) {
+  for (const [campaignId, asset] of [['A', first], ['AB', second], ['C_A', wildcard], ['CXA', matched]] as const) {
     const published = await actionManageV3(s.db, OWNER, { campaignId, op: 'publishAsset', asset });
     assert.equal(published.ok, true, JSON.stringify(published));
     const activated = await actionManageV3(s.db, OWNER, { campaignId, op: 'activateAsset', assetId: asset.assetId, version: 1, surface: SURFACE });
     assert.equal(activated.ok, true, JSON.stringify(activated));
   }
-  const readA = await actionManageV3(s.db, OWNER, { campaignId: 'A', op: 'publishAsset', asset: second });
+  const readA = await actionManageV3(s.db, OWNER, { campaignId: 'A', op: 'publishAsset', asset: first });
   assert.equal(readA.ok, true);
   assert.equal(readA.data.duplicate, true);
   const listedA = await actionManageV3(s.db, OWNER, { campaignId: 'A', op: 'listAssets' });
   assert.equal(listedA.data.items.length, 1);
-  assert.equal(listedA.data.items[0].assetId, second.assetId);
+  assert.equal(listedA.data.items[0].assetId, first.assetId);
   const listedWild = await actionManageV3(s.db, OWNER, { campaignId: 'C_A', op: 'listAssets' });
   assert.equal(listedWild.data.items.length, 1);
   assert.equal(listedWild.data.items[0].assetId, 'asset');
 });
 
-async function publishWorldlineFixture(s: any, campaignId: string, marker: string) {
+async function publishWorldlineFixture(s: any, campaignId: string, marker: string, initial: any = {}) {
   const document = {
     schema: 'noa-v4-library-document/v1', campaignId, documentId: 'world-bible', kind: 'worldBible',
     version: 1, visibility: 'public', title: '世界书', content: { marker }
@@ -156,7 +158,7 @@ async function publishWorldlineFixture(s: any, campaignId: string, marker: strin
     initial: {
       actors: {}, inventory: [], resources: {}, quests: [], flags: {}, extension: {},
       clock: { turn: 0, date: '', period: 'day' }, scene: '开篇', pendingEvents: [],
-      entities: [], relations: [], episodes: []
+      entities: [], relations: [], episodes: [], ...initial
     }
   };
   const publishedTemplate = await worldlineManageV3(s.db, OWNER, { campaignId, op: 'publishTemplate', template });
@@ -164,27 +166,236 @@ async function publishWorldlineFixture(s: any, campaignId: string, marker: strin
   return publishedTemplate.data;
 }
 
-test('IS-03 worldline binding keys isolate colon-colliding campaign/worldline scopes', async t => {
+async function scopeSnapshot(s: any, campaignId: string, worldlineId: string) {
+  const all = async (sql: string, ...params: any[]) => (await s.db.prepare(sql).bind(...params).all()).results;
+  const docs = async (...families: string[]) => all(
+    `SELECT family,slot,version,digest,body FROM noa_v3_doc WHERE owner_id=? AND family IN (${families.map(() => '?').join(',')}) ORDER BY family,slot`,
+    OWNER, ...families);
+  return {
+    manifest: await docs(`manifest:${campaignId}:${worldlineId}`),
+    working: await docs(`working:${campaignId}:${worldlineId}`),
+    memory: await docs(`entity:${campaignId}:${worldlineId}`, `relation:${campaignId}:${worldlineId}`, `episode:${campaignId}:${worldlineId}`),
+    components: await all(
+      'SELECT entity_id,component_type,component_key,digest,body FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=? ORDER BY entity_id,component_type,component_key',
+      OWNER, campaignId, worldlineId),
+    revision: await s.db.prepare(
+      'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?'
+    ).bind(OWNER, campaignId, worldlineId).first(),
+    events: await all(
+      'SELECT event_id,digest,body FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=? ORDER BY event_id',
+      OWNER, campaignId, worldlineId),
+    tx: await all(
+      `SELECT idempotency_key,event_id,receipt_id,body FROM noa_v3_tx WHERE owner_id=? AND worldline_id=? AND json_extract(body,'$.receipt.campaignId')=? ORDER BY idempotency_key`,
+      OWNER, worldlineId, campaignId),
+    checkpoints: await all(
+      'SELECT id,campaign_id,worldline_id,revision,parent_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND campaign_id=? AND worldline_id=? ORDER BY id',
+      OWNER, campaignId, worldlineId)
+  };
+}
+
+test('IS-03 V4 scope identifiers reject V3-unsafe forms before any write', async t => {
   const s = await setup();
   t.after(s.close);
-  const templateA = await publishWorldlineFixture(s, 'W:B', 'campaign-W:B');
-  const templateB = await publishWorldlineFixture(s, 'W', 'campaign-W');
-  const first = await worldlineRestartV3(s.db, OWNER, {
-    campaignId: 'W:B', worldlineId: 'L', templateId: templateA.templateId, templateVersion: 1,
-    templateDigest: templateA.digest, idempotencyKey: 'restart-A', rngSeed: 1
+  const totals = async () => ({
+    index: await s.count('SELECT count(*) n FROM noa_v3_index'),
+    doc: await s.count('SELECT count(*) n FROM noa_v3_doc'),
+    revision: await s.count('SELECT count(*) n FROM noa_v3_revision'),
+    tx: await s.count('SELECT count(*) n FROM noa_v3_tx'),
+    event: await s.count('SELECT count(*) n FROM noa_v3_event')
   });
-  const second = await worldlineRestartV3(s.db, OWNER, {
-    campaignId: 'W', worldlineId: 'B:L', templateId: templateB.templateId, templateVersion: 1,
-    templateDigest: templateB.digest, idempotencyKey: 'restart-B', rngSeed: 2
+
+  const beforePublish = await totals();
+  const badCampaign = 'W:B';
+  const badDoc = {
+    schema: 'noa-v4-library-document/v1', campaignId: badCampaign, documentId: 'world-bible', kind: 'worldBible',
+    version: 1, visibility: 'public', title: '非法作用域', content: { marker: 'bad' }
+  };
+  const published = await worldlineManageV3(s.db, OWNER, {
+    campaignId: badCampaign, op: 'publishSettingDocument', document: badDoc
+  });
+  assert.equal(published.ok, false, JSON.stringify(published));
+  assert.equal(published.code, 'invalid_arguments');
+  assert.deepEqual(await totals(), beforePublish);
+
+  const fixture = await publishWorldlineFixture(s, CAMPAIGN, 'legal-template');
+  const beforeScopeCalls = await totals();
+
+  const badCampaignRestart = await worldlineRestartV3(s.db, OWNER, {
+    campaignId: badCampaign, worldlineId: 'wl-safe', templateId: fixture.templateId, templateVersion: 1,
+    templateDigest: fixture.digest, idempotencyKey: 'bad-campaign-restart', rngSeed: 1
+  });
+  assert.equal(badCampaignRestart.ok, false, JSON.stringify(badCampaignRestart));
+  assert.equal(badCampaignRestart.code, 'invalid_arguments');
+
+  const badWorldlineRestart = await worldlineRestartV3(s.db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: 'B:L', templateId: fixture.templateId, templateVersion: 1,
+    templateDigest: fixture.digest, idempotencyKey: 'bad-worldline-restart', rngSeed: 2
+  });
+  assert.equal(badWorldlineRestart.ok, false, JSON.stringify(badWorldlineRestart));
+  assert.equal(badWorldlineRestart.code, 'invalid_arguments');
+
+  const badView = await worldlineSettingViewV3(s.db, OWNER, { campaignId: CAMPAIGN, worldlineId: 'L', viewer: 'gm' });
+  assert.equal(badView.ok, false, JSON.stringify(badView));
+  assert.equal(badView.code, 'invalid_arguments');
+
+  const badManage = await s.call('action_manage', { campaignId: badCampaign, op: 'listAssets' });
+  assert.equal(badManage.ok, false, JSON.stringify(badManage));
+  assert.equal(badManage.code, 'invalid_arguments');
+
+  const badExecute = await s.call('action_execute', {
+    campaignId: CAMPAIGN, worldlineId: 'L', actionId: ACTION, expectedRevision: REVISION,
+    idempotencyKey: 'bad-scope-execute', params: { matchId: 'bad-match' }
+  });
+  assert.equal(badExecute.ok, false, JSON.stringify(badExecute));
+  assert.equal(badExecute.code, 'invalid_arguments');
+
+  assert.deepEqual(await totals(), beforeScopeCalls);
+});
+
+test('IS-04 legal worldlines isolate V3 docs, state, memory, RNG, events, receipts and checkpoints', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const fixture = await publishWorldlineFixture(s, CAMPAIGN, 'scope-legal', {
+    actors: { NOA: { name: '诺娅', tag: 'STAR', skills: { GODS: 50 } } },
+    entities: [{ id: 'scope-entity', name: '晨星', type: 'person', knownBy: ['*'] }],
+    relations: [{ id: 'scope-relation', subject: 'NOA', object: 'scope-entity', type: 'ally', knownBy: ['*'] }],
+    episodes: [{ id: 'scope-episode', title: '开篇', summary: '初始', at: '', knownBy: ['*'] }]
+  });
+  const lineA = 'wl-scope-a';
+  const lineB = 'wl-scope-b';
+
+  const first = await worldlineRestartV3(s.db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: lineA, templateId: fixture.templateId, templateVersion: 1,
+    templateDigest: fixture.digest, idempotencyKey: 'scope-a', rngSeed: 101
   });
   assert.equal(first.ok, true, JSON.stringify(first));
+  const firstBeforeSecond = await scopeSnapshot(s, CAMPAIGN, lineA);
+
+  const second = await worldlineRestartV3(s.db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: lineB, templateId: fixture.templateId, templateVersion: 1,
+    templateDigest: fixture.digest, idempotencyKey: 'scope-b', rngSeed: 202
+  });
   assert.equal(second.ok, true, JSON.stringify(second));
-  const viewA = await worldlineSettingViewV3(s.db, OWNER, { campaignId: 'W:B', worldlineId: 'L', viewer: 'gm' });
-  const viewB = await worldlineSettingViewV3(s.db, OWNER, { campaignId: 'W', worldlineId: 'B:L', viewer: 'gm' });
-  assert.equal(viewA.ok, true, JSON.stringify(viewA));
-  assert.equal(viewB.ok, true, JSON.stringify(viewB));
-  assert.equal(viewA.data.sections.worldBible[0].content.marker, 'campaign-W:B');
-  assert.equal(viewB.data.sections.worldBible[0].content.marker, 'campaign-W');
+  // Creating the second line must not mutate any authoritative document of the first.
+  assert.deepEqual(await scopeSnapshot(s, CAMPAIGN, lineA), firstBeforeSecond);
+
+  const secondSnapshot = await scopeSnapshot(s, CAMPAIGN, lineB);
+  assert.notDeepEqual(secondSnapshot.manifest, firstBeforeSecond.manifest);
+  assert.notDeepEqual(secondSnapshot.working, firstBeforeSecond.working);
+  assert.notDeepEqual(secondSnapshot.memory, firstBeforeSecond.memory);
+  assert.notDeepEqual(secondSnapshot.events, firstBeforeSecond.events);
+  assert.notDeepEqual(secondSnapshot.tx, firstBeforeSecond.tx);
+
+  const stateA: any = await stateFromComponents(s.db, OWNER, { campaignId: CAMPAIGN, worldlineId: lineA });
+  const stateB: any = await stateFromComponents(s.db, OWNER, { campaignId: CAMPAIGN, worldlineId: lineB });
+  assert.equal(stateA.rng.seed, 101);
+  assert.equal(stateB.rng.seed, 202);
+  assert.equal((await s.revision(lineA)).rng_cursor, 0);
+  assert.equal((await s.revision(lineB)).rng_cursor, 0);
+
+  const sharedEventId = 'scope-shared-event';
+  const sharedIdem = 'scope-shared-idem';
+  const commitA = await s.call('event_commit', {
+    campaignId: CAMPAIGN, worldlineId: lineA, eventId: sharedEventId, idempotencyKey: sharedIdem,
+    expectedRevision: 1, statePatch: {
+      flags: { scope: 'A' },
+      extension: { business: { chat_groups: [{ name: '作用域组', group_alias: 'scope', restored_members: [], confirmed_members: [], member_list_complete: true }] } }
+    }
+  });
+  const commitB = await s.call('event_commit', {
+    campaignId: CAMPAIGN, worldlineId: lineB, eventId: sharedEventId, idempotencyKey: sharedIdem,
+    expectedRevision: 1, statePatch: { flags: { scope: 'B' } }
+  });
+  assert.equal(commitA.ok, true, JSON.stringify(commitA));
+  assert.equal(commitB.ok, true, JSON.stringify(commitB));
+  assert.notEqual(commitA.data.receipt.id, commitB.data.receipt.id);
+  // extension.sync must keep the original V3 composite key; V4 hashed keys are
+  // only for V4-owned index kinds.
+  const syncStamp: any = await s.db.prepare(
+    'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?'
+  ).bind(OWNER, 'extension.sync', `${CAMPAIGN}:${lineA}`).first();
+  assert.ok(syncStamp, 'extension.sync 应保留 V3 原始复合键');
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_event WHERE owner_id=? AND event_id=?', OWNER, sharedEventId), 2);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', OWNER, `${CAMPAIGN}:${lineA}:${sharedIdem}`), 1);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', OWNER, `${CAMPAIGN}:${lineB}:${sharedIdem}`), 1);
+  const wrongReceipt = await s.call('event_receipt', {
+    campaignId: CAMPAIGN, worldlineId: lineB, lookup: commitA.data.receipt.id
+  });
+  assert.equal(wrongReceipt.code, 'receipt_not_found');
+
+  const rollA = await s.call('runtime_execute', {
+    campaignId: CAMPAIGN, worldlineId: lineA, skill: 1, difficulty: 1,
+    expectedRevision: 2, idempotencyKey: 'scope-roll-a'
+  });
+  const rollB = await s.call('runtime_execute', {
+    campaignId: CAMPAIGN, worldlineId: lineB, skill: 1, difficulty: 1,
+    expectedRevision: 2, idempotencyKey: 'scope-roll-b'
+  });
+  assert.equal(rollA.ok, true, JSON.stringify(rollA));
+  assert.equal(rollB.ok, true, JSON.stringify(rollB));
+  assert.equal((await s.revision(lineA)).rng_cursor, 1);
+  assert.equal((await s.revision(lineB)).rng_cursor, 1);
+
+  const cpA = await checkpointV3(s.db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: lineA, id: 'scope-cp-a', label: 'A'
+  });
+  const cpB = await checkpointV3(s.db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: lineB, id: 'scope-cp-b', label: 'B'
+  });
+  assert.equal(cpA.ok, true, JSON.stringify(cpA));
+  assert.equal(cpB.ok, true, JSON.stringify(cpB));
+  const cpMetaA: any = await s.db.prepare(
+    'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?'
+  ).bind(OWNER, 'scope-cp-a').first();
+  const cpMetaB: any = await s.db.prepare(
+    'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?'
+  ).bind(OWNER, 'scope-cp-b').first();
+  assert.deepEqual([cpMetaA.campaign_id, cpMetaA.worldline_id], [CAMPAIGN, lineA]);
+  assert.deepEqual([cpMetaB.campaign_id, cpMetaB.worldline_id], [CAMPAIGN, lineB]);
+  const crossRestore = await restoreCheckpointV3(s.db, OWNER, 'scope-cp-a', {
+    campaignId: CAMPAIGN, worldlineId: lineB, expectedRevision: 3
+  });
+  assert.equal(crossRestore.ok, false);
+  assert.equal(crossRestore.code, 'scope_mismatch');
+});
+
+test('IS-05 orphan Manifest/Working docs block restart without UPSERT overwrite', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const fixture = await publishWorldlineFixture(s, CAMPAIGN, 'orphan-guard');
+  const cases = [
+    { target: 'wl-orphan-manifest', family: `manifest:${CAMPAIGN}:wl-orphan-manifest` },
+    { target: 'wl-orphan-working', family: `working:${CAMPAIGN}:wl-orphan-working` }
+  ];
+  for (const item of cases) {
+    const orphan = { orphan: true, family: item.family };
+    const body = JSON.stringify(orphan);
+    const digest = hashText(body);
+    await s.db.prepare('INSERT INTO noa_v3_doc VALUES (?,?,?,?,?,?)')
+      .bind(OWNER, item.family, '', 99, body, digest).run();
+
+    const result = await worldlineRestartV3(s.db, OWNER, {
+      campaignId: CAMPAIGN, worldlineId: item.target, templateId: fixture.templateId, templateVersion: 1,
+      templateDigest: fixture.digest, idempotencyKey: `orphan-${item.target}`, rngSeed: 303
+    });
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.equal(result.code, 'worldline_exists');
+    assert.equal(await s.count(
+      'SELECT count(*) n FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+      OWNER, CAMPAIGN, item.target), 0);
+    assert.equal(await s.count(
+      `SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND worldline_id=? AND json_extract(body,'$.receipt.campaignId')=?`,
+      OWNER, item.target, CAMPAIGN), 0);
+    assert.equal(await s.count(
+      'SELECT count(*) n FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+      OWNER, CAMPAIGN, item.target), 0);
+    const after: any = await s.db.prepare(
+      'SELECT version,body,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?'
+    ).bind(OWNER, item.family, '').first();
+    assert.equal(after.version, 99);
+    assert.equal(after.body, body);
+    assert.equal(after.digest, digest);
+  }
 });
 
 test('REF-01 Action publish rejects missing, mismatched and wrong-digest UI references', async t => {

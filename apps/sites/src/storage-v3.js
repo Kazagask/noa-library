@@ -407,7 +407,7 @@ export async function syncChatGroupExtension(db, owner, { campaignId, worldlineI
   }
   statements.push(...extensionBusinessStatements(db, owner, campaignId, worldlineId, derived));
   statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',
-    owner, 'extension.sync', v4IndexKey(campaignId, worldlineId),
+    owner, 'extension.sync', `${campaignId}:${worldlineId}`,
     encode({
       revision: state.revision ?? null,
       memoryRevision: working.memoryRevision ?? 0,
@@ -3141,13 +3141,24 @@ const V4_INDEX = Object.freeze({
 });
 const v4Id = (value, max = 64) => typeof value === 'string' && value.length > 0 && value.length <= max
   && /^[A-Za-z0-9_.:-]+$/.test(value) && !['__proto__', 'prototype', 'constructor'].includes(value);
+// V4 Campaign/Worldline identifiers are V3 storage scope components. They must
+// use the same domain as campaignCreateV3() so wfamily(), scopedTxKey() and
+// event/receipt scopes cannot collide. Other V4 object ids may still contain
+// ':' and are hashed per component below.
+const v3CampaignId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+const v3WorldlineId = value => typeof value === 'string' && /^wl-[a-zA-Z0-9_-]{1,64}$/.test(value);
+const v4ScopeFailure = (campaignId, worldlineId) => {
+  if (!v3CampaignId(campaignId)) return fail('invalid_arguments', 'campaignId 格式不合法');
+  if (worldlineId !== undefined && !v3WorldlineId(worldlineId)) return fail('invalid_arguments', 'worldlineId 格式不合法');
+  return null;
+};
 const v4Version = value => Number.isSafeInteger(value) && value >= 1 && value <= 1_000_000;
 const v4Int = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const v4Keys = (value, allowed) => isObject(value) && Object.keys(value).every(key => allowed.includes(key));
 const v4Digest = value => sha256(value);
 const v4Sha = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
-// Index keys are hashed per component: identifiers may legally contain ':',
-// '.' or '_', which would otherwise collide with separators or LIKE wildcards.
+// Index keys are hashed per component: non-scope identifiers may legally
+// contain ':' or '_', which would otherwise collide with separators or LIKE.
 const v4KeyPart = value => hashText(`${typeof value}:${String(value)}`);
 export const v4IndexKey = (...parts) => parts.map(v4KeyPart).join(':');
 export const v4IndexPrefix = campaignId => `${v4KeyPart(campaignId)}:`;
@@ -3159,7 +3170,7 @@ function validateActionConfig(config) {
   if (config.schema !== V4_ACTION_CONFIG_SCHEMA) return { failure: fail('invalid_arguments', 'Action 配置 schema 不支持') };
   if (!v4Id(config.actionId, 64)) return { failure: fail('invalid_arguments', 'actionId 无效') };
   if (!v4Version(config.version)) return { failure: fail('invalid_arguments', 'Action 配置版本无效') };
-  if (!v4Id(config.campaignId, 64)) return { failure: fail('invalid_arguments', 'campaignId 无效') };
+  if (!v3CampaignId(config.campaignId)) return { failure: fail('invalid_arguments', 'campaignId 格式不合法') };
   const rule = config.rule;
   if (!v4Keys(rule, ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit']))
     return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
@@ -3219,7 +3230,8 @@ async function resolveActionUiAsset(db, owner, campaignId, config) {
 
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
 export async function actionManageV3(db, owner, input) {
-  if (!v4Id(input?.campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const scopeFailure = v4ScopeFailure(input?.campaignId);
+  if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
   const operations = new Set(['publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'listConfigs', 'listAssets']);
@@ -3350,6 +3362,8 @@ async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
 export async function actionExecuteV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
+  if (scopeFailure) return scopeFailure;
   if (!v4Id(input.actionId, 64)) return fail('invalid_arguments', 'actionId 无效');
   if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)
     return fail('invalid_arguments', 'action_execute 必须显式提供 expectedRevision');
@@ -3484,6 +3498,8 @@ export async function actionExecuteV3(db, owner, input) {
 export async function uiViewV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
+  if (scopeFailure) return scopeFailure;
   if (!v4Id(input.surface, 32)) return fail('invalid_arguments', 'surface 无效');
   const { campaignId, worldlineId, surface } = input;
   let receiptId = input.receiptId;
@@ -3532,7 +3548,8 @@ export async function uiViewV3(db, owner, input) {
 
 /** Owner-only dynamic HTML UI management. Versions are immutable; updates publish a new version and move a surface pointer. */
 export async function uiManageV3(db, owner, input = {}) {
-  if (!v4Id(input?.campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const scopeFailure = v4ScopeFailure(input?.campaignId);
+  if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
   if (!['publishAsset', 'activateAsset', 'listAssets', 'readAsset'].includes(op))
@@ -3608,7 +3625,7 @@ function validateLibraryDocument(document) {
   if (!v4Keys(document, ['schema', 'campaignId', 'documentId', 'kind', 'version', 'visibility', 'title', 'content', 'digest']))
     return { failure: fail('invalid_arguments', '图书馆文档含未知字段或不是对象') };
   if (document.schema !== V4_LIBRARY_DOC_SCHEMA) return { failure: fail('invalid_arguments', '图书馆文档 schema 不支持') };
-  if (!v4Id(document.campaignId, 64) || !v4Id(document.documentId, 64) || !v4Id(document.kind, 32))
+  if (!v3CampaignId(document.campaignId) || !v4Id(document.documentId, 64) || !v4Id(document.kind, 32))
     return { failure: fail('invalid_arguments', '图书馆文档标识无效') };
   if (!V4_SETTING_SECTIONS.includes(document.kind)) return { failure: fail('invalid_arguments', '图书馆文档类型未登记') };
   if (!v4Version(document.version)) return { failure: fail('invalid_arguments', '图书馆文档版本无效') };
@@ -3666,7 +3683,7 @@ function validateWorldlineTemplate(template) {
     'approvedBy', 'approvedAt', 'settingRefs', 'initial', 'requiredRefs', 'digest']))
     return { failure: fail('invalid_arguments', '开局模板含未知字段或不是对象') };
   if (template.schema !== V4_WORLDLINE_TEMPLATE_SCHEMA) return { failure: fail('invalid_arguments', '开局模板 schema 不支持') };
-  if (!v4Id(template.campaignId, 64) || !v4Id(template.templateId, 64) || !v4Id(template.worldId, 64))
+  if (!v3CampaignId(template.campaignId) || !v4Id(template.templateId, 64) || !v4Id(template.worldId, 64))
     return { failure: fail('invalid_arguments', '开局模板标识无效') };
   if (!v4Version(template.version)) return { failure: fail('invalid_arguments', '开局模板版本无效') };
   if (typeof template.title !== 'string' || !template.title.trim() || template.title.length > 120)
@@ -3740,7 +3757,8 @@ async function verifyWorldlineTemplateRefs(db, owner, template) {
 /** Author/owner only. Library documents and templates are immutable at a version. */
 export async function worldlineManageV3(db, owner, input = {}) {
   const campaignId = input?.campaignId;
-  if (!v4Id(campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const scopeFailure = v4ScopeFailure(campaignId);
+  if (scopeFailure) return scopeFailure;
   const op = input.op;
   if (!['publishSettingDocument', 'publishTemplate', 'listTemplates'].includes(op))
     return fail('invalid_arguments', '未知的 worldline_manage 操作');
@@ -3798,6 +3816,8 @@ export async function worldlineManageV3(db, owner, input = {}) {
 export async function worldlineSettingViewV3(db, owner, input = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
+  if (scopeFailure) return scopeFailure;
   const { campaignId, worldlineId } = input;
   const includeGm = input.viewer === 'gm';
   if (input.viewer !== undefined && !['gm', 'player'].includes(input.viewer))
@@ -3891,6 +3911,8 @@ function worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, t
 export async function worldlineRestartV3(db, owner, input = {}) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
+  if (scopeFailure) return scopeFailure;
   const { campaignId, worldlineId } = input;
   if (!v4Id(input.templateId, 64) || !v4Version(input.templateVersion) || !v4Sha(input.templateDigest))
     return fail('invalid_arguments', '必须显式提供模板 ID、版本与摘要');
@@ -3927,6 +3949,14 @@ export async function worldlineRestartV3(db, owner, input = {}) {
   const existing = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
     owner, campaignId, worldlineId).first();
   if (existing) return fail('worldline_exists', '目标世界线已存在，禁止覆盖');
+  // Exact-family orphan guard: putDocStatement() is an UPSERT, so a leftover
+  // Manifest/Working doc must never be silently rewritten by restart.
+  const manifestFamily = wfamily('manifest', campaignId, worldlineId);
+  const workingFamily = wfamily('working', campaignId, worldlineId);
+  const orphan = await q(db,
+    'SELECT 1 AS ok FROM noa_v3_doc WHERE owner_id=? AND (family=? OR family=?) LIMIT 1',
+    owner, manifestFamily, workingFamily).first();
+  if (orphan) return fail('worldline_exists', '目标世界线已存在孤立权威文档，禁止覆盖');
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
 
@@ -4006,16 +4036,19 @@ export async function worldlineRestartV3(db, owner, input = {}) {
         AND NOT EXISTS(SELECT 1 FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_checkpoint_meta WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
+        AND NOT EXISTS(SELECT 1 FROM noa_v3_doc WHERE owner_id=? AND (family=? OR family=?))
         AND NOT EXISTS(SELECT 1 FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?
           AND json_extract(body,'$.receipt.campaignId')=?)`,
       owner, head.version, owner, V4_WORLDLINE_INDEX.template, templateKey, templateRow.value,
       owner, campaignId, worldlineId,
       owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, campaignId, worldlineId,
-      owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, worldlineId, campaignId),
+      owner, campaignId, worldlineId, owner, campaignId, worldlineId,
+      owner, manifestFamily, workingFamily,
+      owner, worldlineId, campaignId),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
-    putDocStatement(db, owner, wfamily('manifest', campaignId, worldlineId), '', manifest, version),
-    ...putWorkingStatements(db, owner, wfamily('working', campaignId, worldlineId), working, version),
+    putDocStatement(db, owner, manifestFamily, '', manifest, version),
+    ...putWorkingStatements(db, owner, workingFamily, working, version),
     q(db, 'INSERT INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)',
       owner, campaignId, worldlineId, 1, 0, 0, hashText(encode(state))),
     ...worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, checked.template, version),
@@ -4039,6 +4072,10 @@ export async function worldlineRestartV3(db, owner, input = {}) {
         if (stored.receipt?.campaignId === campaignId && !assertSameFingerprint(raced, input))
           return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
       }
+      const orphaned = await q(db,
+        'SELECT 1 AS ok FROM noa_v3_doc WHERE owner_id=? AND (family=? OR family=?) LIMIT 1',
+        owner, manifestFamily, workingFamily).first();
+      if (orphaned) return fail('worldline_exists', '目标世界线权威文档已存在，禁止覆盖');
       const target = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
         owner, campaignId, worldlineId).first();
       return target
@@ -4062,7 +4099,8 @@ export async function worldlineRestartV3(db, owner, input = {}) {
 export async function worldlineManageToolV3(db, owner, input = {}) {
   const campaignId = input?.campaignId;
   const op = input.op;
-  if (!v4Id(campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const scopeFailure = v4ScopeFailure(campaignId);
+  if (scopeFailure) return scopeFailure;
   const operations = new Set(['publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 worldline_manage 操作');
   if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId });
