@@ -1,0 +1,48 @@
+TAP version 13
+# (node:52616) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+ok 1 - V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+  ---
+  duration_ms: 126.1804
+  type: 'test'
+  ...
+# Subtest: V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+ok 2 - V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+  ---
+  duration_ms: 110.4389
+  type: 'test'
+  ...
+# Subtest: V4-03 idempotent replay returns the original receipt without a second settlement
+ok 3 - V4-03 idempotent replay returns the original receipt without a second settlement
+  ---
+  duration_ms: 106.2376
+  type: 'test'
+  ...
+# Subtest: V4-04 a new config and asset version changes behavior without code changes
+ok 4 - V4-04 a new config and asset version changes behavior without code changes
+  ---
+  duration_ms: 111.0552
+  type: 'test'
+  ...
+# Subtest: V4-05 stale anchors, non-owners and mutable definitions are rejected
+ok 5 - V4-05 stale anchors, non-owners and mutable definitions are rejected
+  ---
+  duration_ms: 102.8021
+  type: 'test'
+  ...
+# Subtest: V4-06 concurrent execution commits one settlement and one receipt
+ok 6 - V4-06 concurrent execution commits one settlement and one receipt
+  ---
+  duration_ms: 96.83
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 849.7274

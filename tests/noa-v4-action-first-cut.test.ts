@@ -236,3 +236,24 @@ test('V4-05 stale anchors, non-owners and mutable definitions are rejected', asy
   assert.equal((await s.call('action_manage', { op: 'publishConfig', campaignId: GODS, config: unknownRule })).code, 'unsupported_rule_kind');
   assert.deepEqual(await s.revision(), before);
 });
+
+test('V4-06 concurrent execution commits one settlement and one receipt', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await publishAndActivate(s);
+  const before = await s.revision();
+  const args = executeArgs(before.revision, 'match-concurrent', 'M6');
+  const [first, second] = await Promise.all([
+    s.call('action_execute', args),
+    s.call('action_execute', args)
+  ]);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.ok(second.ok === true
+    ? second.data.duplicate === true && second.data.receipt.id === first.data.receipt.id
+    : ['concurrent_write', 'revision_conflict'].includes(second.code), JSON.stringify(second));
+  const after = await s.revision();
+  assert.equal(after.revision, before.revision + 1);
+  assert.equal(after.rng_cursor, before.rng_cursor + 1);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', OWNER, `${GODS}:${WL}:match-concurrent`), 1);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_rng WHERE owner_id=? AND receipt_id=?', OWNER, first.data.receipt.id), 1);
+});
