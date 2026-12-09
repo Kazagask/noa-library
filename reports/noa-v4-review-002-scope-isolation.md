@@ -95,7 +95,7 @@ npm run test:gate
 
 整改提交相对锁定基线：2 文件，`+299 / -50`（生产源码 `+51/-13`，测试 `+248/-37`）。
 
-相对 `origin/main@6b4549f`：
+相对 `origin/main@6b4549f`，统计截至整改提交 `a8fc01f`，不含随后证据归档提交：
 
 | 类别 | 规模 |
 |---|---|
@@ -118,6 +118,8 @@ npm run test:gate
 | V4 全专项 | `reports/noa-v4-review-002-all-v4.log` |
 | INCIDENT-001 回归 | `reports/noa-v4-review-002-incident.log` |
 | 本报告 | `reports/noa-v4-review-002-scope-isolation.md` |
+
+证据归档提交：`63c27843f7ab3a7ae7f9a1b9e3db0e8b1042dc49`。
 
 `reports/performance.json` 与 `reports/v21-scale.json` 为 Gate 生成的时序噪声，不纳入证据提交。
 
