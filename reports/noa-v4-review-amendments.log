@@ -1,0 +1,48 @@
+TAP version 13
+# (node:22760) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: IS-01 action config keys isolate colon and LIKE-wildcard campaign/action collisions
+ok 1 - IS-01 action config keys isolate colon and LIKE-wildcard campaign/action collisions
+  ---
+  duration_ms: 164.1712
+  type: 'test'
+  ...
+# Subtest: IS-02 UI asset keys isolate asset-id collisions and list only own campaign
+ok 2 - IS-02 UI asset keys isolate asset-id collisions and list only own campaign
+  ---
+  duration_ms: 106.3988
+  type: 'test'
+  ...
+# Subtest: IS-03 worldline binding keys isolate colon-colliding campaign/worldline scopes
+ok 3 - IS-03 worldline binding keys isolate colon-colliding campaign/worldline scopes
+  ---
+  duration_ms: 110.6389
+  type: 'test'
+  ...
+# Subtest: REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+ok 4 - REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+  ---
+  duration_ms: 103.9393
+  type: 'test'
+  ...
+# Subtest: REF-02 activation racing execution keeps one config/asset version per receipt
+ok 5 - REF-02 activation racing execution keeps one config/asset version per receipt
+  ---
+  duration_ms: 106.2013
+  type: 'test'
+  ...
+# Subtest: PROJ-01 historical ui_view uses receipt snapshot, never current state
+ok 6 - PROJ-01 historical ui_view uses receipt snapshot, never current state
+  ---
+  duration_ms: 114.1875
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 903.9012

@@ -66,7 +66,8 @@ const definitions = {
   action_manage: ['发布或激活版本化 Action 配置与 UI 资产。',{},[],null],
   action_execute: ['按已激活配置原子执行一个业务 Action。',{},[],null],
   ui_view: ['读取已提交 Action 的 UI 资产与绑定投影。',{},[],null],
-  ui_manage: ['由 GM 发布、更新、读取和跨会话复用版本化动态 HTML UI 资产。',{},[],null]
+  ui_manage: ['由 GM 发布、更新、读取和跨会话复用版本化动态 HTML UI 资产。',{},[],null],
+  worldline_manage: ['发布已确认设定与开局模板，并按锁定版本创建/读取世界线。',{},[],null]
 };
 
 // 用统一声明式注册表覆盖共享工具的 Schema；平台专属工具仍可独立定义。

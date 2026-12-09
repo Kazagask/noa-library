@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
-import { deterministicRoll } from '../packages/core/shared.ts';
+import { deterministicRoll, sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
@@ -21,18 +21,6 @@ const REVISION = 137;
 const ACTION = 'gods.match.resolve';
 const SURFACE = 'gods.match';
 
-const CONFIG_V1 = {
-  schema: 'noa-v4-action-config/v1',
-  actionId: ACTION,
-  version: 1,
-  campaignId: GODS,
-  rule: {
-    kind: 'gods.match.resolve/v1', skillKey: 'GODS', tagKey: 'tag', difficulty: 40,
-    bonusByTag: { STAR: 5 }, winScore: 2, lossScore: 1, maxTurns: 10, historyLimit: 5
-  },
-  ui: { surface: SURFACE, assetId: 'gods.match.panel', assetVersion: 1 }
-};
-
 const ASSET_V1 = {
   schema: 'noa-v4-ui-asset/v1',
   assetId: 'gods.match.panel',
@@ -45,6 +33,19 @@ const ASSET_V1 = {
     { id: 'turn', path: 'match.turn', label: '回合' },
     { id: 'outcome', path: 'action.outcome', label: '本轮结果' }
   ]
+};
+const assetDigest = (asset: any) => sha256({ ...asset, digest: undefined });
+
+const CONFIG_V1 = {
+  schema: 'noa-v4-action-config/v1',
+  actionId: ACTION,
+  version: 1,
+  campaignId: GODS,
+  rule: {
+    kind: 'gods.match.resolve/v1', skillKey: 'GODS', tagKey: 'tag', difficulty: 40,
+    bonusByTag: { STAR: 5 }, winScore: 2, lossScore: 1, maxTurns: 10, historyLimit: 5
+  },
+  ui: { surface: SURFACE, assetId: 'gods.match.panel', assetVersion: 1, assetDigest: assetDigest(ASSET_V1) }
 };
 
 async function setup() {
@@ -101,14 +102,14 @@ async function setup() {
 }
 
 async function publishAndActivate(s: any, config: any = CONFIG_V1, asset: any = ASSET_V1) {
-  const published = await s.call('action_manage', { op: 'publishConfig', campaignId: GODS, config });
-  assert.equal(published.ok, true, JSON.stringify(published));
-  const activated = await s.call('action_manage', { op: 'activateConfig', campaignId: GODS, actionId: config.actionId, version: config.version });
-  assert.equal(activated.ok, true, JSON.stringify(activated));
   const assetPublished = await s.call('action_manage', { op: 'publishAsset', campaignId: GODS, asset });
   assert.equal(assetPublished.ok, true, JSON.stringify(assetPublished));
   const assetActivated = await s.call('action_manage', { op: 'activateAsset', campaignId: GODS, assetId: asset.assetId, version: asset.version, surface: asset.surface });
   assert.equal(assetActivated.ok, true, JSON.stringify(assetActivated));
+  const published = await s.call('action_manage', { op: 'publishConfig', campaignId: GODS, config });
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const activated = await s.call('action_manage', { op: 'activateConfig', campaignId: GODS, actionId: config.actionId, version: config.version });
+  assert.equal(activated.ok, true, JSON.stringify(activated));
   return { published, activated, assetPublished, assetActivated };
 }
 
@@ -198,8 +199,8 @@ test('V4-04 a new config and asset version changes behavior without code changes
   const s = await setup();
   t.after(s.close);
   const first = await publishAndActivate(s);
-  const configV2 = { ...CONFIG_V1, version: 2, rule: { ...CONFIG_V1.rule, difficulty: 10, winScore: 3 }, ui: { ...CONFIG_V1.ui, assetVersion: 2 } };
   const assetV2 = { ...ASSET_V1, version: 2, html: ASSET_V1.html.replace('data-noa-surface="gods.match"', 'data-noa-surface="gods.match" data-asset-version="2"') };
+  const configV2 = { ...CONFIG_V1, version: 2, rule: { ...CONFIG_V1.rule, difficulty: 10, winScore: 3 }, ui: { ...CONFIG_V1.ui, assetVersion: 2, assetDigest: assetDigest(assetV2) } };
   const second = await publishAndActivate(s, configV2, assetV2);
   assert.notEqual(second.published.data.digest, first.published.data.digest);
   const before = await s.revision();

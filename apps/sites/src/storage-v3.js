@@ -407,7 +407,7 @@ export async function syncChatGroupExtension(db, owner, { campaignId, worldlineI
   }
   statements.push(...extensionBusinessStatements(db, owner, campaignId, worldlineId, derived));
   statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',
-    owner, 'extension.sync', `${campaignId}:${worldlineId}`,
+    owner, 'extension.sync', v4IndexKey(campaignId, worldlineId),
     encode({
       revision: state.revision ?? null,
       memoryRevision: working.memoryRevision ?? 0,
@@ -3145,6 +3145,13 @@ const v4Version = value => Number.isSafeInteger(value) && value >= 1 && value <=
 const v4Int = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const v4Keys = (value, allowed) => isObject(value) && Object.keys(value).every(key => allowed.includes(key));
 const v4Digest = value => sha256(value);
+const v4Sha = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+// Index keys are hashed per component: identifiers may legally contain ':',
+// '.' or '_', which would otherwise collide with separators or LIKE wildcards.
+const v4KeyPart = value => hashText(`${typeof value}:${String(value)}`);
+export const v4IndexKey = (...parts) => parts.map(v4KeyPart).join(':');
+export const v4IndexPrefix = campaignId => `${v4KeyPart(campaignId)}:`;
+export const v4IndexLike = campaignId => `${v4IndexPrefix(campaignId)}%`;
 
 function validateActionConfig(config) {
   if (!v4Keys(config, ['schema', 'actionId', 'version', 'campaignId', 'rule', 'ui', 'digest']))
@@ -3166,8 +3173,9 @@ function validateActionConfig(config) {
     || !v4Int(rule.maxTurns, 1, 1000) || !v4Int(rule.historyLimit, 1, 50))
     return { failure: fail('invalid_arguments', '结算参数为有界整数') };
   const ui = config.ui;
-  if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion'])
-    || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion))
+  if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
+    || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
+    || !v4Sha(ui.assetDigest))
     return { failure: fail('invalid_arguments', 'ui 引用无效') };
   const digest = v4Digest({ ...config, digest: undefined });
   if (config.digest !== undefined && config.digest !== digest)
@@ -3194,6 +3202,21 @@ function validateUiAsset(asset) {
   return { asset: { ...asset, digest } };
 }
 
+/** An Action definition may only reference an immutable asset in the same Campaign scope. */
+async function resolveActionUiAsset(db, owner, campaignId, config) {
+  const { assetId, assetVersion, surface, assetDigest } = config.ui;
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, assetId, assetVersion)).first();
+  if (!row) return { failure: fail('ui_asset_ref_missing', 'Action 引用的 UI 资产版本不存在') };
+  let asset;
+  try { asset = decode(row.value); } catch { return { failure: fail('ui_asset_ref_integrity', 'Action 引用的 UI 资产不可解析') }; }
+  if (asset.assetId !== assetId || asset.version !== assetVersion || asset.surface !== surface)
+    return { failure: fail('ui_asset_ref_mismatch', 'Action 引用的 UI 资产身份或 surface 不一致') };
+  if (asset.digest !== assetDigest)
+    return { failure: fail('ui_asset_digest_mismatch', 'Action 引用的 UI 资产摘要不一致') };
+  return { asset };
+}
+
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
 export async function actionManageV3(db, owner, input) {
   if (!v4Id(input?.campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
@@ -3205,7 +3228,7 @@ export async function actionManageV3(db, owner, input) {
   if (op === 'listConfigs' || op === 'listAssets') {
     const kind = op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
     const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
-      owner, kind, `${campaignId}:%`).all();
+      owner, kind, v4IndexLike(campaignId)).all();
     return ok({ items: rows.results.map(row => {
       const value = decode(row.value);
       return { key: row.key, version: value.version, digest: value.digest, ...(op === 'listConfigs'
@@ -3223,7 +3246,9 @@ export async function actionManageV3(db, owner, input) {
       if (checked.failure) return checked.failure;
       const config = checked.config;
       if (config.campaignId !== campaignId) return fail('scope_mismatch', '配置 campaignId 与目标不一致');
-      const key = `${campaignId}:${config.actionId}:${config.version}`;
+      const reference = await resolveActionUiAsset(db, owner, campaignId, config);
+      if (reference.failure) return reference.failure;
+      const key = v4IndexKey(campaignId, config.actionId, config.version);
       const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionConfig, key).first();
       if (prior) return decode(prior.value).digest === config.digest
         ? ok({ actionId: config.actionId, version: config.version, digest: config.digest, duplicate: true })
@@ -3240,7 +3265,7 @@ export async function actionManageV3(db, owner, input) {
       const checked = validateUiAsset(input.asset);
       if (checked.failure) return checked.failure;
       const asset = checked.asset;
-      const key = `${campaignId}:${asset.assetId}:${asset.version}`;
+      const key = v4IndexKey(campaignId, asset.assetId, asset.version);
       const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiAsset, key).first();
       if (prior) return decode(prior.value).digest === asset.digest
         ? ok({ assetId: asset.assetId, version: asset.version, digest: asset.digest, duplicate: true })
@@ -3255,12 +3280,14 @@ export async function actionManageV3(db, owner, input) {
     }
     if (op === 'activateConfig') {
       if (!v4Id(input.actionId, 64) || !v4Version(input.version)) return fail('invalid_arguments', 'actionId/version 无效');
-      const key = `${campaignId}:${input.actionId}:${input.version}`;
+      const key = v4IndexKey(campaignId, input.actionId, input.version);
       const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionConfig, key).first();
       if (!row) return fail('action_config_not_found', 'Action 配置版本不存在');
       const config = decode(row.value);
       if (config.campaignId !== campaignId || config.actionId !== input.actionId) return fail('scope_mismatch', '配置作用域不一致');
-      const activeKey = `${campaignId}:${input.actionId}`;
+      const reference = await resolveActionUiAsset(db, owner, campaignId, config);
+      if (reference.failure) return reference.failure;
+      const activeKey = v4IndexKey(campaignId, input.actionId);
       const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
       if (active && decode(active.value).version === input.version)
         return ok({ actionId: input.actionId, version: input.version, digest: config.digest, duplicate: true });
@@ -3275,21 +3302,23 @@ export async function actionManageV3(db, owner, input) {
     }
     if (!v4Id(input.assetId, 64) || !v4Version(input.version) || !v4Id(input.surface, 32))
       return fail('invalid_arguments', 'assetId/version/surface 无效');
-    const key = `${campaignId}:${input.assetId}:${input.version}`;
+    const key = v4IndexKey(campaignId, input.assetId, input.version);
     const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiAsset, key).first();
     if (!row) return fail('ui_asset_not_found', 'UI 资产版本不存在');
     const asset = decode(row.value);
     if (asset.assetId !== input.assetId || asset.surface !== input.surface) return fail('scope_mismatch', 'UI 资产作用域不一致');
-    const activeKey = `${campaignId}:${input.surface}`;
+    const activeKey = v4IndexKey(campaignId, input.surface);
     const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.uiActive, activeKey).first();
-    if (active && decode(active.value).version === input.version)
+    const current = active ? decode(active.value) : null;
+    if (current && current.assetId === input.assetId && current.version === input.version
+      && current.surface === input.surface && current.digest === asset.digest)
       return ok({ assetId: input.assetId, version: input.version, surface: input.surface, digest: asset.digest, duplicate: true });
     await db.batch([
       authority.statement,
       advanceHeadStatement(db, owner),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
       q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.uiActive, activeKey,
-        encode({ assetId: input.assetId, version: input.version, digest: asset.digest, at }))
+        encode({ assetId: input.assetId, version: input.version, surface: input.surface, digest: asset.digest, at }))
     ]);
     return ok({ assetId: input.assetId, version: input.version, surface: input.surface, digest: asset.digest, duplicate: false, at });
   } catch (error) {
@@ -3300,12 +3329,12 @@ export async function actionManageV3(db, owner, input) {
 }
 
 async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
-  const activeKey = `${campaignId}:${actionId}`;
+  const activeKey = v4IndexKey(campaignId, actionId);
   const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
   if (!active) return { failure: fail('action_config_not_active', 'Action 没有已激活配置') };
   const pointer = decode(active.value);
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_INDEX.actionConfig, `${campaignId}:${actionId}:${pointer.version}`).first();
+    owner, V4_INDEX.actionConfig, v4IndexKey(campaignId, actionId, pointer.version)).first();
   if (!row) return { failure: fail('action_config_not_found', '已激活的 Action 配置缺失') };
   const config = decode(row.value);
   if (config.version !== pointer.version || config.digest !== pointer.digest)
@@ -3346,6 +3375,8 @@ export async function actionExecuteV3(db, owner, input) {
   const resolved = await resolveActiveActionConfig(db, owner, campaignId, actionId);
   if (resolved.failure) return resolved.failure;
   const config = resolved.config;
+  const reference = await resolveActionUiAsset(db, owner, campaignId, config);
+  if (reference.failure) return reference.failure;
   const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (revisionRow.revision !== input.expectedRevision)
@@ -3402,13 +3433,15 @@ export async function actionExecuteV3(db, owner, input) {
   const receipt = {
     id: receiptId, op: 'action_execute', status: 'applied', actor: owner, at: nextState.updatedAt,
     campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
-    configDigest: config.digest, appliedRevision: nextState.revision, outcome, rollValue: roll.value,
+    configDigest: config.digest, uiAssetDigest: config.ui.assetDigest,
+    appliedRevision: nextState.revision, outcome, rollValue: roll.value,
     rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint }))
   };
   const projection = {
     surface: config.ui.surface, assetId: config.ui.assetId, assetVersion: config.ui.assetVersion,
-    matchId, score: nextMatch.score, turn: nextMatch.turn, outcome, scoreDelta,
-    configVersion: config.version, configDigest: config.digest
+    assetDigest: config.ui.assetDigest, matchId, score: nextMatch.score, turn: nextMatch.turn,
+    outcome, scoreDelta, configVersion: config.version, configDigest: config.digest,
+    revision: nextState.revision, match: structuredClone(nextMatch)
   };
   const event = {
     id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
@@ -3431,7 +3464,7 @@ export async function actionExecuteV3(db, owner, input) {
     q(db, `UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
       nextState.revision, nextState.rng.cursor, hashText(encode(nextState)), owner, campaignId, worldlineId),
     q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionLast,
-      `${campaignId}:${worldlineId}:${projection.surface}`,
+      v4IndexKey(campaignId, worldlineId, projection.surface),
       encode({ receiptId, eventId, revision: nextState.revision, assetId: projection.assetId,
         assetVersion: projection.assetVersion, surface: projection.surface, at: receipt.at }))
   ];
@@ -3457,7 +3490,7 @@ export async function uiViewV3(db, owner, input) {
   if (receiptId !== undefined && !v4Id(receiptId, 128)) return fail('invalid_arguments', 'receiptId 无效');
   if (!receiptId) {
     const last = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-      owner, V4_INDEX.actionLast, `${campaignId}:${worldlineId}:${surface}`).first();
+      owner, V4_INDEX.actionLast, v4IndexKey(campaignId, worldlineId, surface)).first();
     if (!last) return fail('ui_binding_not_found', '该投影尚无已提交的 Action 绑定');
     receiptId = decode(last.value).receiptId;
   }
@@ -3468,14 +3501,21 @@ export async function uiViewV3(db, owner, input) {
   const projection = stored.result?.projection;
   if (!projection || projection.surface !== surface) return fail('ui_binding_mismatch', '回执与投影 surface 不一致');
   const assetRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_INDEX.uiAsset, `${campaignId}:${projection.assetId}:${projection.assetVersion}`).first();
+    owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, projection.assetId, projection.assetVersion)).first();
   if (!assetRow) return fail('ui_asset_not_found', '回执引用的 UI 资产版本不存在');
   const asset = decode(assetRow.value);
-  const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
+  if (projection.assetDigest && asset.digest !== projection.assetDigest)
+    return fail('ui_asset_digest_mismatch', '回执引用的 UI 资产摘要与资产不一致');
+  if (!Number.isSafeInteger(projection.revision) || projection.revision !== stored.receipt?.appliedRevision)
+    return fail('ui_projection_revision_mismatch', '回执投影与提交 revision 不一致');
+  if (!isObject(projection.match) || projection.match.matchId !== projection.matchId)
+    return fail('ui_projection_integrity', '回执缺少自洽的历史 match 快照');
+  // Historical projections are bound to their receipt snapshot. Never read
+  // current state here: a later revision would silently mix two snapshots.
   const viewData = {
     receipt: stored.receipt,
     action: stored.result?.event ?? null,
-    match: state.extension?.v4?.gods?.matches?.[projection.matchId] ?? null
+    match: structuredClone(projection.match)
   };
   const bindings = asset.bindings.map(binding => {
     const segments = parseProjectPath(binding.path);
@@ -3507,7 +3547,7 @@ export async function uiManageV3(db, owner, input = {}) {
   let active = null;
   if (input.active === true) {
     const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-      owner, V4_INDEX.uiActive, `${campaignId}:${surface}`).first();
+      owner, V4_INDEX.uiActive, v4IndexKey(campaignId, surface)).first();
     if (!activeRow) return fail('ui_asset_not_active', '该 surface 尚未激活 UI 资产');
     active = decode(activeRow.value);
     assetId = active.assetId;
@@ -3515,16 +3555,16 @@ export async function uiManageV3(db, owner, input = {}) {
   }
   if (!v4Id(assetId, 64) || !v4Version(version)) return fail('invalid_arguments', 'assetId/version 无效');
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_INDEX.uiAsset, `${campaignId}:${assetId}:${version}`).first();
+    owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, assetId, version)).first();
   if (!row) return fail('ui_asset_not_found', 'UI 资产版本不存在');
   const asset = decode(row.value);
   if (asset.assetId !== assetId || asset.surface !== surface) return fail('scope_mismatch', 'UI 资产作用域不一致');
   if (!active) {
     const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-      owner, V4_INDEX.uiActive, `${campaignId}:${surface}`).first();
+      owner, V4_INDEX.uiActive, v4IndexKey(campaignId, surface)).first();
     active = activeRow ? decode(activeRow.value) : null;
   }
-  return ok({ asset, active, activeKey: `${campaignId}:${surface}`, campaignId, readOnly: true });
+  return ok({ asset, active, activeKey: v4IndexKey(campaignId, surface), campaignId, readOnly: true });
 }
 
 /* -------------------------------------------------------------------------- *
@@ -3556,7 +3596,6 @@ const V4_TEMPLATE_STATE_FIELDS = Object.freeze([
 ]);
 const V4_TEMPLATE_MEMORY_KINDS = Object.freeze(['entities', 'relations', 'episodes']);
 
-const v4Sha = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const v4Ref = value => isObject(value)
   && v4Keys(value, ['documentId', 'version', 'digest'])
   && v4Id(value.documentId, 64) && v4Version(value.version) && v4Sha(value.digest);
@@ -3641,7 +3680,7 @@ function validateWorldlineTemplate(template) {
   if (!Array.isArray(template.requiredRefs) || template.requiredRefs.length > 20
       || template.requiredRefs.some(ref => !isObject(ref) || !v4Keys(ref, ['kind', 'key', 'version', 'digest'])
         || !Object.hasOwn(V4_TEMPLATE_REF_KINDS, ref.kind) || typeof ref.key !== 'string'
-        || !ref.key.startsWith(`${template.campaignId}:`) || !v4Version(ref.version) || !v4Sha(ref.digest)))
+        || !ref.key.startsWith(v4IndexPrefix(template.campaignId)) || !v4Version(ref.version) || !v4Sha(ref.digest)))
     return { failure: fail('invalid_arguments', '必需引用列表无效') };
   const initial = validateTemplateInitial(template.initial);
   if (initial.failure) return initial;
@@ -3653,7 +3692,7 @@ function validateWorldlineTemplate(template) {
 
 async function resolveLibraryDocument(db, owner, campaignId, ref) {
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_WORLDLINE_INDEX.libraryDoc, `${campaignId}:${ref.documentId}:${ref.version}`).first();
+    owner, V4_WORLDLINE_INDEX.libraryDoc, v4IndexKey(campaignId, ref.documentId, ref.version)).first();
   if (!row) return { error: fail('setting_ref_missing', '设定引用不存在', { documentId: ref.documentId, version: ref.version }) };
   let document;
   try { document = decode(row.value); } catch { return { error: fail('setting_ref_integrity', '设定引用不可解析') }; }
@@ -3707,7 +3746,7 @@ export async function worldlineManageV3(db, owner, input = {}) {
     return fail('invalid_arguments', '未知的 worldline_manage 操作');
   if (op === 'listTemplates') {
     const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
-      owner, V4_WORLDLINE_INDEX.template, `${campaignId}:%`).all();
+      owner, V4_WORLDLINE_INDEX.template, v4IndexLike(campaignId)).all();
     return ok({ items: rows.results.map(row => decode(row.value)) });
   }
   const authority = await writableAuthority(db, owner);
@@ -3720,7 +3759,7 @@ export async function worldlineManageV3(db, owner, input = {}) {
     if (checked.failure) return checked.failure;
     const document = { ...checked.document, campaignId };
     kind = V4_WORLDLINE_INDEX.libraryDoc;
-    key = `${campaignId}:${document.documentId}:${document.version}`;
+    key = v4IndexKey(campaignId, document.documentId, document.version);
     value = document;
   } else {
     if (input.template?.campaignId !== campaignId) return fail('invalid_arguments', '模板 campaignId 与请求不一致');
@@ -3730,7 +3769,7 @@ export async function worldlineManageV3(db, owner, input = {}) {
     const refs = await verifyWorldlineTemplateRefs(db, owner, template);
     if (refs) return refs;
     kind = V4_WORLDLINE_INDEX.template;
-    key = `${campaignId}:${template.templateId}:${template.version}`;
+    key = v4IndexKey(campaignId, template.templateId, template.version);
     value = template;
   }
   const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, kind, key).first();
@@ -3766,7 +3805,7 @@ export async function worldlineSettingViewV3(db, owner, input = {}) {
   const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
   if (!state?.revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   let bindingRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_WORLDLINE_INDEX.binding, `${campaignId}:${worldlineId}`).first();
+    owner, V4_WORLDLINE_INDEX.binding, v4IndexKey(campaignId, worldlineId)).first();
   let legacy = Boolean(input.legacyWorldBible);
   if (!bindingRow && input.legacyWorldBible) {
     const pointer = state.flags?.worldBible;
@@ -3781,7 +3820,7 @@ export async function worldlineSettingViewV3(db, owner, input = {}) {
   try { binding = decode(bindingRow.value); } catch { return fail('setting_binding_integrity', '设定绑定不可解析'); }
   if (binding.campaignId && binding.campaignId !== campaignId) return fail('scope_mismatch', '设定绑定属于其他 Campaign');
   const templateRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_WORLDLINE_INDEX.template, `${campaignId}:${binding.templateId}:${binding.version}`).first();
+    owner, V4_WORLDLINE_INDEX.template, v4IndexKey(campaignId, binding.templateId, binding.version)).first();
   if (!templateRow) return fail('template_not_found', '设定绑定引用的模板不存在');
   let template;
   try { template = decode(templateRow.value); } catch { return fail('template_integrity', '模板不可解析'); }
@@ -3872,7 +3911,7 @@ export async function worldlineRestartV3(db, owner, input = {}) {
     return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
   }
 
-  const templateKey = `${campaignId}:${input.templateId}:${input.templateVersion}`;
+  const templateKey = v4IndexKey(campaignId, input.templateId, input.templateVersion);
   const templateRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
     owner, V4_WORLDLINE_INDEX.template, templateKey).first();
   if (!templateRow) return fail('template_not_found', '开局模板不存在');
@@ -3962,7 +4001,6 @@ export async function worldlineRestartV3(db, owner, input = {}) {
         EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)
         AND (SELECT count(*) FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=? AND value=?)=1
         AND NOT EXISTS(SELECT 1 FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
-        AND NOT EXISTS(SELECT 1 FROM noa_v3_doc WHERE owner_id=? AND family GLOB ?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_component_index WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=?)
@@ -3972,7 +4010,6 @@ export async function worldlineRestartV3(db, owner, input = {}) {
           AND json_extract(body,'$.receipt.campaignId')=?)`,
       owner, head.version, owner, V4_WORLDLINE_INDEX.template, templateKey, templateRow.value,
       owner, campaignId, worldlineId,
-      owner, `*:${campaignId}:${worldlineId}`,
       owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, campaignId, worldlineId,
       owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, worldlineId, campaignId),
     advanceHeadStatement(db, owner),
@@ -3983,7 +4020,7 @@ export async function worldlineRestartV3(db, owner, input = {}) {
       owner, campaignId, worldlineId, 1, 0, 0, hashText(encode(state))),
     ...worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, checked.template, version),
     q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.binding,
-      `${campaignId}:${worldlineId}`, encode({ campaignId, worldlineId, ...templateMeta, receiptId, createdAt: at })),
+      v4IndexKey(campaignId, worldlineId), encode({ campaignId, worldlineId, ...templateMeta, receiptId, createdAt: at })),
     q(db, 'INSERT INTO noa_v3_event VALUES (?,?,?,?,?,?,?)',
       owner, campaignId, worldlineId, eventId, 0, encode(event), hashText(encode(event))),
     q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)',
@@ -4019,6 +4056,18 @@ export async function worldlineRestartV3(db, owner, input = {}) {
     throw error;
   }
   return ok(result);
+}
+
+/** Minimum MCP-facing business entry for author-managed restart and setting reads. */
+export async function worldlineManageToolV3(db, owner, input = {}) {
+  const campaignId = input?.campaignId;
+  const op = input.op;
+  if (!v4Id(campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const operations = new Set(['publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting']);
+  if (!operations.has(op)) return fail('invalid_arguments', '未知的 worldline_manage 操作');
+  if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId });
+  if (op === 'readSetting') return worldlineSettingViewV3(db, owner, { ...input, campaignId });
+  return worldlineManageV3(db, owner, { ...input, campaignId });
 }
 
 export { readDoc, wfamily };

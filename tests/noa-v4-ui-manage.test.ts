@@ -7,7 +7,7 @@ import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
@@ -123,15 +123,15 @@ test('UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across se
   assert.equal(active.data.asset.version, 1);
   assert.equal(active.data.asset.digest, published.data.digest);
   assert.match(active.data.asset.html, /data-asset-version="1"/);
-  assert.deepEqual(active.data.active, { assetId: ASSET_ID, version: 1, digest: published.data.digest, at: activated.data.at });
-  assert.equal(active.data.activeKey, `${GODS}:${SURFACE}`);
+  assert.deepEqual(active.data.active, { assetId: ASSET_ID, version: 1, surface: SURFACE, digest: published.data.digest, at: activated.data.at });
+  assert.equal(active.data.activeKey, v4IndexKey(GODS, SURFACE));
   assert.equal(active.data.readOnly, true);
 
   const exact = await manage(s, 'readAsset', { assetId: ASSET_ID, version: 1, surface: SURFACE });
   assert.equal(exact.ok, true, JSON.stringify(exact));
   assert.equal(exact.data.asset.html, active.data.asset.html);
-  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.asset', `${GODS}:${ASSET_ID}:1`), 1);
-  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.active', `${GODS}:${SURFACE}`), 1);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.asset', v4IndexKey(GODS, ASSET_ID, 1)), 1);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.active', v4IndexKey(GODS, SURFACE)), 1);
 });
 
 test('UIM-03 updates are immutable versions; invalid and cross-scope writes are rejected', async t => {
@@ -163,7 +163,7 @@ test('UIM-03 updates are immutable versions; invalid and cross-scope writes are 
 
   const listed = await manage(s, 'listAssets');
   assert.equal(listed.ok, true, JSON.stringify(listed));
-  assert.deepEqual(listed.data.items.map((item: any) => item.version), [1, 2]);
+  assert.deepEqual(listed.data.items.map((item: any) => item.version).sort(), [1, 2]);
 
   const wrongSurface = await manage(s, 'activateAsset', { assetId: ASSET_ID, version: 2, surface: 'other.surface' });
   assert.equal(wrongSurface.ok, false);
@@ -171,4 +171,30 @@ test('UIM-03 updates are immutable versions; invalid and cross-scope writes are 
   const missing = await manage(s, 'readAsset', { assetId: ASSET_ID, version: 99, surface: SURFACE });
   assert.equal(missing.ok, false);
   assert.equal(missing.code, 'ui_asset_not_found');
+});
+
+test('UIM-04 same version with a different assetId is a real activation switch', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const first = { ...ASSET_V1, assetId: 'panel.a' };
+  const second = { ...ASSET_V1, assetId: 'panel.b' };
+  const publishedA = await manage(s, 'publishAsset', { asset: first });
+  const activatedA = await manage(s, 'activateAsset', { assetId: first.assetId, version: 1, surface: SURFACE });
+  const publishedB = await manage(s, 'publishAsset', { asset: second });
+  assert.equal(publishedA.ok, true, JSON.stringify(publishedA));
+  assert.equal(activatedA.ok, true, JSON.stringify(activatedA));
+  assert.equal(publishedB.ok, true, JSON.stringify(publishedB));
+  assert.notEqual(publishedB.data.digest, publishedA.data.digest);
+
+  const switched = await manage(s, 'activateAsset', { assetId: second.assetId, version: 1, surface: SURFACE });
+  assert.equal(switched.ok, true, JSON.stringify(switched));
+  assert.equal(switched.data.duplicate, false);
+  const current = await manage(s, 'readAsset', { surface: SURFACE, active: true });
+  assert.equal(current.ok, true, JSON.stringify(current));
+  assert.equal(current.data.asset.assetId, second.assetId);
+  assert.equal(current.data.asset.digest, publishedB.data.digest);
+
+  const replay = await manage(s, 'activateAsset', { assetId: second.assetId, version: 1, surface: SURFACE });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.data.duplicate, true);
 });

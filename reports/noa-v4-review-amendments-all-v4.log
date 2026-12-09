@@ -1,0 +1,146 @@
+TAP version 13
+# (node:78972) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+ok 1 - V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+  ---
+  duration_ms: 185.0852
+  type: 'test'
+  ...
+# Subtest: V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+ok 2 - V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+  ---
+  duration_ms: 201.8446
+  type: 'test'
+  ...
+# Subtest: V4-03 idempotent replay returns the original receipt without a second settlement
+ok 3 - V4-03 idempotent replay returns the original receipt without a second settlement
+  ---
+  duration_ms: 200.34
+  type: 'test'
+  ...
+# Subtest: V4-04 a new config and asset version changes behavior without code changes
+ok 4 - V4-04 a new config and asset version changes behavior without code changes
+  ---
+  duration_ms: 186.5545
+  type: 'test'
+  ...
+# Subtest: V4-05 stale anchors, non-owners and mutable definitions are rejected
+ok 5 - V4-05 stale anchors, non-owners and mutable definitions are rejected
+  ---
+  duration_ms: 136.2244
+  type: 'test'
+  ...
+# Subtest: V4-06 concurrent execution commits one settlement and one receipt
+ok 6 - V4-06 concurrent execution commits one settlement and one receipt
+  ---
+  duration_ms: 122.9828
+  type: 'test'
+  ...
+# (node:83640) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: IS-01 action config keys isolate colon and LIKE-wildcard campaign/action collisions
+ok 7 - IS-01 action config keys isolate colon and LIKE-wildcard campaign/action collisions
+  ---
+  duration_ms: 269.8657
+  type: 'test'
+  ...
+# Subtest: IS-02 UI asset keys isolate asset-id collisions and list only own campaign
+ok 8 - IS-02 UI asset keys isolate asset-id collisions and list only own campaign
+  ---
+  duration_ms: 210.8607
+  type: 'test'
+  ...
+# Subtest: IS-03 worldline binding keys isolate colon-colliding campaign/worldline scopes
+ok 9 - IS-03 worldline binding keys isolate colon-colliding campaign/worldline scopes
+  ---
+  duration_ms: 182.4949
+  type: 'test'
+  ...
+# Subtest: REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+ok 10 - REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+  ---
+  duration_ms: 150.5703
+  type: 'test'
+  ...
+# Subtest: REF-02 activation racing execution keeps one config/asset version per receipt
+ok 11 - REF-02 activation racing execution keeps one config/asset version per receipt
+  ---
+  duration_ms: 126.9306
+  type: 'test'
+  ...
+# Subtest: PROJ-01 historical ui_view uses receipt snapshot, never current state
+ok 12 - PROJ-01 historical ui_view uses receipt snapshot, never current state
+  ---
+  duration_ms: 110.631
+  type: 'test'
+  ...
+# (node:52872) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: UIM-01 ui_manage is registered as an owner-scoped management entry
+ok 13 - UIM-01 ui_manage is registered as an owner-scoped management entry
+  ---
+  duration_ms: 226.4374
+  type: 'test'
+  ...
+# Subtest: UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across sessions
+ok 14 - UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across sessions
+  ---
+  duration_ms: 202.5673
+  type: 'test'
+  ...
+# Subtest: UIM-03 updates are immutable versions; invalid and cross-scope writes are rejected
+ok 15 - UIM-03 updates are immutable versions; invalid and cross-scope writes are rejected
+  ---
+  duration_ms: 176.9482
+  type: 'test'
+  ...
+# Subtest: UIM-04 same version with a different assetId is a real activation switch
+ok 16 - UIM-04 same version with a different assetId is a real activation switch
+  ---
+  duration_ms: 174.6121
+  type: 'test'
+  ...
+# (node:66944) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: WM-01 worldline_manage is registered and owner-scoped
+ok 17 - WM-01 worldline_manage is registered and owner-scoped
+  ---
+  duration_ms: 225.6428
+  type: 'test'
+  ...
+# Subtest: WM-02 restart runs end-to-end through MCP with anti-spoiler, scope, idempotency and recovery
+ok 18 - WM-02 restart runs end-to-end through MCP with anti-spoiler, scope, idempotency and recovery
+  ---
+  duration_ms: 223.6348
+  type: 'test'
+  ...
+# (node:51476) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+ok 19 - W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+  ---
+  duration_ms: 234.2848
+  type: 'test'
+  ...
+# Subtest: W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+ok 20 - W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+  ---
+  duration_ms: 256.3094
+  type: 'test'
+  ...
+# Subtest: W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+ok 21 - W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+  ---
+  duration_ms: 207.0815
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1308.0627

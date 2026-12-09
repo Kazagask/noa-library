@@ -9,7 +9,7 @@ import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import {
-  promoteV3AndActivate, worldlineManageV3, worldlineRestartV3, worldlineSettingViewV3,
+  promoteV3AndActivate, v4IndexKey, worldlineManageV3, worldlineRestartV3, worldlineSettingViewV3,
   checkpointV3, restoreCheckpointV3
 } from '../apps/sites/src/storage-v3.js';
 import { stateFromComponents } from '../apps/sites/src/state-core.js';
@@ -325,7 +325,7 @@ test('W-03 concurrent creation, retry, pre-commit rejection and lost response le
 
   const missingRefTemplate = {
     ...fixture.template, templateId: 'epic-missing-ref', digest: undefined,
-    requiredRefs: [{ kind: 'actionConfig', key: `${CAMPAIGN}:missing.action:1`, version: 1, digest: '0'.repeat(64) }]
+    requiredRefs: [{ kind: 'actionConfig', key: v4IndexKey(CAMPAIGN, 'missing.action', 1), version: 1, digest: '0'.repeat(64) }]
   };
   const missingRef = await worldlineManageV3(s.db, OWNER, {
     campaignId: CAMPAIGN, op: 'publishTemplate', template: missingRefTemplate
