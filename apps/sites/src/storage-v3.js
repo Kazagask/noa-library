@@ -3368,6 +3368,8 @@ export async function actionExecuteV3(db, owner, input) {
   if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)
     return fail('invalid_arguments', 'action_execute 必须显式提供 expectedRevision');
   if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
+  if (input.actorId !== undefined && !v4Id(input.actorId, 64))
+    return fail('invalid_arguments', 'actorId 无效');
   if (!isObject(input.params) || !v4Id(input.params.matchId, 64)
     || (input.params.opponentId !== undefined && !v4Id(input.params.opponentId, 64)))
     return fail('invalid_arguments', 'params.matchId 无效');
@@ -3398,10 +3400,15 @@ export async function actionExecuteV3(db, owner, input) {
   const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
-  const actorState = state.actors?.[owner];
-  if (!isObject(actorState)) return fail('actor_not_found', '执行者状态不存在');
+  // owner is only the authenticated storage owner. The acting RPG character is
+  // an explicit, worldline-scoped role reference; owner is a compatibility
+  // fallback for legacy callers and never grants cross-worldline authority.
+  const actorId = input.actorId ?? owner;
+  const actorState = state.actors?.[actorId];
+  if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
+  if (!isObject(actorState.skills)) return fail('actor_not_qualified', '业务角色缺少执行资格所需的技能数据');
   const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
-  if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行者技能值无效');
+  if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行角色技能值无效');
   const tag = String(actorState[config.rule.tagKey] ?? '');
   const adjustedSkill = skill + Number(config.rule.bonusByTag[tag] ?? 0);
   const roll = deterministicRoll({ skill: adjustedSkill, difficulty: config.rule.difficulty, seed: state.rng.seed, cursor: state.rng.cursor });
@@ -3445,7 +3452,7 @@ export async function actionExecuteV3(db, owner, input) {
   const receiptId = `v4receipt-${hashText(txKey).slice(0, 12)}`;
   const fingerprint = requestFingerprint(input);
   const receipt = {
-    id: receiptId, op: 'action_execute', status: 'applied', actor: owner, at: nextState.updatedAt,
+    id: receiptId, op: 'action_execute', status: 'applied', actor: owner, actorId, at: nextState.updatedAt,
     campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
     configDigest: config.digest, uiAssetDigest: config.ui.assetDigest,
     appliedRevision: nextState.revision, outcome, rollValue: roll.value,
@@ -3453,13 +3460,13 @@ export async function actionExecuteV3(db, owner, input) {
   };
   const projection = {
     surface: config.ui.surface, assetId: config.ui.assetId, assetVersion: config.ui.assetVersion,
-    assetDigest: config.ui.assetDigest, matchId, score: nextMatch.score, turn: nextMatch.turn,
+    assetDigest: config.ui.assetDigest, matchId, actorId, score: nextMatch.score, turn: nextMatch.turn,
     outcome, scoreDelta, configVersion: config.version, configDigest: config.digest,
     revision: nextState.revision, match: structuredClone(nextMatch)
   };
   const event = {
     id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
-    actionId, matchId, actor: owner, configVersion: config.version, configDigest: config.digest,
+    actionId, matchId, actor: owner, actorId, configVersion: config.version, configDigest: config.digest,
     roll: { value: roll.value, threshold: roll.threshold, success: roll.success, cursor: roll.cursor, nextCursor: nextState.rng.cursor },
     outcome, scoreDelta, skill: adjustedSkill, difficulty: config.rule.difficulty,
     delta: { [`extension.v4.gods.matches.${matchId}`]: { before: previousMatch, after: nextMatch } },
