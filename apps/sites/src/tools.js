@@ -65,7 +65,8 @@ const definitions = {
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint],
   action_manage: ['发布或激活版本化 Action 配置与 UI 资产。',{},[],null],
   action_execute: ['按已激活配置原子执行一个业务 Action。',{},[],null],
-  ui_view: ['读取已提交 Action 的 UI 资产与绑定投影。',{},[],null]
+  ui_view: ['读取已提交 Action 的 UI 资产与绑定投影。',{},[],null],
+  ui_manage: ['由 GM 发布、更新、读取和跨会话复用版本化动态 HTML UI 资产。',{},[],null]
 };
 
 // 用统一声明式注册表覆盖共享工具的 Schema；平台专属工具仍可独立定义。

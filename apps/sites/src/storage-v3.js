@@ -3489,6 +3489,44 @@ export async function uiViewV3(db, owner, input) {
     receiptId, revision: stored.receipt?.appliedRevision ?? null
   });
 }
+
+/** Owner-only dynamic HTML UI management. Versions are immutable; updates publish a new version and move a surface pointer. */
+export async function uiManageV3(db, owner, input = {}) {
+  if (!v4Id(input?.campaignId, 64)) return fail('invalid_arguments', 'campaignId 无效');
+  const campaignId = input.campaignId;
+  const op = input.op;
+  if (!['publishAsset', 'activateAsset', 'listAssets', 'readAsset'].includes(op))
+    return fail('invalid_arguments', '未知的 ui_manage 操作');
+
+  if (op !== 'readAsset') return actionManageV3(db, owner, { ...input, campaignId });
+
+  const surface = input.surface;
+  if (!v4Id(surface, 32)) return fail('invalid_arguments', 'surface 无效');
+  let assetId = input.assetId;
+  let version = input.version;
+  let active = null;
+  if (input.active === true) {
+    const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, V4_INDEX.uiActive, `${campaignId}:${surface}`).first();
+    if (!activeRow) return fail('ui_asset_not_active', '该 surface 尚未激活 UI 资产');
+    active = decode(activeRow.value);
+    assetId = active.assetId;
+    version = active.version;
+  }
+  if (!v4Id(assetId, 64) || !v4Version(version)) return fail('invalid_arguments', 'assetId/version 无效');
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.uiAsset, `${campaignId}:${assetId}:${version}`).first();
+  if (!row) return fail('ui_asset_not_found', 'UI 资产版本不存在');
+  const asset = decode(row.value);
+  if (asset.assetId !== assetId || asset.surface !== surface) return fail('scope_mismatch', 'UI 资产作用域不一致');
+  if (!active) {
+    const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, V4_INDEX.uiActive, `${campaignId}:${surface}`).first();
+    active = activeRow ? decode(activeRow.value) : null;
+  }
+  return ok({ asset, active, activeKey: `${campaignId}:${surface}`, campaignId, readOnly: true });
+}
+
 /* -------------------------------------------------------------------------- *
  * NOA V4 Worldline slice — Epic restart (§4.2 supplement).
  *

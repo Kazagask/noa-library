@@ -42,7 +42,8 @@ export const AUTHORITY_MATRIX = {
   recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
   action_manage: { access: 'write', backend: 'v4-action-config', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'version-key' },
   action_execute: { access: 'write', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'expectedRevision', idempotency: 'required' },
-  ui_view: { access: 'read', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'bound', idempotency: 'none' }
+  ui_view: { access: 'read', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'bound', idempotency: 'none' },
+  ui_manage: { access: 'write', backend: 'v4-ui-asset', status: 'adapted', scope: 'admin', revision: 'version-key', idempotency: 'version-key' }
 };
 
 export const ADMIN_API_MATRIX = {
