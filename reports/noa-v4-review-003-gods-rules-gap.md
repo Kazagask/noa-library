@@ -96,6 +96,29 @@
 * 不新增规则 DSL、工作流、插件生命周期、大规模身份系统、IoC、Timeline 或通用前端框架。
 * 不访问正式 D1，不读取/修改正式存档，不做 schema 迁移。
 
-## 5. 送审与后续
+## 5. Gate 证据（P0-01 增量）
+
+锁定提交：`b6bddb7859a9102a202e7a9b42aef2b6d38a85be`
+
+```json
+{
+  "ok": true,
+  "tests": { "pass": 324, "fail": 0, "skipped": 0 },
+  "checks": {
+    "tests": true, "skipped": true, "worktreeClean": true,
+    "commitMatch": true, "smoke": true, "build": true,
+    "boundary": true, "typecheck": true
+  }
+}
+```
+
+* 测试树：`ffc4338ef8e32dac32280b731ec04ff13d95971f`
+* 源码清单：185 文件，根 SHA-256 `36e5063716cff598a371c3baf938ea5038587ee4577dc522844cf78c048f4cc4`
+* 324 项包含原 320 项 Gate 覆盖及 INCIDENT-001 `INC-01`～`INC-26` 回归，另含本次 4 项角色绑定测试。
+* 完整 Gate 首次两轮在本机出现测试进程停滞，未产出报告；清理残留进程后，同一提交重跑通过。停滞轮次不作为证据。
+
+## 6. 送审与后续
 
 P0-01 的最小增量可以独立接受 Seraphine 源码复核；P0-02 在 NOA 提供上述版本化规则后继续实现。收到规则后，将按 G-01～G-10 重做结算内核与测试，并在同一 feature 分支提交、跑完整 Gate 后重新送审。
+
+因 P0-02 尚缺权威规则，本轮未推送 feature 分支，送审保持等待；生产门禁继续 HOLD。

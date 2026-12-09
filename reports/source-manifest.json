@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "e4909862f6c4c86e3a771dfdf945762308632dfac7c332ec2869f0b7e584b74d",
+  "rootSha256": "36e5063716cff598a371c3baf938ea5038587ee4577dc522844cf78c048f4cc4",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -167,8 +167,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "b7ecaac2bda542b9787fd0544544390dac2fcf4717d94f34ac7a184a25ef04a6",
-      "bytes": 271694
+      "sha256": "1ce26240362331f46137730d8a4980b49dca5f27d58641943aa52ac12cf78377",
+      "bytes": 272262
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -257,8 +257,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "5db5f0570fc37840773dd67a2bd39c9b16121cea1c08c616cce559387d07d78d",
-      "bytes": 12231
+      "sha256": "5af1028edc3111d08edd4e11266c977361b5484d47dde0875fd97b7a9f3dcfec",
+      "bytes": 12245
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -849,6 +849,11 @@
       "path": "tests/noa-v4-action-first-cut.test.ts",
       "sha256": "01e36daaeedf0add7c4c44be4afa2f214a3480f64e67b19856cccdb58d3b5ec4",
       "bytes": 13932
+    },
+    {
+      "path": "tests/noa-v4-review-003-actor-binding.test.ts",
+      "sha256": "432a51f7dfb29c7f7e0621d130221eead4b0cc8076ddaac93cd30f2d47ff0bc1",
+      "bytes": 8579
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",
