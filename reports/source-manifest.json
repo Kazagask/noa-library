@@ -18,8 +18,13 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "ac6115b088f92715b5938333dde314d50136809a583af937e6d128fd6bffc5e9",
+  "rootSha256": "3d7e771a5be49a777fa5ae59ef69503e29b6f236c45498572bcb84a39d038b03",
   "files": [
+    {
+      "path": "apps/sites/src/action-program-vm.js",
+      "sha256": "6352a1e4a090901bcc19f9ac19f10688c667d6730d2f2cf09e0fabf3ad608f6c",
+      "bytes": 4881
+    },
     {
       "path": "apps/sites/src/admin.js",
       "sha256": "1f36943a32445ecd43e85ef020cbf5a86ddfaedcc478137b9c62c00bc1e5e8b2",
@@ -101,6 +106,11 @@
       "bytes": 1441
     },
     {
+      "path": "apps/sites/src/quickjs-wasm.generated.js",
+      "sha256": "c9a607c26df795718b5bc48e420494cf77885882259503a374277f745166be03",
+      "bytes": 704702
+    },
+    {
       "path": "apps/sites/src/recovery-batch.js",
       "sha256": "885cbdc753e3ee40e886880fe959d067bc7d532dd80e9a0620aa4008c765bdcd",
       "bytes": 84815
@@ -172,8 +182,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "d25ad8304050a8ab44f96d51707f192d28eca1b7385165aa4e1a9e6ceaf8ea2f",
-      "bytes": 274077
+      "sha256": "02023d607f7f390e5bcb7333ba106fcc128fadabea9bddd10d8173fe8d4c06fe",
+      "bytes": 289897
     },
     {
       "path": "apps/sites/src/tools.js",
@@ -262,8 +272,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "4c2263a2987377200eea2ae845ffbf85ba45bedc74ead7f7c65599c201c8dcc9",
-      "bytes": 12308
+      "sha256": "4632d61deffcfac10f1a3bbbb829c64d312c9d6fe81c77c413b48d13cc03a01c",
+      "bytes": 12394
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -852,8 +862,8 @@
     },
     {
       "path": "tests/noa-v4-action-first-cut.test.ts",
-      "sha256": "01e36daaeedf0add7c4c44be4afa2f214a3480f64e67b19856cccdb58d3b5ec4",
-      "bytes": 13932
+      "sha256": "4cb0be969bc9b28952bcff09c251dab43be49ca658121512548d78b0a6437536",
+      "bytes": 23640
     },
     {
       "path": "tests/noa-v4-gods-settlement.test.ts",
