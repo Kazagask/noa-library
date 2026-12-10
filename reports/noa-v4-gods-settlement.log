@@ -1,0 +1,100 @@
+TAP version 13
+# NOA tool execution failed Error Error: injected batch failure
+#     at Object.batch (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:376:95)
+#     at actionExecuteV3 (file:///D:/code/noa-library/apps/sites/src/storage-v3.js:3517:18)
+#     at async executeTool (file:///D:/code/noa-library/apps/sites/src/worker.js:204:51)
+#     at async mcp (file:///D:/code/noa-library/apps/sites/src/worker.js:64:28)
+#     at async Object.fetch (file:///D:/code/noa-library/apps/sites/src/worker.js:236:68)
+#     at async Object.callAs (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:179:30)
+#     at async TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:380:18)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# (node:74492) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: A-01 historical replay keeps 16/60 and the native V3 adapter, without business constants
+ok 1 - A-01 historical replay keeps 16/60 and the native V3 adapter, without business constants
+  ---
+  duration_ms: 119.5589
+  type: 'test'
+  ...
+# Subtest: G-01 owner differs from the acting RPG role and both identities are recorded
+ok 2 - G-01 owner differs from the acting RPG role and both identities are recorded
+  ---
+  duration_ms: 130.5519
+  type: 'test'
+  ...
+# Subtest: G-02 tactical success then competitive success consumes exactly two natural rolls
+ok 3 - G-02 tactical success then competitive success consumes exactly two natural rolls
+  ---
+  duration_ms: 108.973
+  type: 'test'
+  ...
+# Subtest: G-03 tactical failure feeds the real competitive effect and can lose the game
+ok 4 - G-03 tactical failure feeds the real competitive effect and can lose the game
+  ---
+  duration_ms: 103.0882
+  type: 'test'
+  ...
+# Subtest: G-04 hextech, nightmare and relationship consume only on non-zero contribution
+ok 5 - G-04 hextech, nightmare and relationship consume only on non-zero contribution
+  ---
+  duration_ms: 105.7603
+  type: 'test'
+  ...
+# Subtest: G-04b G16 rewrites only a qualifying great failure; natural 100 is never exempted
+ok 6 - G-04b G16 rewrites only a qualifying great failure; natural 100 is never exempted
+  ---
+  duration_ms: 205.8794
+  type: 'test'
+  ...
+# Subtest: G-05 BO5 terminal closes the series and rejects further settlement
+ok 7 - G-05 BO5 terminal closes the series and rejects further settlement
+  ---
+  duration_ms: 103.6386
+  type: 'test'
+  ...
+# Subtest: G-06 same-key replay and concurrent calls settle once
+ok 8 - G-06 same-key replay and concurrent calls settle once
+  ---
+  duration_ms: 105.6191
+  type: 'test'
+  ...
+# Subtest: G-07 injected commit failure leaves no partial GODS state, RNG or receipt
+ok 9 - G-07 injected commit failure leaves no partial GODS state, RNG or receipt
+  ---
+  duration_ms: 103.9819
+  type: 'test'
+  ...
+# Subtest: G-08 stale revision, wrong role and cross-worldline scope fail before any write
+ok 10 - G-08 stale revision, wrong role and cross-worldline scope fail before any write
+  ---
+  duration_ms: 101.3133
+  type: 'test'
+  ...
+# Subtest: G-09 UI projection is bound to the committed receipt and historical snapshots stay immutable
+ok 11 - G-09 UI projection is bound to the committed receipt and historical snapshots stay immutable
+  ---
+  duration_ms: 105.0698
+  type: 'test'
+  ...
+# Subtest: G-10 session recovery exposes the next decision after a committed single game
+ok 12 - G-10 session recovery exposes the next decision after a committed single game
+  ---
+  duration_ms: 104.3932
+  type: 'test'
+  ...
+# Subtest: G-11 unsupported mechanics and malformed BP fail closed with zero writes
+ok 13 - G-11 unsupported mechanics and malformed BP fail closed with zero writes
+  ---
+  duration_ms: 96.7876
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1694.2768

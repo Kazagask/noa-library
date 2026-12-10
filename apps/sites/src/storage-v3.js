@@ -4,6 +4,7 @@ import { sha256, hashText, deterministicRoll, stableStringify, isObject, ok, fai
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats, readCollection } from './state-core.js';
 import { readStateSection } from './state-access.js';
+import { prepareGodsSettlement, validateGodsRule } from './gods-engine.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
@@ -3172,17 +3173,23 @@ function validateActionConfig(config) {
   if (!v4Version(config.version)) return { failure: fail('invalid_arguments', 'Action 配置版本无效') };
   if (!v3CampaignId(config.campaignId)) return { failure: fail('invalid_arguments', 'campaignId 格式不合法') };
   const rule = config.rule;
-  if (!v4Keys(rule, ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit']))
+  const legacyRuleKeys = ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit'];
+  if (!v4Keys(rule, [...legacyRuleKeys, 'gods']))
     return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
   if (!V4_ACTION_KINDS.has(rule.kind)) return { failure: fail('unsupported_rule_kind', '未登记的结算规则') };
-  if (!v4Id(rule.skillKey, 32) || !v4Id(rule.tagKey, 32)) return { failure: fail('invalid_arguments', 'skillKey/tagKey 无效') };
-  if (!v4Int(rule.difficulty, 0, 100)) return { failure: fail('invalid_arguments', 'difficulty 必须在 0–100') };
-  if (!isObject(rule.bonusByTag) || Array.isArray(rule.bonusByTag) || Object.keys(rule.bonusByTag).length > 16
-    || Object.entries(rule.bonusByTag).some(([key, value]) => !v4Id(key, 32) || !v4Int(value, -10, 10)))
-    return { failure: fail('invalid_arguments', 'bonusByTag 必须是至多 16 个有界整数权重') };
-  if (!v4Int(rule.winScore, 1, 10) || !v4Int(rule.lossScore, 0, 10)
-    || !v4Int(rule.maxTurns, 1, 1000) || !v4Int(rule.historyLimit, 1, 50))
-    return { failure: fail('invalid_arguments', '结算参数为有界整数') };
+  if (rule.gods !== undefined) {
+    const checked = validateGodsRule(rule.gods);
+    if (checked.failure) return { failure: checked.failure };
+  } else {
+    if (!v4Id(rule.skillKey, 32) || !v4Id(rule.tagKey, 32)) return { failure: fail('invalid_arguments', 'skillKey/tagKey 无效') };
+    if (!v4Int(rule.difficulty, 0, 100)) return { failure: fail('invalid_arguments', 'difficulty 必须在 0–100') };
+    if (!isObject(rule.bonusByTag) || Array.isArray(rule.bonusByTag) || Object.keys(rule.bonusByTag).length > 16
+      || Object.entries(rule.bonusByTag).some(([key, value]) => !v4Id(key, 32) || !v4Int(value, -10, 10)))
+      return { failure: fail('invalid_arguments', 'bonusByTag 必须是至多 16 个有界整数权重') };
+    if (!v4Int(rule.winScore, 1, 10) || !v4Int(rule.lossScore, 0, 10)
+      || !v4Int(rule.maxTurns, 1, 1000) || !v4Int(rule.historyLimit, 1, 50))
+      return { failure: fail('invalid_arguments', '结算参数为有界整数') };
+  }
   const ui = config.ui;
   if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
     || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
@@ -3406,44 +3413,56 @@ export async function actionExecuteV3(db, owner, input) {
   const actorId = input.actorId ?? owner;
   const actorState = state.actors?.[actorId];
   if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
-  if (!isObject(actorState.skills)) return fail('actor_not_qualified', '业务角色缺少执行资格所需的技能数据');
-  const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
-  if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行角色技能值无效');
-  const tag = String(actorState[config.rule.tagKey] ?? '');
-  const adjustedSkill = skill + Number(config.rule.bonusByTag[tag] ?? 0);
-  const roll = deterministicRoll({ skill: adjustedSkill, difficulty: config.rule.difficulty, seed: state.rng.seed, cursor: state.rng.cursor });
-
   const matchId = params.matchId;
-  const extension = isObject(state.extension) ? state.extension : {};
-  const v4 = isObject(extension.v4) ? extension.v4 : {};
-  const gods = isObject(v4.gods) ? v4.gods : {};
-  const matches = isObject(gods.matches) ? gods.matches : {};
-  const previousMatch = isObject(matches[matchId]) ? structuredClone(matches[matchId]) : null;
-  const match = previousMatch ?? { matchId, score: { player: 0, opponent: 0 }, turn: 0, history: [] };
-  if (!v4Int(match.turn, 0, config.rule.maxTurns - 1)) return fail('match_turn_invalid', '比赛回合状态无效');
-  const outcome = roll.success ? 'WIN' : 'LOSS';
-  const scoreDelta = roll.success ? config.rule.winScore : -config.rule.lossScore;
-  const nextState = structuredClone(state);
-  const nextExtension = isObject(nextState.extension) ? nextState.extension : {};
-  const nextV4 = isObject(nextExtension.v4) ? nextExtension.v4 : {};
-  const nextGods = isObject(nextV4.gods) ? nextV4.gods : {};
-  const nextMatches = isObject(nextGods.matches) ? nextGods.matches : {};
-  const nextMatch = structuredClone(match);
-  nextMatch.score = { player: Number(match.score?.player ?? 0) + (roll.success ? config.rule.winScore : 0),
-    opponent: Number(match.score?.opponent ?? 0) + (roll.success ? 0 : config.rule.lossScore) };
-  nextMatch.turn = match.turn + 1;
-  nextMatch.history = [...(Array.isArray(match.history) ? match.history : []),
-    { key: idempotencyKey, at: new Date().toISOString(), outcome, roll: roll.value, configVersion: config.version }].slice(-config.rule.historyLimit);
-  nextMatches[matchId] = nextMatch;
-  nextGods.matches = nextMatches;
-  nextGods.activeMatchId = matchId;
-  nextGods.pendingDecisionId = null;
-  nextV4.gods = nextGods;
-  nextExtension.v4 = nextV4;
-  nextState.extension = nextExtension;
-  nextState.rng.cursor = roll.cursor + 1;
-  nextState.revision = state.revision + 1;
-  nextState.updatedAt = new Date().toISOString();
+  const godsMode = config.rule.gods !== undefined;
+  let settlement;
+  if (godsMode) {
+    settlement = prepareGodsSettlement({ config, state, actorId, matchId, idempotencyKey });
+    if (settlement.failure) return settlement.failure;
+  } else {
+    if (!isObject(actorState.skills)) return fail('actor_not_qualified', '业务角色缺少执行资格所需的技能数据');
+    const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
+    if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行角色技能值无效');
+    const tag = String(actorState[config.rule.tagKey] ?? '');
+    const adjustedSkill = skill + Number(config.rule.bonusByTag[tag] ?? 0);
+    const roll = deterministicRoll({ skill: adjustedSkill, difficulty: config.rule.difficulty, seed: state.rng.seed, cursor: state.rng.cursor });
+    const extension = isObject(state.extension) ? state.extension : {};
+    const v4 = isObject(extension.v4) ? extension.v4 : {};
+    const gods = isObject(v4.gods) ? v4.gods : {};
+    const matches = isObject(gods.matches) ? gods.matches : {};
+    const previousMatch = isObject(matches[matchId]) ? structuredClone(matches[matchId]) : null;
+    const match = previousMatch ?? { matchId, score: { player: 0, opponent: 0 }, turn: 0, history: [] };
+    if (!v4Int(match.turn, 0, config.rule.maxTurns - 1)) return fail('match_turn_invalid', '比赛回合状态无效');
+    const outcome = roll.success ? 'WIN' : 'LOSS';
+    const scoreDelta = roll.success ? config.rule.winScore : -config.rule.lossScore;
+    const nextState = structuredClone(state);
+    const nextExtension = isObject(nextState.extension) ? nextState.extension : {};
+    const nextV4 = isObject(nextExtension.v4) ? nextExtension.v4 : {};
+    const nextGods = isObject(nextV4.gods) ? nextV4.gods : {};
+    const nextMatches = isObject(nextGods.matches) ? nextGods.matches : {};
+    const nextMatch = structuredClone(match);
+    nextMatch.score = { player: Number(match.score?.player ?? 0) + (roll.success ? config.rule.winScore : 0),
+      opponent: Number(match.score?.opponent ?? 0) + (roll.success ? 0 : config.rule.lossScore) };
+    nextMatch.turn = match.turn + 1;
+    nextMatch.history = [...(Array.isArray(match.history) ? match.history : []),
+      { key: idempotencyKey, at: new Date().toISOString(), outcome, roll: roll.value, configVersion: config.version }].slice(-config.rule.historyLimit);
+    nextMatches[matchId] = nextMatch;
+    nextGods.matches = nextMatches;
+    nextGods.activeMatchId = matchId;
+    nextGods.pendingDecisionId = null;
+    nextV4.gods = nextGods;
+    nextExtension.v4 = nextV4;
+    nextState.extension = nextExtension;
+    nextState.rng.cursor = roll.cursor + 1;
+    nextState.revision = state.revision + 1;
+    nextState.updatedAt = new Date().toISOString();
+    settlement = { previousMatch, nextMatch, nextState, outcome, scoreDelta, roll,
+      receiptExtras: {}, projectionExtras: {}, eventExtras: {}, resultExtras: {},
+      deltaKey: `extension.v4.gods.matches.${matchId}`, skill: adjustedSkill,
+      difficulty: config.rule.difficulty };
+  }
+  const { previousMatch, nextMatch, nextState, outcome, scoreDelta, roll,
+    receiptExtras, projectionExtras, eventExtras, resultExtras, deltaKey } = settlement;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
@@ -3456,23 +3475,26 @@ export async function actionExecuteV3(db, owner, input) {
     campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
     configDigest: config.digest, uiAssetDigest: config.ui.assetDigest,
     appliedRevision: nextState.revision, outcome, rollValue: roll.value,
-    rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint }))
+    rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint })),
+    ...receiptExtras
   };
   const projection = {
     surface: config.ui.surface, assetId: config.ui.assetId, assetVersion: config.ui.assetVersion,
     assetDigest: config.ui.assetDigest, matchId, actorId, score: nextMatch.score, turn: nextMatch.turn,
     outcome, scoreDelta, configVersion: config.version, configDigest: config.digest,
-    revision: nextState.revision, match: structuredClone(nextMatch)
+    revision: nextState.revision, match: structuredClone(nextMatch),
+    ...projectionExtras
   };
   const event = {
     id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
     actionId, matchId, actor: owner, actorId, configVersion: config.version, configDigest: config.digest,
     roll: { value: roll.value, threshold: roll.threshold, success: roll.success, cursor: roll.cursor, nextCursor: nextState.rng.cursor },
-    outcome, scoreDelta, skill: adjustedSkill, difficulty: config.rule.difficulty,
-    delta: { [`extension.v4.gods.matches.${matchId}`]: { before: previousMatch, after: nextMatch } },
-    projection
+    outcome, scoreDelta, skill: settlement.skill ?? null, difficulty: settlement.difficulty ?? null,
+    delta: { [deltaKey]: { before: previousMatch, after: nextMatch } },
+    projection,
+    ...eventExtras
   };
-  const result = { event, roll, outcome, projection, revision: nextState.revision };
+  const result = { event, roll, outcome, projection, revision: nextState.revision, ...resultExtras };
   const txBody = { receipt, result, fingerprint };
   const statements = [
     authority.statement,
@@ -3494,8 +3516,18 @@ export async function actionExecuteV3(db, owner, input) {
   await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);
   try { await db.batch(statements); }
   catch (error) {
-    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+    if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
+      // A same-key concurrent replay may have committed between the first
+      // idempotency probe and this CAS. Return the winner's original receipt
+      // instead of reporting a spurious conflict to the client.
+      const settled = await q(db, 'SELECT body,fingerprint FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', owner, txKey).first();
+      if (settled && !assertSameFingerprint(settled, input)) {
+        const stored = decode(settled.body);
+        if (stored.receipt?.campaignId === campaignId && stored.receipt?.worldlineId === worldlineId)
+          return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
+      }
       return authorityRaceFailure(db, owner, authority, fail('concurrent_write', 'Action 执行期间作用域权威已变化'));
+    }
     throw error;
   }
   return ok({ ...result, receipt });

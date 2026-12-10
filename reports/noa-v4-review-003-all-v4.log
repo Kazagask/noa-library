@@ -1,0 +1,274 @@
+TAP version 13
+# (node:17888) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+ok 1 - V4-01 Manage/Execute/UI entries are registered with an explicit admin contract
+  ---
+  duration_ms: 261.5846
+  type: 'test'
+  ...
+# Subtest: V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+ok 2 - V4-02 one Action commits RNG, state, event and receipt atomically with a resolvable UI binding
+  ---
+  duration_ms: 261.5768
+  type: 'test'
+  ...
+# Subtest: V4-03 idempotent replay returns the original receipt without a second settlement
+ok 3 - V4-03 idempotent replay returns the original receipt without a second settlement
+  ---
+  duration_ms: 256.6011
+  type: 'test'
+  ...
+# Subtest: V4-04 a new config and asset version changes behavior without code changes
+ok 4 - V4-04 a new config and asset version changes behavior without code changes
+  ---
+  duration_ms: 607.4887
+  type: 'test'
+  ...
+# Subtest: V4-05 stale anchors, non-owners and mutable definitions are rejected
+ok 5 - V4-05 stale anchors, non-owners and mutable definitions are rejected
+  ---
+  duration_ms: 167.7298
+  type: 'test'
+  ...
+# Subtest: V4-06 concurrent execution commits one settlement and one receipt
+ok 6 - V4-06 concurrent execution commits one settlement and one receipt
+  ---
+  duration_ms: 152.1695
+  type: 'test'
+  ...
+# NOA tool execution failed Error Error: injected batch failure
+#     at Object.batch (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:376:95)
+#     at actionExecuteV3 (file:///D:/code/noa-library/apps/sites/src/storage-v3.js:3517:18)
+#     at async executeTool (file:///D:/code/noa-library/apps/sites/src/worker.js:204:51)
+#     at async mcp (file:///D:/code/noa-library/apps/sites/src/worker.js:64:28)
+#     at async Object.fetch (file:///D:/code/noa-library/apps/sites/src/worker.js:236:68)
+#     at async Object.callAs (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:179:30)
+#     at async TestContext.<anonymous> (file:///D:/code/noa-library/tests/noa-v4-gods-settlement.test.ts:380:18)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# (node:32016) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: A-01 historical replay keeps 16/60 and the native V3 adapter, without business constants
+ok 7 - A-01 historical replay keeps 16/60 and the native V3 adapter, without business constants
+  ---
+  duration_ms: 247.3141
+  type: 'test'
+  ...
+# Subtest: G-01 owner differs from the acting RPG role and both identities are recorded
+ok 8 - G-01 owner differs from the acting RPG role and both identities are recorded
+  ---
+  duration_ms: 275.6122
+  type: 'test'
+  ...
+# Subtest: G-02 tactical success then competitive success consumes exactly two natural rolls
+ok 9 - G-02 tactical success then competitive success consumes exactly two natural rolls
+  ---
+  duration_ms: 264.7469
+  type: 'test'
+  ...
+# Subtest: G-03 tactical failure feeds the real competitive effect and can lose the game
+ok 10 - G-03 tactical failure feeds the real competitive effect and can lose the game
+  ---
+  duration_ms: 593.6277
+  type: 'test'
+  ...
+# Subtest: G-04 hextech, nightmare and relationship consume only on non-zero contribution
+ok 11 - G-04 hextech, nightmare and relationship consume only on non-zero contribution
+  ---
+  duration_ms: 165.6526
+  type: 'test'
+  ...
+# Subtest: G-04b G16 rewrites only a qualifying great failure; natural 100 is never exempted
+ok 12 - G-04b G16 rewrites only a qualifying great failure; natural 100 is never exempted
+  ---
+  duration_ms: 278.4796
+  type: 'test'
+  ...
+# Subtest: G-05 BO5 terminal closes the series and rejects further settlement
+ok 13 - G-05 BO5 terminal closes the series and rejects further settlement
+  ---
+  duration_ms: 124.7253
+  type: 'test'
+  ...
+# Subtest: G-06 same-key replay and concurrent calls settle once
+ok 14 - G-06 same-key replay and concurrent calls settle once
+  ---
+  duration_ms: 126.1358
+  type: 'test'
+  ...
+# Subtest: G-07 injected commit failure leaves no partial GODS state, RNG or receipt
+ok 15 - G-07 injected commit failure leaves no partial GODS state, RNG or receipt
+  ---
+  duration_ms: 105.4178
+  type: 'test'
+  ...
+# Subtest: G-08 stale revision, wrong role and cross-worldline scope fail before any write
+ok 16 - G-08 stale revision, wrong role and cross-worldline scope fail before any write
+  ---
+  duration_ms: 325.1096
+  type: 'test'
+  ...
+# Subtest: G-09 UI projection is bound to the committed receipt and historical snapshots stay immutable
+ok 17 - G-09 UI projection is bound to the committed receipt and historical snapshots stay immutable
+  ---
+  duration_ms: 121.9038
+  type: 'test'
+  ...
+# Subtest: G-10 session recovery exposes the next decision after a committed single game
+ok 18 - G-10 session recovery exposes the next decision after a committed single game
+  ---
+  duration_ms: 110.0901
+  type: 'test'
+  ...
+# Subtest: G-11 unsupported mechanics and malformed BP fail closed with zero writes
+ok 19 - G-11 unsupported mechanics and malformed BP fail closed with zero writes
+  ---
+  duration_ms: 111.996
+  type: 'test'
+  ...
+# (node:22348) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: G-01 owner is storage authority only; Ruler executes in the target worldline
+ok 20 - G-01 owner is storage authority only; Ruler executes in the target worldline
+  ---
+  duration_ms: 302.5105
+  type: 'test'
+  ...
+# Subtest: G-01b distinct real roles can execute with their own authoritative skills
+ok 21 - G-01b distinct real roles can execute with their own authoritative skills
+  ---
+  duration_ms: 270.6169
+  type: 'test'
+  ...
+# Subtest: G-08a unknown actor is rejected before any authority, RNG or state write
+ok 22 - G-08a unknown actor is rejected before any authority, RNG or state write
+  ---
+  duration_ms: 255.3087
+  type: 'test'
+  ...
+# Subtest: G-08b actorId never bypasses owner authorization
+ok 23 - G-08b actorId never bypasses owner authorization
+  ---
+  duration_ms: 581.7818
+  type: 'test'
+  ...
+# (node:72580) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: IS-01 action config keys isolate V3-legal campaigns with colon action ids and LIKE wildcards
+ok 24 - IS-01 action config keys isolate V3-legal campaigns with colon action ids and LIKE wildcards
+  ---
+  duration_ms: 356.8847
+  type: 'test'
+  ...
+# Subtest: IS-02 UI asset keys isolate V3-legal campaigns with colon asset ids and LIKE wildcards
+ok 25 - IS-02 UI asset keys isolate V3-legal campaigns with colon asset ids and LIKE wildcards
+  ---
+  duration_ms: 255.7112
+  type: 'test'
+  ...
+# Subtest: IS-03 V4 scope identifiers reject V3-unsafe forms before any write
+ok 26 - IS-03 V4 scope identifiers reject V3-unsafe forms before any write
+  ---
+  duration_ms: 248.6697
+  type: 'test'
+  ...
+# Subtest: IS-04 legal worldlines isolate V3 docs, state, memory, RNG, events, receipts and checkpoints
+ok 27 - IS-04 legal worldlines isolate V3 docs, state, memory, RNG, events, receipts and checkpoints
+  ---
+  duration_ms: 594.6107
+  type: 'test'
+  ...
+# Subtest: IS-05 orphan Manifest/Working docs block restart without UPSERT overwrite
+ok 28 - IS-05 orphan Manifest/Working docs block restart without UPSERT overwrite
+  ---
+  duration_ms: 143.8758
+  type: 'test'
+  ...
+# Subtest: REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+ok 29 - REF-01 Action publish rejects missing, mismatched and wrong-digest UI references
+  ---
+  duration_ms: 132.224
+  type: 'test'
+  ...
+# Subtest: REF-02 activation racing execution keeps one config/asset version per receipt
+ok 30 - REF-02 activation racing execution keeps one config/asset version per receipt
+  ---
+  duration_ms: 123.2906
+  type: 'test'
+  ...
+# Subtest: PROJ-01 historical ui_view uses receipt snapshot, never current state
+ok 31 - PROJ-01 historical ui_view uses receipt snapshot, never current state
+  ---
+  duration_ms: 124.0114
+  type: 'test'
+  ...
+# (node:49900) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: UIM-01 ui_manage is registered as an owner-scoped management entry
+ok 32 - UIM-01 ui_manage is registered as an owner-scoped management entry
+  ---
+  duration_ms: 288.1129
+  type: 'test'
+  ...
+# Subtest: UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across sessions
+ok 33 - UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across sessions
+  ---
+  duration_ms: 255.8802
+  type: 'test'
+  ...
+# Subtest: UIM-03 updates are immutable versions; invalid and cross-scope writes are rejected
+ok 34 - UIM-03 updates are immutable versions; invalid and cross-scope writes are rejected
+  ---
+  duration_ms: 253.5304
+  type: 'test'
+  ...
+# Subtest: UIM-04 same version with a different assetId is a real activation switch
+ok 35 - UIM-04 same version with a different assetId is a real activation switch
+  ---
+  duration_ms: 590.1409
+  type: 'test'
+  ...
+# (node:59256) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: WM-01 worldline_manage is registered and owner-scoped
+ok 36 - WM-01 worldline_manage is registered and owner-scoped
+  ---
+  duration_ms: 285.0537
+  type: 'test'
+  ...
+# Subtest: WM-02 restart runs end-to-end through MCP with anti-spoiler, scope, idempotency and recovery
+ok 37 - WM-02 restart runs end-to-end through MCP with anti-spoiler, scope, idempotency and recovery
+  ---
+  duration_ms: 273.3228
+  type: 'test'
+  ...
+# (node:72416) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+ok 38 - W-01 restart inherits confirmed settings only and starts a blank run from the approved template
+  ---
+  duration_ms: 301.708
+  type: 'test'
+  ...
+# Subtest: W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+ok 39 - W-02 identical business IDs commit in both lines; receipts, checkpoints and cursors cannot cross scopes
+  ---
+  duration_ms: 322.8409
+  type: 'test'
+  ...
+# Subtest: W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+ok 40 - W-03 concurrent creation, retry, pre-commit rejection and lost response leave one clean line
+  ---
+  duration_ms: 292.4634
+  type: 'test'
+  ...
+1..40
+# tests 40
+# suites 0
+# pass 40
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3143.1862

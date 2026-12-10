@@ -1,6 +1,8 @@
 # NOA-V4-REVIEW-003｜GODS 权威规则缺失清单与 P0-01 整改说明
 
-状态：**P0-01 已实现并验证；P0-02 阻塞，等待 NOA 提供权威业务规则。**
+状态：**P0-01 已实现并验证；P0-02 规则来源已由 NOA-GODS-CONTRACT-001 找回并获主人批准（001A），真实双阶段结算已实现，见 `reports/noa-v4-review-003-gods-settlement.md`。生产发布仍 HOLD。**
+
+> 更新：规则来源见 `reports/noa-gods-contract-001-intake.md`。本文件保留原始只读审计与缺失清单作为追溯记录，其内部“规则缺失”表述已被契约接收记录部分更新；不得据此自行实现 V0.8。
 
 生产门禁：HOLD。未合并 main、未部署、未连接正式 MCP/D1、未迁移、未修改正式存档。
 
