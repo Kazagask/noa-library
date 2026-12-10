@@ -3,3 +3,8 @@
 > node scripts/test-gate.mjs
 
 {"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":343,"fail":0,"skipped":0,"ms":705506},"commit":"698ad953190c5a36e402f908d900e40d2a79e39b","declaredCommit":"698ad953190c5a36e402f908d900e40d2a79e39b","worktreeDirty":false,"smoke":true,"report":"reports/local-gate.json"}
+
+> noa-library@0.3.0 test:gate
+> node scripts/test-gate.mjs
+
+{"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":345,"fail":0,"skipped":0,"ms":699710},"commit":"d496cbf09968cd24f5908d304a6c511adedf5a38","declaredCommit":null,"worktreeDirty":false,"smoke":true,"report":"reports/local-gate.json"}
