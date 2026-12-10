@@ -42,7 +42,12 @@
     "recover:r1550:status": "node scripts/noa-infra-003.mjs status",
     "recover:r1550:verify": "node scripts/noa-infra-003.mjs verify",
     "recover:r1550:finalize": "node scripts/noa-infra-003.mjs finalize",
-    "recover:r1550:abort": "node scripts/noa-infra-003.mjs abort"
+    "recover:r1550:abort": "node scripts/noa-infra-003.mjs abort",
+    "prepare:quickjs": "node apps/sites/scripts/prepare-quickjs-wasm.mjs"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten": "0.32.0"
   },
   "devDependencies": {
     "@noble/hashes": "^2.4.0",

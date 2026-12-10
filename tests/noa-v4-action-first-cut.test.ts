@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
-import { deterministicRoll, sha256 } from '../packages/core/shared.ts';
+import { deterministicRoll, mulberry32, sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
+import { runActionProgram } from '../apps/sites/src/action-program-vm.js';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
@@ -257,4 +258,173 @@ test('V4-06 concurrent execution commits one settlement and one receipt', async 
   assert.equal(after.rng_cursor, before.rng_cursor + 1);
   assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND idempotency_key=?', OWNER, `${GODS}:${WL}:match-concurrent`), 1);
   assert.equal(await s.count('SELECT count(*) n FROM noa_v3_rng WHERE owner_id=? AND receipt_id=?', OWNER, first.data.receipt.id), 1);
+});
+
+const drawAt = (cursor: number) => {
+  const rng = mulberry32(SEED);
+  for (let i = 0; i < cursor; i++) rng();
+  return Math.floor(rng() * 100) + 1;
+};
+const SDK_SOURCE_V1 = `
+globalThis.noaAction = {
+  run(ctx) {
+    const roll = ctx.rng.draw();
+    const total = ctx.params.a + ctx.params.b + roll;
+    ctx.emit({ op: 'set', path: 'extension.sdk.score.total', value: total });
+    return { outcome: 'SDK_OK', projection: { total, roll } };
+  }
+};`;
+const SDK_SOURCE_V2 = `
+globalThis.noaAction = {
+  run(ctx) {
+    const roll = ctx.rng.draw();
+    const total = (ctx.params.a + ctx.params.b) * 2 + roll;
+    ctx.emit({ op: 'set', path: 'extension.sdk.score.total', value: total });
+    return { outcome: 'SDK_OK_V2', projection: { total, roll } };
+  }
+};`;
+const SDK_SOURCE_TEXT = `
+globalThis.noaAction = {
+  run(ctx) {
+    const prior = ctx.state.extension && ctx.state.extension.sdk && ctx.state.extension.sdk.score
+      ? ctx.state.extension.sdk.score.total : 0;
+    const text = ctx.params.text + ':' + prior;
+    ctx.emit({ op: 'set', path: 'extension.sdk.label.text', value: text });
+    ctx.emit({ op: 'set', path: 'extension.sdk.label.ready', value: true });
+    return { outcome: 'SDK_TEXT', projection: { text } };
+  }
+};`;
+const SDK_ASSET = {
+  schema: 'noa-v4-ui-asset/v1', assetId: 'sdk.panel', version: 1, surface: 'sdk.panel', format: 'html-fragment',
+  html: '<section data-noa-surface="sdk.panel"><span data-noa-bind="data.total">0</span><span data-noa-bind="data.text">-</span><span data-noa-bind="program.version">0</span></section>',
+  bindings: [
+    { id: 'total', path: 'data.total', label: '总分' },
+    { id: 'text', path: 'data.text', label: '文本状态' },
+    { id: 'version', path: 'program.version', label: '程序版本' }
+  ]
+};
+const sdkProgram = (programId: string, version: number, source: string) => ({
+  schema: 'noa-v4-action-program/v1', programId, version, language: 'javascript', source, digest: sha256(source)
+});
+const sdkConfig = (actionId: string, version: number, program: any, params: any, stateScope: any, limits: any = {}) => ({
+  schema: 'noa-v4-action-config/v1', actionId, version, campaignId: GODS,
+  rule: { kind: 'noa-v4-action-program/v1', program: { programId: program.programId, version: program.version, digest: program.digest }, params, stateScope, limits },
+  ui: { surface: SDK_ASSET.surface, assetId: SDK_ASSET.assetId, assetVersion: SDK_ASSET.version, assetDigest: assetDigest(SDK_ASSET) }
+});
+async function publishSdk(s: any, program: any, config: any) {
+  assert.equal((await s.call('action_manage', { op: 'publishAsset', campaignId: GODS, asset: SDK_ASSET })).ok, true);
+  assert.equal((await s.call('action_manage', { op: 'publishProgram', campaignId: GODS, program })).ok, true);
+  assert.equal((await s.call('action_manage', { op: 'activateProgram', campaignId: GODS, programId: program.programId, version: program.version })).ok, true);
+  assert.equal((await s.call('action_manage', { op: 'publishConfig', campaignId: GODS, config })).ok, true, JSON.stringify(config));
+  assert.equal((await s.call('action_manage', { op: 'activateConfig', campaignId: GODS, actionId: config.actionId, version: config.version })).ok, true);
+}
+
+test('SDK-01 NOA can publish, execute, update and project two distinct Action Program structures', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const p1 = sdkProgram('sdk.numeric', 1, SDK_SOURCE_V1);
+  const c1 = sdkConfig('sdk.numeric', 1, p1, { a: 'integer', b: 'integer' },
+    { reads: [], writes: ['extension.sdk.score.total'] }, { rngBudget: 1, maxEffects: 4 });
+  await publishSdk(s, p1, c1);
+  const before1 = await s.revision();
+  const roll1 = drawAt(before1.rng_cursor);
+  const first = await s.call('action_execute', {
+    campaignId: GODS, worldlineId: WL, actionId: 'sdk.numeric', expectedRevision: before1.revision,
+    idempotencyKey: 'sdk-numeric-v1', params: { a: 2, b: 3 }
+  });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.data.outcome, 'SDK_OK');
+  assert.deepEqual(first.data.roll.draws, [{ cursor: before1.rng_cursor, value: roll1 }]);
+  assert.equal(first.data.projection.data.total, 5 + roll1);
+  assert.equal(first.data.receipt.program.version, 1);
+  assert.equal((await s.revision()).rng_cursor, before1.rng_cursor + 1);
+  const scoreComponent: any = await s.db.prepare(`SELECT body FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND component_type='state' AND component_key='extension'`)
+    .bind(OWNER, GODS, WL).first();
+  assert.equal(JSON.parse(scoreComponent.body).sdk.score.total, 5 + roll1);
+
+  const p2 = sdkProgram('sdk.numeric', 2, SDK_SOURCE_V2);
+  const c2 = sdkConfig('sdk.numeric', 2, p2, { a: 'integer', b: 'integer' },
+    { reads: [], writes: ['extension.sdk.score.total'] }, { rngBudget: 1, maxEffects: 4 });
+  await publishSdk(s, p2, c2);
+  const before2 = await s.revision();
+  const roll2 = drawAt(before2.rng_cursor);
+  const second = await s.call('action_execute', {
+    campaignId: GODS, worldlineId: WL, actionId: 'sdk.numeric', expectedRevision: before2.revision,
+    idempotencyKey: 'sdk-numeric-v2', params: { a: 2, b: 3 }
+  });
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(second.data.projection.data.total, 10 + roll2);
+  assert.equal(second.data.receipt.program.version, 2);
+
+  const firstView = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SDK_ASSET.surface, receiptId: first.data.receipt.id });
+  const secondView = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SDK_ASSET.surface, receiptId: second.data.receipt.id });
+  assert.equal(firstView.ok, true, JSON.stringify(firstView));
+  assert.equal(firstView.data.viewData.data.total, 5 + roll1);
+  assert.equal(firstView.data.viewData.program.version, 1);
+  assert.equal(secondView.data.viewData.data.total, 10 + roll2);
+  assert.equal(secondView.data.viewData.program.version, 2);
+
+  const textProgram = sdkProgram('sdk.text', 1, SDK_SOURCE_TEXT);
+  const textConfig = sdkConfig('sdk.text', 1, textProgram, { text: 'string' },
+    { reads: ['extension.sdk.score.total'], writes: ['extension.sdk.label.text', 'extension.sdk.label.ready'] }, { maxEffects: 4 });
+  await publishSdk(s, textProgram, textConfig);
+  const before3 = await s.revision();
+  const text = await s.call('action_execute', {
+    campaignId: GODS, worldlineId: WL, actionId: 'sdk.text', expectedRevision: before3.revision,
+    idempotencyKey: 'sdk-text-v1', params: { text: '斗破' }
+  });
+  assert.equal(text.ok, true, JSON.stringify(text));
+  assert.equal(text.data.projection.data.text, `斗破:${10 + roll2}`);
+  assert.equal((await s.revision()).rng_cursor, before3.rng_cursor);
+  const textComponent: any = await s.db.prepare(`SELECT body FROM noa_v3_component WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND component_type='state' AND component_key='extension'`)
+    .bind(OWNER, GODS, WL).first();
+  assert.equal(JSON.parse(textComponent.body).sdk.label.ready, true);
+});
+
+test('SDK-02 L0 VM asserts exact effects, host RNG and deterministic non-determinism boundaries', async () => {
+  const result = await runActionProgram({
+    source: SDK_SOURCE_V1, params: { a: 2, b: 3 }, stateView: {}, rngSeed: SEED, rngCursor: CURSOR,
+    rngBudget: 1, now: '2026-12-10T00:00:00.000Z'
+  });
+  const expected = drawAt(CURSOR);
+  assert.equal(result.output.projection.total, 5 + expected);
+  assert.deepEqual(result.effects, [{ op: 'set', path: 'extension.sdk.score.total', value: 5 + expected }]);
+  assert.deepEqual(result.draws, [{ cursor: CURSOR, value: expected }]);
+  await assert.rejects(runActionProgram({
+    source: SDK_SOURCE_V1, params: { a: 2, b: 3 }, stateView: {}, rngSeed: SEED, rngCursor: CURSOR,
+    rngBudget: 0, now: '2026-12-10T00:00:00.000Z'
+  }), /rng_budget_exceeded/);
+  const forbidden = 'globalThis.noaAction = { run() { return { value: Date.now() }; } };';
+  await assert.rejects(runActionProgram({
+    source: forbidden, params: {}, stateView: {}, rngSeed: SEED, rngCursor: 0, rngBudget: 0,
+    now: '2026-12-10T00:00:00.000Z'
+  }));
+});
+
+test('SDK-03 program failures are fail-closed and leave no state, RNG or receipt writes', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const program = sdkProgram('sdk.guard', 1, SDK_SOURCE_V1);
+  const badScope = sdkConfig('sdk.guard', 1, program, { a: 'integer', b: 'integer' },
+    { reads: [], writes: ['extension.other'] }, { rngBudget: 1 });
+  await publishSdk(s, program, badScope);
+  const before = await s.revision();
+  const outOfScope = await s.call('action_execute', {
+    campaignId: GODS, worldlineId: WL, actionId: 'sdk.guard', expectedRevision: before.revision,
+    idempotencyKey: 'sdk-out-of-scope', params: { a: 1, b: 1 }
+  });
+  assert.equal(outOfScope.code, 'state_scope_violation');
+  assert.deepEqual(await s.revision(), before);
+
+  const noRngProgram = sdkProgram('sdk.guard', 2, SDK_SOURCE_V1);
+  const noRngConfig = sdkConfig('sdk.guard', 2, noRngProgram, { a: 'integer', b: 'integer' },
+    { reads: [], writes: ['extension.sdk.score.total'] }, { rngBudget: 0 });
+  await publishSdk(s, noRngProgram, noRngConfig);
+  const overBudget = await s.call('action_execute', {
+    campaignId: GODS, worldlineId: WL, actionId: 'sdk.guard', expectedRevision: before.revision,
+    idempotencyKey: 'sdk-rng-over', params: { a: 1, b: 1 }
+  });
+  assert.equal(overBudget.code, 'program_execution_failed');
+  assert.deepEqual(await s.revision(), before);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE idempotency_key LIKE ?', '%sdk-rng-over%'), 0);
 });

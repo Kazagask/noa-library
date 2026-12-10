@@ -1,10 +1,11 @@
 import { PRODUCTION_SCHEMA_SQL } from './production-schema.js';
 import { commitEvent } from './events.js';
-import { sha256, hashText, deterministicRoll, stableStringify, isObject, ok, fail } from '../../../packages/core/shared.ts';
+import { sha256, hashText, deterministicRoll, mulberry32, stableStringify, isObject, ok, fail } from '../../../packages/core/shared.ts';
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, componentStats, readCollection } from './state-core.js';
 import { readStateSection } from './state-access.js';
 import { prepareGodsSettlement, validateGodsRule } from './gods-engine.js';
+import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
@@ -3131,11 +3132,16 @@ export async function todoStatusV3(db, owner, input) {
  * -------------------------------------------------------------------------- */
 
 const V4_ACTION_CONFIG_SCHEMA = 'noa-v4-action-config/v1';
+const V4_ACTION_PROGRAM_SCHEMA = 'noa-v4-action-program/v1';
+const V4_ACTION_LEGACY_KIND = 'gods.match.resolve/v1';
+const V4_ACTION_PROGRAM_KIND = 'noa-v4-action-program/v1';
 const V4_UI_ASSET_SCHEMA = 'noa-v4-ui-asset/v1';
-const V4_ACTION_KINDS = new Set(['gods.match.resolve/v1']);
+const V4_ACTION_KINDS = new Set([V4_ACTION_LEGACY_KIND, V4_ACTION_PROGRAM_KIND]);
 const V4_INDEX = Object.freeze({
   actionConfig: 'v4.action.config',
   actionActive: 'v4.action.active',
+  actionProgram: 'v4.action.program',
+  actionProgramActive: 'v4.action.program.active',
   uiAsset: 'v4.ui.asset',
   uiActive: 'v4.ui.active',
   actionLast: 'v4.action.last'
@@ -3165,6 +3171,115 @@ export const v4IndexKey = (...parts) => parts.map(v4KeyPart).join(':');
 export const v4IndexPrefix = campaignId => `${v4KeyPart(campaignId)}:`;
 export const v4IndexLike = campaignId => `${v4IndexPrefix(campaignId)}%`;
 
+const V4_PROTECTED_STATE_PREFIXES = ['rng', 'revision', 'memoryRevision', 'updatedAt', 'docId', 'worldlineId', 'campaignId', 'worldId', 'ownerId', '_'];
+const v4SafeExtras = (value, reserved = []) => {
+  if (!isObject(value)) return {};
+  const out = {};
+  for (const [key, entry] of Object.entries(value)) if (!reserved.includes(key)) out[key] = entry;
+  return out;
+};
+const V4_PROGRAM_SOURCE_LIMIT = 64 * 1024;
+const v4PathAllowed = path => {
+  const segments = parseProjectPath(path);
+  if (!segments) return false;
+  const first = segments[0];
+  return !V4_PROTECTED_STATE_PREFIXES.some(prefix => first === prefix || first.startsWith(prefix));
+};
+function validateActionProgram(program) {
+  if (!v4Keys(program, ['schema', 'programId', 'version', 'language', 'source', 'digest']))
+    return { failure: fail('invalid_arguments', 'Action Program 含未知字段或不是对象') };
+  if (program.schema !== V4_ACTION_PROGRAM_SCHEMA) return { failure: fail('invalid_arguments', 'Action Program schema 不支持') };
+  if (!v4Id(program.programId, 64) || !v4Version(program.version))
+    return { failure: fail('invalid_arguments', 'programId/version 无效') };
+  if (program.language !== 'javascript') return { failure: fail('unsupported_language', '仅支持 JavaScript Action Program') };
+  if (typeof program.source !== 'string' || !program.source.length || program.source.length > V4_PROGRAM_SOURCE_LIMIT)
+    return { failure: fail('invalid_arguments', 'Action Program 源码必须是非空且有界字符串') };
+  const digest = v4Digest(program.source);
+  if (program.digest !== undefined && program.digest !== digest)
+    return { failure: fail('program_digest_mismatch', 'Action Program 摘要不匹配') };
+  return { program: { ...program, digest } };
+}
+function validateActionParamsSchema(params) {
+  if (!isObject(params) || Object.keys(params).length > 32) return fail('invalid_arguments', 'params 声明必须是至多 32 个字段的对象');
+  const types = new Set(['string', 'number', 'boolean', 'integer']);
+  for (const [key, type] of Object.entries(params)) {
+    if (!v4Id(key, 32) || !types.has(type)) return fail('invalid_arguments', `参数 ${key} 类型声明无效`);
+  }
+  return null;
+}
+function validateActionStateScope(scope) {
+  if (!v4Keys(scope, ['reads', 'writes'])) return fail('invalid_arguments', 'stateScope 含未知字段或不是对象');
+  for (const key of ['reads', 'writes']) {
+    const paths = scope[key];
+    if (!Array.isArray(paths) || paths.length > 32 || !paths.every(path => typeof path === 'string' && v4PathAllowed(path)))
+      return fail('invalid_arguments', `stateScope.${key} 必须是至多 32 个安全路径`);
+    if (new Set(paths).size !== paths.length) return fail('invalid_arguments', `stateScope.${key} 含重复路径`);
+  }
+  return null;
+}
+function validateActionLimits(limits) {
+  if (limits === undefined) return null;
+  if (!v4Keys(limits, ['rngBudget', 'maxEffects', 'maxCycles', 'maxOutputBytes']))
+    return fail('invalid_arguments', 'limits 含未知字段或不是对象');
+  if (limits.rngBudget !== undefined && !v4Int(limits.rngBudget, 0, 16)) return fail('invalid_arguments', 'rngBudget 必须在 0–16');
+  if (limits.maxEffects !== undefined && !v4Int(limits.maxEffects, 0, 64)) return fail('invalid_arguments', 'maxEffects 必须在 0–64');
+  if (limits.maxCycles !== undefined && !v4Int(limits.maxCycles, 1_000, 1_000_000)) return fail('invalid_arguments', 'maxCycles 超出范围');
+  if (limits.maxOutputBytes !== undefined && !v4Int(limits.maxOutputBytes, 1_024, 65_536)) return fail('invalid_arguments', 'maxOutputBytes 超出范围');
+  return null;
+}
+function validateProgramInput(params, schema) {
+  if (!isObject(params)) return fail('invalid_arguments', 'params 必须是对象');
+  const keys = Object.keys(params);
+  if (keys.length !== Object.keys(schema).length || keys.some(key => !Object.hasOwn(schema, key)))
+    return fail('invalid_arguments', 'params 与 Action 声明不一致');
+  for (const [key, type] of Object.entries(schema)) {
+    const value = params[key];
+    if (type === 'string' && (typeof value !== 'string' || value.length > 512)) return fail('invalid_arguments', `参数 ${key} 必须是短字符串`);
+    if (type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) return fail('invalid_arguments', `参数 ${key} 必须是有限数字`);
+    if (type === 'integer' && !Number.isSafeInteger(value)) return fail('invalid_arguments', `参数 ${key} 必须是安全整数`);
+    if (type === 'boolean' && typeof value !== 'boolean') return fail('invalid_arguments', `参数 ${key} 必须是布尔值`);
+  }
+  return null;
+}
+function v4ProjectState(state, paths) {
+  const out = {};
+  for (const path of paths) {
+    const segments = parseProjectPath(path);
+    const read = segments ? readProjectPath(state, segments) : { found: false };
+    if (read.found) assignProjectPath(out, segments, structuredClone(read.value));
+  }
+  return out;
+}
+function deleteProjectPath(target, segments) {
+  let current = target;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const segment = segments[i];
+    if (!current || typeof current !== 'object' || !Object.hasOwn(current, segment)) return;
+    current = current[segment];
+  }
+  if (current && typeof current === 'object') delete current[segments.at(-1)];
+}
+function applyProgramEffects(state, effects, allowedWrites, maxEffects) {
+  if (!Array.isArray(effects) || effects.length > maxEffects) return { failure: fail('invalid_arguments', 'Action Program Effects 数量超出预算') };
+  const allowed = new Set(allowedWrites);
+  const nextState = structuredClone(state);
+  for (const effect of effects) {
+    if (!isObject(effect) || !['set', 'delete'].includes(effect.op) || typeof effect.path !== 'string'
+      || !allowed.has(effect.path) || !v4PathAllowed(effect.path))
+      return { failure: fail('state_scope_violation', 'Action Program 写入越界') };
+    const segments = parseProjectPath(effect.path);
+    if (!segments) return { failure: fail('state_scope_violation', 'Action Program 写入路径无效') };
+    if (effect.op === 'delete') deleteProjectPath(nextState, segments);
+    else {
+      let bytes;
+      try { bytes = JSON.stringify(effect.value ?? null).length; } catch { return { failure: fail('invalid_arguments', 'Effect 值不可序列化') }; }
+      if (bytes > 16 * 1024) return { failure: fail('invalid_arguments', 'Effect 值超出体积上限') };
+      assignProjectPath(nextState, segments, effect.value ?? null);
+    }
+  }
+  return { nextState };
+}
+
 function validateActionConfig(config) {
   if (!v4Keys(config, ['schema', 'actionId', 'version', 'campaignId', 'rule', 'ui', 'digest']))
     return { failure: fail('invalid_arguments', 'Action 配置含未知字段或不是对象') };
@@ -3174,10 +3289,21 @@ function validateActionConfig(config) {
   if (!v3CampaignId(config.campaignId)) return { failure: fail('invalid_arguments', 'campaignId 格式不合法') };
   const rule = config.rule;
   const legacyRuleKeys = ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit'];
-  if (!v4Keys(rule, [...legacyRuleKeys, 'gods']))
+  const programRuleKeys = ['kind', 'program', 'params', 'stateScope', 'limits'];
+  if (!v4Keys(rule, [...legacyRuleKeys, 'gods', ...programRuleKeys]))
     return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
   if (!V4_ACTION_KINDS.has(rule.kind)) return { failure: fail('unsupported_rule_kind', '未登记的结算规则') };
-  if (rule.gods !== undefined) {
+  if (rule.kind === V4_ACTION_PROGRAM_KIND) {
+    if (!isObject(rule.program) || !v4Id(rule.program.programId, 64) || !v4Version(rule.program.version)
+      || !v4Sha(rule.program.digest))
+      return { failure: fail('invalid_arguments', 'program 引用无效') };
+    const paramsFailure = validateActionParamsSchema(rule.params);
+    if (paramsFailure) return { failure: paramsFailure };
+    const scopeFailure = validateActionStateScope(rule.stateScope);
+    if (scopeFailure) return { failure: scopeFailure };
+    const limitsFailure = validateActionLimits(rule.limits);
+    if (limitsFailure) return { failure: limitsFailure };
+  } else if (rule.gods !== undefined) {
     const checked = validateGodsRule(rule.gods);
     if (checked.failure) return { failure: checked.failure };
   } else {
@@ -3235,21 +3361,36 @@ async function resolveActionUiAsset(db, owner, campaignId, config) {
   return { asset };
 }
 
+/** A program-based Action may only reference an immutable program in the same Campaign scope. */
+async function resolveActionProgram(db, owner, campaignId, config) {
+  if (config.rule?.kind !== V4_ACTION_PROGRAM_KIND) return { program: null };
+  const { programId, version, digest } = config.rule.program;
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.actionProgram, v4IndexKey(campaignId, programId, version)).first();
+  if (!row) return { failure: fail('action_program_missing', 'Action 引用的 Program 版本不存在') };
+  let program;
+  try { program = decode(row.value); } catch { return { failure: fail('action_program_integrity', 'Action 引用的 Program 不可解析') }; }
+  if (program.programId !== programId || program.version !== version || program.digest !== digest)
+    return { failure: fail('action_program_mismatch', 'Action 引用的 Program 身份或摘要不一致') };
+  return { program };
+}
+
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
 export async function actionManageV3(db, owner, input) {
   const scopeFailure = v4ScopeFailure(input?.campaignId);
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
-  const operations = new Set(['publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'listConfigs', 'listAssets']);
+  const operations = new Set(['publishProgram', 'activateProgram', 'publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'listPrograms', 'listConfigs', 'listAssets']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 action_manage 操作');
 
-  if (op === 'listConfigs' || op === 'listAssets') {
-    const kind = op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
+  if (op === 'listPrograms' || op === 'listConfigs' || op === 'listAssets') {
+    const kind = op === 'listPrograms' ? V4_INDEX.actionProgram : op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
     const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
       owner, kind, v4IndexLike(campaignId)).all();
     return ok({ items: rows.results.map(row => {
       const value = decode(row.value);
+      if (op === 'listPrograms') return { key: row.key, programId: value.programId, version: value.version, digest: value.digest, language: value.language };
       return { key: row.key, version: value.version, digest: value.digest, ...(op === 'listConfigs'
         ? { actionId: value.actionId, ruleKind: value.rule?.kind }
         : { assetId: value.assetId, surface: value.surface }) };
@@ -3260,6 +3401,43 @@ export async function actionManageV3(db, owner, input) {
   if (authority.failure) return authority.failure;
   const at = new Date().toISOString();
   try {
+    if (op === 'publishProgram') {
+      const checked = validateActionProgram(input.program);
+      if (checked.failure) return checked.failure;
+      const program = checked.program;
+      const key = v4IndexKey(campaignId, program.programId, program.version);
+      const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionProgram, key).first();
+      if (prior) return decode(prior.value).digest === program.digest
+        ? ok({ programId: program.programId, version: program.version, digest: program.digest, duplicate: true })
+        : fail('program_version_conflict', '同版本 Program 内容不可变');
+      await db.batch([
+        authority.statement,
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionProgram, key, encode(program))
+      ]);
+      return ok({ programId: program.programId, version: program.version, digest: program.digest, duplicate: false, at });
+    }
+    if (op === 'activateProgram') {
+      if (!v4Id(input.programId, 64) || !v4Version(input.version)) return fail('invalid_arguments', 'programId/version 无效');
+      const key = v4IndexKey(campaignId, input.programId, input.version);
+      const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionProgram, key).first();
+      if (!row) return fail('action_program_not_found', 'Program 版本不存在');
+      const program = decode(row.value);
+      if (program.programId !== input.programId) return fail('scope_mismatch', 'Program 作用域不一致');
+      const activeKey = v4IndexKey(campaignId, input.programId);
+      const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionProgramActive, activeKey).first();
+      if (active && decode(active.value).version === input.version)
+        return ok({ programId: input.programId, version: input.version, digest: program.digest, duplicate: true });
+      await db.batch([
+        authority.statement,
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionProgramActive, activeKey,
+          encode({ version: input.version, digest: program.digest, at }))
+      ]);
+      return ok({ programId: input.programId, version: input.version, digest: program.digest, duplicate: false, at });
+    }
     if (op === 'publishConfig') {
       const checked = validateActionConfig(input.config);
       if (checked.failure) return checked.failure;
@@ -3267,6 +3445,8 @@ export async function actionManageV3(db, owner, input) {
       if (config.campaignId !== campaignId) return fail('scope_mismatch', '配置 campaignId 与目标不一致');
       const reference = await resolveActionUiAsset(db, owner, campaignId, config);
       if (reference.failure) return reference.failure;
+      const programReference = await resolveActionProgram(db, owner, campaignId, config);
+      if (programReference.failure) return programReference.failure;
       const key = v4IndexKey(campaignId, config.actionId, config.version);
       const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionConfig, key).first();
       if (prior) return decode(prior.value).digest === config.digest
@@ -3306,6 +3486,8 @@ export async function actionManageV3(db, owner, input) {
       if (config.campaignId !== campaignId || config.actionId !== input.actionId) return fail('scope_mismatch', '配置作用域不一致');
       const reference = await resolveActionUiAsset(db, owner, campaignId, config);
       if (reference.failure) return reference.failure;
+      const programReference = await resolveActionProgram(db, owner, campaignId, config);
+      if (programReference.failure) return programReference.failure;
       const activeKey = v4IndexKey(campaignId, input.actionId);
       const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
       if (active && decode(active.value).version === input.version)
@@ -3377,9 +3559,7 @@ export async function actionExecuteV3(db, owner, input) {
   if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
   if (input.actorId !== undefined && !v4Id(input.actorId, 64))
     return fail('invalid_arguments', 'actorId 无效');
-  if (!isObject(input.params) || !v4Id(input.params.matchId, 64)
-    || (input.params.opponentId !== undefined && !v4Id(input.params.opponentId, 64)))
-    return fail('invalid_arguments', 'params.matchId 无效');
+  if (!isObject(input.params)) return fail('invalid_arguments', 'params 必须是对象');
 
   const authority = await writableAuthority(db, owner);
   if (authority.failure) return authority.failure;
@@ -3400,6 +3580,14 @@ export async function actionExecuteV3(db, owner, input) {
   const config = resolved.config;
   const reference = await resolveActionUiAsset(db, owner, campaignId, config);
   if (reference.failure) return reference.failure;
+  const programReference = await resolveActionProgram(db, owner, campaignId, config);
+  if (programReference.failure) return programReference.failure;
+  const programMode = config.rule.kind === V4_ACTION_PROGRAM_KIND;
+  if (programMode) {
+    const paramsFailure = validateProgramInput(params, config.rule.params);
+    if (paramsFailure) return paramsFailure;
+  } else if (!v4Id(params.matchId, 64) || (params.opponentId !== undefined && !v4Id(params.opponentId, 64)))
+    return fail('invalid_arguments', 'params.matchId 无效');
   const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (revisionRow.revision !== input.expectedRevision)
@@ -3412,14 +3600,66 @@ export async function actionExecuteV3(db, owner, input) {
   // fallback for legacy callers and never grants cross-worldline authority.
   const actorId = input.actorId ?? owner;
   const actorState = state.actors?.[actorId];
-  if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
-  const matchId = params.matchId;
+  const matchId = params.matchId ?? null;
   const godsMode = config.rule.gods !== undefined;
   let settlement;
-  if (godsMode) {
+  if (programMode) {
+    const limits = { ...(config.rule.limits ?? {}) };
+    if (limits.maxEffects === undefined) limits.maxEffects = 32;
+    let vm;
+    try {
+      vm = await runActionProgram({
+        source: programReference.program.source,
+        params,
+        stateView: v4ProjectState(state, config.rule.stateScope.reads),
+        rngSeed: state.rng.seed,
+        rngCursor: state.rng.cursor,
+        rngBudget: limits.rngBudget ?? 0,
+        now: new Date().toISOString(),
+        limits
+      });
+    } catch (error) {
+      return fail('program_execution_failed', String(error?.message ?? error));
+    }
+    const output = vm.output;
+    if (!isObject(output)) return fail('invalid_arguments', 'Action Program 输出无效');
+    const extrasKeys = ['receipt', 'projection', 'event', 'result'];
+    for (const key of extrasKeys) {
+      if (output[key] !== undefined && (!isObject(output[key]) || JSON.stringify(output[key]).length > 16 * 1024))
+        return fail('invalid_arguments', `Action Program ${key} 输出必须是 bounded object`);
+    }
+    const applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
+    if (applied.failure) return applied.failure;
+    const nextState = applied.nextState;
+    nextState.rng.cursor = vm.nextCursor;
+    nextState.revision = state.revision + 1;
+    nextState.updatedAt = new Date().toISOString();
+    const firstRoll = vm.draws[0];
+    const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
+    const previousMatch = v4ProjectState(state, config.rule.stateScope.reads);
+    const nextMatch = { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes),
+      program: { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest },
+      result: output.projection ?? null };
+    settlement = {
+      previousMatch, nextMatch, nextState, outcome: typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED',
+      scoreDelta: 0, roll,
+      receiptExtras: { program: nextMatch.program, rngDraws: vm.draws.length,
+        ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash']) },
+      projectionExtras: { program: nextMatch.program, data: output.projection ?? {},
+        ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision']) },
+      eventExtras: { program: nextMatch.program, effects: vm.effects, rngDraws: vm.draws,
+        ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) },
+      resultExtras: { program: nextMatch.program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
+        ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision']) },
+      deltaKey: `v4.action.program.${config.rule.program.programId}`,
+      skill: null, difficulty: null
+    };
+  } else if (godsMode) {
+    if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
     settlement = prepareGodsSettlement({ config, state, actorId, matchId, idempotencyKey });
     if (settlement.failure) return settlement.failure;
   } else {
+    if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
     if (!isObject(actorState.skills)) return fail('actor_not_qualified', '业务角色缺少执行资格所需的技能数据');
     const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
     if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行角色技能值无效');
@@ -3570,7 +3810,9 @@ export async function uiViewV3(db, owner, input) {
   const viewData = {
     receipt: stored.receipt,
     action: stored.result?.event ?? null,
-    match: structuredClone(projection.match)
+    match: structuredClone(projection.match),
+    program: projection.program ? structuredClone(projection.program) : null,
+    data: projection.data !== undefined ? structuredClone(projection.data) : null
   };
   const bindings = asset.bindings.map(binding => {
     const segments = parseProjectPath(binding.path);
