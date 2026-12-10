@@ -1,7 +1,9 @@
 # NOA-V4-REVIEW-003｜真实 GODS 比赛结算 Action 实施报告
 
-状态：**实施完成，等待独立源码复核与隔离环境业务复验。生产发布继续 HOLD。**
-锁定源码基线：`a8fc01f8f812727ab8f2ad689a9a98f12d01c5a1`
+状态：**实施完成；完整 Gate 已通过，等待独立源码复核与隔离环境业务复验。生产发布继续 HOLD。**
+输入基线：`a8fc01f8f812727ab8f2ad689a9a98f12d01c5a1`（REVIEW-003 锁定源码基线）
+实现提交：`5c44b4228cb471a98304d573eee922b4b911b102`（`feat(v4): implement deterministic GODS settlement`）
+Gate 实测源码树：`a99299f88c84c18b59654b6d46505e7589613c50`
 规则基线：`NOA-GODS-CONTRACT-001` + `NOA-GODS-CONTRACT-001A`（哈希见 `reports/noa-gods-contract-lock-record.md`）
 
 ## 1. 规则来源与生效组合
@@ -97,10 +99,47 @@
 
 ## 6. 证据索引
 
-* `reports/noa-gods-contract-lock-record.md`
-* `reports/noa-gods-contract-001a.md`
-* `reports/noa-gods-contract-001-intake.md`
-* `reports/noa-v4-gods-settlement.md`（本文件）
-* `reports/local-gate.json`、`reports/source-manifest.json`
-* `reports/noa-v4-gods-settlement.log`（待归档）
-* `reports/noa-v4-review-003-gate.log`（待归档）
+### 6.1 完整 Gate（锁定实现提交）
+
+| 项 | 结果 |
+|---|---|
+| 实测 commit | `5c44b4228cb471a98304d573eee922b4b911b102` |
+| 声明 commit | `5c44b4228cb471a98304d573eee922b4b911b102` |
+| commit 一致 | `true` |
+| 实测源码树 | `a99299f88c84c18b59654b6d46505e7589613c50` |
+| tests | 337 pass / 0 fail / 0 skipped |
+| Gate checks | tests、skipped、worktreeClean、commitMatch、smoke、build、boundary、typecheck 全部 `true` |
+| worktree | Gate 执行时 clean；Gate 后仅生成本报告所列证据文件 |
+| 耗时 | 705,621 ms |
+| 结论 | `ok: true` |
+
+337 项包含 REVIEW-002 已通过的 320 项 Gate、REVIEW-003 P0-01 的 4 项角色解耦回归，以及本轮新增的 13 项 GODS 真实结算测试。`tests/noa-incident-001-concurrency.test.ts` 的 INC-01～INC-26 全部保留并通过，没有以专项测试代替完整回归。
+
+复现命令：
+
+```bash
+cd /d/code/noa-library
+NOA_GATE_COMMIT=5c44b4228cb471a98304d573eee922b4b911b102 \
+NOA_GATE_TIMEOUT_MS=1800000 \
+npm run test:gate
+```
+
+### 6.2 源码清单
+
+`reports/source-manifest.json`：187 个受控源文件，算法 SHA-256，根哈希 `117ef3fc8edd781269236521cbc5a99b998b945e81b3588c258a616834aad607`。清单范围为 `apps/sites/src`、`apps/sites/test`、`packages/*`、`tests`、`scripts`；文档与证据日志不在清单范围内。
+
+### 6.3 归档证据
+
+* `reports/noa-gods-contract-lock-record.md`：原契约与 001A 补充契约哈希、授权范围、HOLD 边界。
+* `reports/noa-gods-contract-001a.md`：主人批准的 001A 作者裁决补充契约。
+* `reports/noa-gods-contract-001-intake.md`：489 行原审阅稿提取与核验记录。
+* `reports/noa-v4-gods-settlement.log`：13 项 GODS 结算专项测试日志。
+* `reports/noa-v4-review-003-actor-binding.log`：P0-01 角色解耦专项日志。
+* `reports/noa-v4-review-003-all-v4.log`：V4 全专项 40/40 通过日志。
+* `reports/noa-v4-review-003-gate.log`：`b6bddb7` 上 324 项历史 Gate 日志，作为增量前基线。
+* `reports/noa-v4-review-003-final-gate.log`：`5c44b42` 上 337 项最终 Gate 日志。
+* `reports/local-gate.json`：最终 Gate 机器可读报告。
+* `reports/source-manifest.json`：最终源码清单。
+* `reports/noa-v4-review-003-gods-settlement.md`：本报告。
+
+Gate 生成的 `reports/performance.json` 与 `reports/v21-scale.json` 仅含时序噪声，已还原为提交版本；未作为本轮业务证据。
