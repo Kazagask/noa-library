@@ -40,6 +40,21 @@ const plainKeys = value => isObject(value) && !Array.isArray(value)
   && Object.keys(value).every(key => key !== '__proto__' && key !== 'prototype' && key !== 'constructor');
 const boundedString = (value, max = 64) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const boundedInt = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
+const prepObject = value => value === undefined || plainKeys(value) ? (value ?? {}) : null;
+const hexItemKey = item => item.instanceId ?? `${item.owner ?? ''}:${item.id}`;
+const PLAYING_FROM_BEHIND = 'PLAYING_FROM_BEHIND';
+
+/** Resolve a nightmare owner to a legal current starter, or to the whole team. */
+function nightmareOwnerQualifies(owner, side, catalog, game) {
+  if (owner === side) return true;
+  if (typeof owner !== 'string' || !owner.startsWith(`${side}/`)) return false;
+  const playerName = owner.slice(side.length + 1);
+  if (!boundedString(playerName, 32)) return false;
+  return ROLES.some(role => {
+    const player = catalog.teams[side]?.players?.[role];
+    return player?.name === playerName && boundedString(game.picks?.[side]?.[role], 32);
+  });
+}
 
 /** Validate the versioned rule catalog carried by an immutable Action config. */
 export function validateGodsRule(gods) {
@@ -81,6 +96,8 @@ export function validateGodsRule(gods) {
       || !boundedString(tactic.fitTag, 32) || !Array.isArray(tactic.roles)
       || !tactic.roles.every(role => ROLES.includes(role)))
       return invalid('invalid_arguments', `战术 ${id} 定义无效`);
+    if (tactic.fitTag === 'flex' || tactic.fitTag === 'changed plan')
+      return invalid('unsupported_mechanic', `战术 ${id} 的 flex/changed plan 布尔适配尚未实现`);
   }
   for (const section of ['tags', 'meta', 'signatures']) {
     for (const value of Object.values(catalog[section])) {
@@ -90,26 +107,38 @@ export function validateGodsRule(gods) {
   for (const value of Object.values(catalog.counters)) {
     if (!boundedString(value, 32)) return invalid('invalid_arguments', 'counters 分节无效');
   }
-  for (const section of ['hexes', 'nightmares', 'bonds', 'rivals']) {
-    for (const value of Object.values(catalog[section])) {
-      if (!plainKeys(value)) return invalid('invalid_arguments', `${section} 分节无效`);
-    }
+  for (const [id, value] of Object.entries(catalog.hexes)) {
+    if (!plainKeys(value) || !['T', 'C', 'P'].includes(value.check) || !boundedString(value.trigger, 32))
+      return invalid('invalid_arguments', `hex ${id} 定义无效`);
+    if (id !== 'G16' && !boundedInt(value.bonus, 1, 12))
+      return invalid('invalid_arguments', `hex ${id} bonus 无效`);
+    if (id === 'G16' && value.bonus !== 0)
+      return invalid('invalid_arguments', 'G16 基础 bonus 必须为 0');
+  }
+  for (const [id, value] of Object.entries(catalog.nightmares)) {
+    const triggers = ['opponentRegion', 'opponentTeam', 'stage', 'opponentStarter'];
+    if (!plainKeys(value) || !['T', 'C'].includes(value.check) || !boundedInt(value.penalty, 1, 10)
+      || !boundedString(value.owner, 64) || !plainKeys(value.trigger)
+      || !triggers.includes(value.trigger.type) || !boundedString(value.trigger.value, 32))
+      return invalid('invalid_arguments', `nightmare ${id} 定义无效`);
+  }
+  for (const [id, value] of Object.entries({ ...catalog.bonds, ...catalog.rivals })) {
+    if (!plainKeys(value) || !['T', 'C'].includes(value.check) || !boundedInt(value.bonus, 1, 6)
+      || !Array.isArray(value.tags) || !value.tags.every(tag => boundedString(tag, 32)))
+      return invalid('invalid_arguments', `relationship ${id} 定义无效`);
   }
   return { valid: true };
 }
 
-function triggerMatches(trigger, game, focal, opponent) {
+function triggerMatches(trigger, catalog, game, side, opponent) {
   if (!trigger) return true;
   if (!plainKeys(trigger)) return false;
   if (trigger.type === 'opponentRegion') return game.regionByTeam?.[opponent] === trigger.value;
   if (trigger.type === 'opponentTeam') return opponent === trigger.value;
   if (trigger.type === 'stage') return game.stage === trigger.value;
   if (trigger.type === 'opponentStarter') {
-    return ROLES.some(role => {
-      const champion = game.picks?.[opponent]?.[role];
-      const player = game.roles?.[champion];
-      return player?.name === trigger.value;
-    });
+    return ROLES.some(role => catalog.teams[opponent]?.players?.[role]?.name === trigger.value
+      && boundedString(game.picks?.[opponent]?.[role], 32));
   }
   return false;
 }
@@ -121,32 +150,42 @@ function teamCheck(hex, side) {
 function hexContribution(check, side, catalog, game, flags) {
   const candidates = [];
   const seen = new Map();
-  for (const item of game.equipment ?? []) {
-    if (!plainKeys(item) || !teamCheck(item, side) || item.consumed) continue;
-    const definition = catalog.hexes[item.id];
-    if (!definition || definition.check !== check || !definition.trigger) continue;
-    if (!flags.includes(definition.trigger)) continue;
-    if (!boundedInt(definition.bonus, 1, 12)) continue;
-    const family = definition.family ?? item.id;
+  const offer = (item, bonus, id, ability, family) => {
+    if (!boundedInt(bonus, 1, 12)) return;
+    const key = hexItemKey(item);
     const previous = seen.get(family);
-    if (!previous || definition.bonus > previous.definition.bonus) {
-      seen.set(family, { definition, item });
+    const better = !previous || bonus > previous.bonus
+      || (bonus === previous.bonus && String(key).localeCompare(String(previous.key)) < 0);
+    if (better) seen.set(family, { id, ability, key, bonus, family });
+  };
+  for (const item of game.equipment ?? []) {
+    if (!plainKeys(item) || !teamCheck(item, side)) continue;
+    const definition = catalog.hexes[item.id];
+    if (!definition) continue;
+    const family = definition.family ?? item.id;
+    if (!item.consumed && definition.check === check && flags.includes(definition.trigger))
+      offer(item, definition.bonus, item.id, 'standard', family);
+    // G16 carries two independent abilities: inherited G12 T+8 and a C rewrite.
+    if (item.id === 'G16' && check === 'T' && item.inheritanceConsumed !== true
+      && flags.includes('TEAM_COORDINATION')) {
+      offer(item, 8, 'G16', 'inherit', family);
     }
   }
-  for (const value of seen.values()) candidates.push({ id: value.item.id, bonus: value.definition.bonus, family: value.definition.family ?? value.item.id });
+  for (const value of seen.values()) candidates.push(value);
   return capped(candidates, 12, 1);
 }
 
 function nightmareContribution(check, side, catalog, game, opponent) {
   const entries = [];
   for (const item of game.nightmareState ?? []) {
-    if (!plainKeys(item) || item.ownerTeam !== side || item.consumed || item.suppressed) continue;
+    if (!plainKeys(item) || item.consumed || item.suppressed || item.ownerTeam !== side) continue;
     const definition = catalog.nightmares[item.id];
-    if (!definition || definition.check !== check || !boundedInt(definition.penalty, 1, 10)) continue;
-    if (!triggerMatches(definition.trigger, game, side, opponent)) continue;
+    if (!definition || definition.check !== check || item.owner !== definition.owner
+      || !nightmareOwnerQualifies(definition.owner, side, catalog, game)) continue;
+    if (!triggerMatches(definition.trigger, catalog, game, side, opponent)) continue;
     const redeemed = (game.equipment ?? []).some(hex => hex.id === definition.redeem && teamCheck(hex, side));
     if (redeemed) continue;
-    entries.push({ id: item.id, bonus: definition.penalty });
+    entries.push({ id: item.id, key: item.instanceId ?? `${side}:${item.owner}:${item.id}`, bonus: definition.penalty });
   }
   const result = capped(entries, 10, -1);
   result.applied = result.applied.map(entry => ({ ...entry, bonus: -entry.bonus }));
@@ -162,10 +201,9 @@ function relationshipContribution(check, side, catalog, game, flags, opponent) {
     if (!plainKeys(value) || value.consumed) continue;
     const bond = catalog.bonds[id];
     const rival = catalog.rivals[id];
-    const isRival = !bond && Boolean(rival);
     const definition = bond ?? rival;
-    if (!definition || definition.check !== check || !boundedInt(definition.bonus, 1, 6)) continue;
-    if (Array.isArray(definition.tags) && !definition.tags.every(tag => flags.includes(tag))) continue;
+    if (!definition || definition.check !== check) continue;
+    if (Array.isArray(definition.tags) && !definition.tags.some(tag => flags.includes(tag))) continue;
     if (bond) {
       const members = Array.isArray(definition.members) ? definition.members : [];
       if (!members.length || !members.every(name => starters.includes(name))) continue;
@@ -179,12 +217,12 @@ function relationshipContribution(check, side, catalog, game, flags, opponent) {
     }
     const bonus = bond ? Math.min(6, definition.bonus + (value.level - value.initialLevel)) : definition.bonus;
     if (bonus <= 0) continue;
-    entries.push({ id, bonus });
+    entries.push({ id, key: `${side}:${id}`, bonus });
   }
   return capped(entries, 6, 1);
 }
 
-function teamMetrics(catalog, game, teamId, tacticId) {
+export function teamMetrics(catalog, game, teamId, tacticId, opponentId) {
   const team = catalog.teams[teamId];
   const tactic = catalog.tactics[tacticId];
   const picks = game.picks?.[teamId] ?? {};
@@ -194,26 +232,42 @@ function teamMetrics(catalog, game, teamId, tacticId) {
   const qteam = 0.8 * power + 0.2 * team.synergy;
   const tacticalSkill = 0.7 * mean(attrs.map(values => dot(values, tactic.weights))) + 0.3 * team.synergy;
 
+  const prep = game.prep?.[teamId] ?? {};
+  const training = prepObject(prep.training);
+  const research = prepObject(prep.research);
+  const scouting = prepObject(prep.scouting);
+  if (!training || !research || !scouting)
+    return invalid('invalid_arguments', `${teamId} 备战字段必须是按 player/champion/role 与对手分作用域的对象`);
+  const registeredOffMeta = game.registeredOffMeta?.[teamId] ?? [];
+  if (!Array.isArray(registeredOffMeta) || !registeredOffMeta.every(value => boundedString(value, 32)))
+    return invalid('invalid_arguments', `${teamId} off-meta 登记无效`);
+
   const mastery = [];
   const version = [];
   for (const role of ROLES) {
     const champion = picks[role];
-    if (!boundedString(champion, 32)) return { failure: invalid('invalid_arguments', `${teamId}/${role} 缺少合法英雄`) };
+    if (!boundedString(champion, 32)) return invalid('invalid_arguments', `${teamId}/${role} 缺少合法英雄`);
     const positionPool = catalog.meta?.[role] ?? {};
     const tier = ['S', 'A', 'B', 'C'].find(level => Array.isArray(positionPool[level]) && positionPool[level].includes(champion));
-    if (!tier && !Array.isArray(game.registeredOffMeta?.[teamId]) && !game.registeredOffMeta?.[teamId]?.includes(champion))
-      return { failure: invalid('unsupported_mechanic', `${teamId}/${role} 英雄 ${champion} 未在版本池登记`) };
+    if (!tier && !registeredOffMeta.includes(champion))
+      return invalid('unsupported_mechanic', `${teamId}/${role} 英雄 ${champion} 未在版本池或 off-meta 登记`);
     const pol = team.players[role].attrs[4];
     const isSignature = Array.isArray(catalog.signatures?.[teamId]?.[role])
       && catalog.signatures[teamId][role].includes(champion);
     let level = isSignature ? clamp(pol + 2, 86, 99) : clamp(pol - 12, 55, 83);
     if (!tier) level = Math.min(level, 65);
-    level = Math.min(99, level + boundedInt(game.prep?.[teamId]?.training ?? 0, 0, 6));
+    const trainingKey = `${role}:${champion}`;
+    const trainingGain = training[trainingKey] ?? 0;
+    if (!boundedInt(trainingGain, 0, 6))
+      return invalid('invalid_arguments', `${teamId}/${trainingKey} 训练增益无效`);
+    level = Math.min(99, level + trainingGain);
     const masteryBonus = level >= 95 ? 4 : level >= 90 ? 3 : level >= 85 ? 1 : level >= 75 ? 0 : -4;
     mastery.push(masteryBonus);
-    const research = Math.min(2, boundedInt(game.prep?.[teamId]?.research?.[champion] ?? 0, 0, 2));
+    const researchGain = research[champion] ?? 0;
+    if (!boundedInt(researchGain, 0, 2))
+      return invalid('invalid_arguments', `${teamId}/${champion} 研究增益无效`);
     const tierBonus = { S: 4, A: 2, B: 0, C: -2 }[tier] ?? -2;
-    version.push(clamp(tierBonus + research, -2, 6));
+    version.push(clamp(tierBonus + researchGain, -2, 6));
   }
   const m = mean(mastery);
   const v = clamp(mean(version), -2, 6);
@@ -247,18 +301,29 @@ function teamMetrics(catalog, game, teamId, tacticId) {
   if (tacticId === 'WEAK_SIDE') {
     for (const role of ['TOP', 'ADC']) {
       const own = resources[role];
-      const foe = game.resources?.[game.focalTeam === teamId ? game.red : game.blue]?.[role];
+      const foe = game.resources?.[opponentId]?.[role];
       if (boundedInt(own, 10, 15) && boundedInt(foe, 16, 40) && (catalog.tags?.FRONT ?? []).includes(picks[role])) {
         resourceFit = 2;
         break;
       }
     }
   }
+  let scoutBonus = 0;
+  const scoutEntry = opponentId ? scouting[opponentId] : undefined;
+  if (scoutEntry !== undefined) {
+    if (scoutEntry === null || typeof scoutEntry !== 'object' || Array.isArray(scoutEntry))
+      return invalid('invalid_arguments', `${teamId} 侦察记录必须按指定对手登记`);
+    if (scoutEntry.consumed !== true) {
+      if (!boundedInt(scoutEntry.bonus, 2, 3))
+        return invalid('invalid_arguments', `${teamId} 对 ${opponentId} 的侦察收益无效`);
+      scoutBonus = scoutEntry.bonus;
+    }
+  }
   const confidenceValues = Array.isArray(game.dynamic?.[teamId]?.confidence) ? game.dynamic[teamId].confidence : [80];
   const fatigueValues = Array.isArray(game.dynamic?.[teamId]?.fatigue) ? game.dynamic[teamId].fatigue : [0];
   const confidenceBonus = clamp(Math.trunc((mean(confidenceValues) - 80) / 5), -4, 3);
   const fatiguePenalty = Math.floor(mean(fatigueValues) / 2);
-  return { qteam, tacticalSkill, m, v, qdraft, draft, planFit, resourceFit, confidenceBonus, fatiguePenalty, tagsFor };
+  return { qteam, tacticalSkill, m, v, qdraft, draft, planFit, resourceFit, scoutBonus, confidenceBonus, fatiguePenalty, tagsFor };
 }
 
 function rollAt(seed, cursor, target) {
@@ -269,11 +334,48 @@ function rollAt(seed, cursor, target) {
   return roll;
 }
 
-function tacticalEffect(natural, target) {
+export function tacticalEffect(natural, target) {
   if (natural <= 5) return { level: 'GREAT_SUCCESS', effect: 12 };
   if (natural <= target) return { level: 'SUCCESS', effect: 7 };
   if (natural <= 95) return { level: 'FAILURE', effect: -7 };
   return { level: 'GREAT_FAILURE', effect: -12 };
+}
+
+/** Fail closed on locked mechanisms this Action cannot evaluate. */
+function validateLockedMechanisms(catalog, game, teams) {
+  if (game.equipment !== undefined && !Array.isArray(game.equipment))
+    return invalid('invalid_arguments', '装备锁定输入无效');
+  for (const item of game.equipment ?? []) {
+    if (!plainKeys(item) || !teams.some(team => teamCheck(item, team)))
+      return invalid('invalid_arguments', '装备 owner 不属于对局任一方');
+    const definition = catalog.hexes[item.id];
+    if (!definition) return invalid('unsupported_mechanic', `装备 ${item.id} 未在规则目录登记`);
+    if (definition.check === 'P') return invalid('unsupported_mechanic', `备战型装备 ${item.id} 不在单局 Action 内结算`);
+  }
+  if (game.nightmareState !== undefined && !Array.isArray(game.nightmareState))
+    return invalid('invalid_arguments', '梦魇锁定输入无效');
+  for (const item of game.nightmareState ?? []) {
+    if (!plainKeys(item) || !boundedString(item.owner, 64) || !teams.includes(item.ownerTeam))
+      return invalid('invalid_arguments', '梦魇 owner 无效');
+    const definition = catalog.nightmares[item.id];
+    if (!definition) return invalid('unsupported_mechanic', `梦魇 ${item.id} 未在规则目录登记`);
+    if (definition.owner !== item.owner)
+      return invalid('invalid_arguments', `梦魇 ${item.id} 的 owner 与权威目录不一致`);
+    if (!nightmareOwnerQualifies(definition.owner, item.ownerTeam, catalog, game))
+      return invalid('invalid_arguments', `梦魇 ${item.id} 的 owner 不是当前合法首发`);
+  }
+  if (game.relationships !== undefined && !plainKeys(game.relationships))
+    return invalid('invalid_arguments', '关系锁定输入无效');
+  for (const side of teams) {
+    const state = game.relationships?.[side];
+    if (state === undefined) continue;
+    if (!plainKeys(state)) return invalid('invalid_arguments', `${side} 关系锁定输入无效`);
+    for (const id of Object.keys(state)) {
+      if (!catalog.bonds[id] && !catalog.rivals[id])
+        return invalid('unsupported_mechanic', `关系 ${id} 未在规则目录登记`);
+    }
+  }
+  return null;
 }
 
 /**
@@ -337,11 +439,15 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
   const allBans = teams.flatMap(team => game.bans[team]);
   if (new Set(allPicks).size !== 10 || new Set(allBans).size !== 10)
     return invalid('invalid_arguments', 'BP 要求 10 个唯一选用和 10 个唯一禁用');
+  if (allPicks.some(champion => allBans.includes(champion)))
+    return invalid('invalid_arguments', '选用英雄不得出现在任一方禁用列表');
+  const mechanismFailure = validateLockedMechanisms(catalog, game, teams);
+  if (mechanismFailure) return mechanismFailure;
 
-  const focalMetrics = teamMetrics(catalog, game, focal, focalTactic);
-  const opponentMetrics = teamMetrics(catalog, game, opponent, opponentTactic);
-  if (focalMetrics.failure) return focalMetrics.failure;
-  if (opponentMetrics.failure) return opponentMetrics.failure;
+  const focalMetrics = teamMetrics(catalog, game, focal, focalTactic, opponent);
+  const opponentMetrics = teamMetrics(catalog, game, opponent, opponentTactic, focal);
+  if (focalMetrics.failure) return focalMetrics;
+  if (opponentMetrics.failure) return opponentMetrics;
 
   const flags = Array.isArray(game.preflags) ? game.preflags : [];
   if (!flags.every(flag => typeof flag === 'string' && flag.length <= 32))
@@ -352,8 +458,7 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
   const sideBonus = game.side === 'BLUE' ? 1 : game.side === 'RED' ? -1
     : invalid('invalid_arguments', 'side 必须为 BLUE 或 RED').failure;
   if (!Number.isSafeInteger(sideBonus)) return sideBonus;
-  const scoutDiff = boundedInt(game.prep?.[focal]?.scouting ?? 0, 0, 3)
-    - boundedInt(game.prep?.[opponent]?.scouting ?? 0, 0, 3);
+  const scoutBonus = focalMetrics.scoutBonus;
 
   const hexT = hexContribution('T', focal, catalog, game, flags);
   const hexOppT = hexContribution('T', opponent, catalog, game, flags);
@@ -366,7 +471,7 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
     + 0.9 * (focalMetrics.tacticalSkill - opponentMetrics.tacticalSkill)
     + 0.7 * (focalMetrics.draft - opponentMetrics.draft)
     + ((focalMetrics.planFit + focalMetrics.resourceFit) - (opponentMetrics.planFit + opponentMetrics.resourceFit))
-    + counterDiff + sideBonus + scoutDiff
+    + counterDiff + sideBonus + scoutBonus
     + hexT.total - hexOppT.total
     + relationshipT.total - relationshipOppT.total
     + nightmareT.total - nightmareOppT.total;
@@ -381,11 +486,12 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
   const tactical = tacticalEffect(tacticalRoll.value, tacticalTarget);
   const tacticalSuccess = tactical.effect > 0;
 
-  const flagsC = tacticalSuccess ? [...flags, 'PLAYING_FROM_BEHIND'] : flags;
-  const hexC = hexContribution('C', focal, catalog, game, flagsC);
-  const hexOppC = hexContribution('C', opponent, catalog, game, flagsC);
-  const relationshipC = relationshipContribution('C', focal, catalog, game, flagsC, opponent);
-  const relationshipOppC = relationshipContribution('C', opponent, catalog, game, flagsC, focal);
+  const focalFlagsC = tactical.effect < 0 ? [...flags, PLAYING_FROM_BEHIND] : flags;
+  const opponentFlagsC = tactical.effect > 0 ? [...flags, PLAYING_FROM_BEHIND] : flags;
+  const hexC = hexContribution('C', focal, catalog, game, focalFlagsC);
+  const hexOppC = hexContribution('C', opponent, catalog, game, opponentFlagsC);
+  const relationshipC = relationshipContribution('C', focal, catalog, game, focalFlagsC, opponent);
+  const relationshipOppC = relationshipContribution('C', opponent, catalog, game, opponentFlagsC, focal);
   const nightmareC = nightmareContribution('C', focal, catalog, game, opponent);
   const nightmareOppC = nightmareContribution('C', opponent, catalog, game, focal);
   const competitiveRaw = 50
@@ -403,7 +509,7 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
 
   let outcome = competitiveRoll.value <= competitiveTarget ? 'WIN' : 'LOSS';
   let override = null;
-  const g16 = (game.equipment ?? []).find(item => item.id === 'G16' && teamCheck(item, focal) && !item.consumed);
+  const g16 = (game.equipment ?? []).find(item => item.id === 'G16' && teamCheck(item, focal) && item.resolveConsumed !== true);
   if (g16 && tacticalSuccess && competitiveRaw >= 100 && competitiveRoll.value >= 96 && competitiveRoll.value <= 99) {
     override = { id: 'G16', reason: 'PERFECT_RESOLVE', from: 'GREAT_FAILURE', to: 'NORMAL_WIN', natural: competitiveRoll.value };
     outcome = 'WIN';
@@ -414,16 +520,23 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
   else scoreByTeam[opponent] += 1;
   const seriesComplete = scoreByTeam[focal] >= requiredWins || scoreByTeam[opponent] >= requiredWins;
 
-  const consumedHexes = [
+  const hexContributions = [
     ...hexT.applied, ...hexOppT.applied, ...hexC.applied, ...hexOppC.applied
-  ].filter(entry => entry.consumed).map(entry => entry.id);
-  if (override) consumedHexes.push('G16');
-  const consumedNightmares = [
+  ].filter(entry => entry.consumed);
+  const consumedHexes = [...new Set([
+    ...hexContributions.map(entry => entry.id), ...(override ? ['G16'] : [])
+  ])];
+  const consumedHexKeys = new Set([
+    ...hexContributions.map(entry => entry.key), ...(override && g16 ? [hexItemKey(g16)] : [])
+  ]);
+  const nightmareContributions = [
     ...nightmareT.applied, ...nightmareOppT.applied, ...nightmareC.applied, ...nightmareOppC.applied
-  ].filter(entry => entry.consumed).map(entry => entry.id);
-  const consumedRelationships = [
+  ].filter(entry => entry.consumed);
+  const consumedNightmares = [...new Set(nightmareContributions.map(entry => entry.id))];
+  const consumedNightmareKeys = new Set(nightmareContributions.map(entry => entry.key));
+  const consumedRelationships = [...new Set([
     ...relationshipT.applied, ...relationshipOppT.applied, ...relationshipC.applied, ...relationshipOppC.applied
-  ].filter(entry => entry.consumed).map(entry => entry.id);
+  ].filter(entry => entry.consumed).map(entry => entry.id))];
 
   const nextState = structuredClone(state);
   const nextGame = structuredClone(nextState.extension.v4.gods.games[matchId]);
@@ -439,12 +552,23 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
     nightmares: [...(nextGame.consumed?.nightmares ?? []), ...consumedNightmares],
     relationships: [...(nextGame.consumed?.relationships ?? []), ...consumedRelationships]
   };
-  if (override) {
-    nextGame.equipment = nextGame.equipment.map(item => item.id === 'G16' && teamCheck(item, focal) ? { ...item, consumed: true } : item);
-  }
+  nextGame.equipment = (nextGame.equipment ?? []).map(item => {
+    const key = hexItemKey(item);
+    if (!consumedHexKeys.has(key)) return item;
+    const next = { ...item };
+    if (item.id !== 'G16') next.consumed = true;
+    else {
+      if (hexT.applied.some(entry => entry.id === 'G16' && entry.ability === 'inherit' && entry.consumed && entry.key === key))
+        next.inheritanceConsumed = true;
+      if (override && g16 && key === hexItemKey(g16)) next.resolveConsumed = true;
+    }
+    return next;
+  });
+  nextGame.nightmareState = (nextGame.nightmareState ?? []).map(item => {
+    const key = item.instanceId ?? `${item.ownerTeam}:${item.owner}:${item.id}`;
+    return consumedNightmareKeys.has(key) ? { ...item, consumed: true } : item;
+  });
   for (const side of [focal, opponent]) {
-    nextGame.nightmareState = (nextGame.nightmareState ?? []).map(item =>
-      item.ownerTeam === side && consumedNightmares.includes(item.id) ? { ...item, consumed: true } : item);
     for (const id of consumedRelationships) {
       if (nextGame.relationships?.[side]?.[id]) nextGame.relationships[side][id] = { ...nextGame.relationships[side][id], consumed: true };
     }
@@ -484,6 +608,7 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
     focal, opponent, side: game.side, bestOf, actorTeam: role.team, actorRole: role.role,
     tactical: { target: tacticalTarget, raw: tacticalRaw, natural: tacticalRoll.value, level: tactical.level, effect: tactical.effect },
     competitive: { target: competitiveTarget, raw: competitiveRaw, natural: competitiveRoll.value, outcome, override },
+    tacticalFlags: { focal: focalFlagsC, opponent: opponentFlagsC, scoutBonus },
     scoreByTeam: { ...scoreByTeam }, seriesComplete,
     hexConsumed: consumedHexes, nightmareConsumed: consumedNightmares, relationshipConsumed: consumedRelationships,
     rng: { before: cursor, after: cursor + 2 }
@@ -495,6 +620,7 @@ export function prepareGodsSettlement({ config, state, actorId, matchId, idempot
       scoreByTeam: { ...scoreByTeam }, game: nextGame.history.length,
       tactical: { target: tacticalTarget, raw: tacticalRaw, natural: tacticalRoll.value, level: tactical.level, effect: tactical.effect },
       competitive: { target: competitiveTarget, raw: competitiveRaw, natural: competitiveRoll.value, outcome, override },
+      playingFromBehind: { focal: focalFlagsC.includes(PLAYING_FROM_BEHIND), opponent: opponentFlagsC.includes(PLAYING_FROM_BEHIND) },
       hexConsumed: consumedHexes, nightmareConsumed: consumedNightmares,
       seriesComplete, nextDecision: nextGame.pendingDecision
     }
