@@ -18,7 +18,7 @@
   "newline": "LF",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "117ef3fc8edd781269236521cbc5a99b998b945e81b3588c258a616834aad607",
+  "rootSha256": "ac6115b088f92715b5938333dde314d50136809a583af937e6d128fd6bffc5e9",
   "files": [
     {
       "path": "apps/sites/src/admin.js",
@@ -62,8 +62,8 @@
     },
     {
       "path": "apps/sites/src/gods-engine.js",
-      "sha256": "aa483aa880b69f98634b7bec29791053d2c231901be72b8c9f1284e6ecfed036",
-      "bytes": 29860
+      "sha256": "72ec622f2ed198381a9c4481228f77d1b54435e67a248f1fdd07d2c5c03f5a18",
+      "bytes": 37181
     },
     {
       "path": "apps/sites/src/hash.js",
@@ -857,8 +857,8 @@
     },
     {
       "path": "tests/noa-v4-gods-settlement.test.ts",
-      "sha256": "2c99ea3d971d908e0cfe804b73c846ef5349212636b7ea2757ecec236dd6af90",
-      "bytes": 24371
+      "sha256": "758758d1e2ff49a0ecc24d5caf3ddadcc7e4777aaac905e34ad4c7e0d42f3765",
+      "bytes": 31266
     },
     {
       "path": "tests/noa-v4-review-003-actor-binding.test.ts",
