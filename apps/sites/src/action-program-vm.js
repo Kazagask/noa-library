@@ -20,10 +20,16 @@ async function loadQuickJS() {
     const quickjs = await import('quickjs-emscripten');
     const { getQuickJS, newQuickJSWASMModule, newVariant, RELEASE_SYNC } = quickjs;
     const injected = globalThis.__NOA_QUICKJS_WASM_MODULE__;
-    if (injected) return newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule: injected }));
+    if (injected !== undefined) {
+      if (!injected || typeof injected !== 'object') throw new Error('invalid_host_wasm_module');
+      // Sites statically imports the pinned .wasm and hands us the compiled
+      // WebAssembly.Module; quickjs-emscripten only instantiates it.
+      return newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule: injected }));
+    }
+    // Local Node execution may use the package loader. Hosted Workers must
+    // provide the statically imported module instead of compiling bytes.
     if (nodeHost()) return getQuickJS();
-    const { wasmModule } = await import('./quickjs-wasm.generated.js');
-    return newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule }));
+    throw new Error('quickjs_wasm_module_missing');
   })().catch(error => {
     quickjsPromise = undefined;
     throw error;

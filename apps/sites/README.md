@@ -2,7 +2,7 @@
 
 NOA Library 的 Sites Worker 适配版。上游版本见 UPSTREAM。构建只使用已确认的人格骨架及合成 DEMO。真实档案通过私有控制台导入。
 
-- 构建命令为 `npm ci` 和 `node scripts/build.mjs`。
+- 构建命令为 `npm ci` 和 `node scripts/build.mjs`。产物 `dist/server/index.js` 保留静态 WASM import，需与同目录 `RELEASE_SYNC.wasm` 一起部署；`dist/server/index.node.js` 仅供本地 Node 脚本使用。
 - `node scripts/smoke.mjs` 通过 SQLite 适配对象检查 Worker 路由和 SQL。控制台「运行验证」在托管 D1 上检查同一组 DEMO 写入。
 - 保持 Sites 访问策略为仅所有者。Sites 身份头用于隔离档案。诊断路由依赖 Sites 网关访问控制，并使用独立合成档案。
 - D1 行版本以单条条件 UPDATE 提交档案、状态、回执和审计，逻辑 revision 与数据库版本分开。当前单所有者档案上限为 1.5 MB。查询对当前世界线内存扫描，支持四跳和认知过滤。

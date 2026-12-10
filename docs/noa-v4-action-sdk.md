@@ -93,7 +93,7 @@ globalThis.noaAction = {
 
 提交内容仍在同一 V3 原子批次内：authority fence、scope CAS、RNG cursor、状态差异、event、receipt、tx、UI 绑定。失败、超时、越权、非法输出均不落库；同键重放返回原回执。
 
-生产构建使用 `apps/sites/scripts/prepare-quickjs-wasm.mjs` 将 `quickjs-emscripten@0.32.0` 的 release-sync WASM 预编译为宿主可用模块；如 Sites 提供预编译注入，设置 `globalThis.__NOA_QUICKJS_WASM_MODULE__` 可覆盖。
+生产构建复用 REVIEW-004B 已在线验证的静态 WASM import：`apps/sites/src/worker-sites-entry.js` 直接导入锁定的 `RELEASE_SYNC.wasm`，由 Sites 构建器生成 `WebAssembly.Module` 并写入 `globalThis.__NOA_QUICKJS_WASM_MODULE__`；QuickJS 只实例化该模块，运行时不编译 WASM。`apps/sites/scripts/prepare-quickjs-wasm.mjs` 校验该资产与 `quickjs-emscripten@0.32.0` 发布包逐字节一致，构建产物为 `dist/server/index.js` 与同目录 `RELEASE_SYNC.wasm`。本地 Node 测试仍可使用包内加载器。
 
 ## 当前限制
 

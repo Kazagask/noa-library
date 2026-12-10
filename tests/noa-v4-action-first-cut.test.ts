@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
@@ -427,4 +427,14 @@ test('SDK-03 program failures are fail-closed and leave no state, RNG or receipt
   assert.equal(overBudget.code, 'program_execution_failed');
   assert.deepEqual(await s.revision(), before);
   assert.equal(await s.count('SELECT count(*) n FROM noa_v3_tx WHERE idempotency_key LIKE ?', '%sdk-rng-over%'), 0);
+});
+
+test('SDK-04 hosted loader consumes a statically imported WASM module without runtime compilation', () => {
+  const loader = readFileSync(new URL('../apps/sites/src/action-program-vm.js', import.meta.url), 'utf8');
+  const entry = readFileSync(new URL('../apps/sites/src/worker-sites-entry.js', import.meta.url), 'utf8');
+  assert.equal(loader.includes('quickjs-wasm.generated.js'), false);
+  assert.equal(loader.includes('new WebAssembly.Module'), false);
+  assert.match(loader, /newVariant\(RELEASE_SYNC, \{ wasmModule: injected \}\)/);
+  assert.match(entry, /import wasmModule from '\.\/RELEASE_SYNC\.wasm'/);
+  assert.match(entry, /globalThis\.__NOA_QUICKJS_WASM_MODULE__ = wasmModule/);
 });

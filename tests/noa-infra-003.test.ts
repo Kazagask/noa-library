@@ -572,6 +572,7 @@ test('INFRA-003 实际 R1550 产物在 workerd D1 端到端恢复与业务冒烟
   const mf = new Miniflare({
     modules: true,
     scriptPath: join(ROOT, 'apps/sites/dist/server/index.js'),
+    modulesRules: [{ type: 'CompiledWasm', include: ['**/*.wasm'] }],
     d1Databases: ['DB'],
     bindings: {
       NOA_REPAIR_OWNER: CALLER, NOA_ALLOW_LEGACY_GOVERNANCE: '0',

@@ -16,7 +16,7 @@ try { ({ Miniflare } = await import('miniflare')); } catch {}
 
 test('Miniflare workerd D1 Binding 复用 Worker 契约', { skip: !Miniflare ? 'miniflare 未安装' : false }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-miniflare-'));
-  const mf = new Miniflare({ modules: true, scriptPath: join(process.cwd(), 'apps/sites/dist/server/index.js'), d1Databases: ['DB'], bindings: { NOA_REPAIR_OWNER: 'miniflare-owner', NOA_ALLOW_LEGACY_GOVERNANCE: '0' }, compatibilityFlags: ['nodejs_compat'], persist: join(dir, 'd1') });
+  const mf = new Miniflare({ modules: true, scriptPath: join(process.cwd(), 'apps/sites/dist/server/index.js'), modulesRules: [{ type: 'CompiledWasm', include: ['**/*.wasm'] }], d1Databases: ['DB'], bindings: { NOA_REPAIR_OWNER: 'miniflare-owner', NOA_ALLOW_LEGACY_GOVERNANCE: '0' }, compatibilityFlags: ['nodejs_compat'], persist: join(dir, 'd1') });
   try {
     const db: any = await mf.getD1Database('DB');
     for (const file of ['0000_vault.sql', '0001_shards.sql']) {

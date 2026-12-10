@@ -3169,6 +3169,13 @@ const v4Sha = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const v4KeyPart = value => hashText(`${typeof value}:${String(value)}`);
 export const v4IndexKey = (...parts) => parts.map(v4KeyPart).join(':');
 export const v4IndexPrefix = campaignId => `${v4KeyPart(campaignId)}:`;
+// Bounded PK range for owner_id + kind + key. Equivalent to the old prefix
+// LIKE for generated keys, but keeps D1 on the primary-key index instead of
+// scanning every key in the owner/kind partition.
+export const v4IndexRange = campaignId => {
+  const prefix = v4IndexPrefix(campaignId);
+  return [prefix, `${prefix}\uffff`];
+};
 export const v4IndexLike = campaignId => `${v4IndexPrefix(campaignId)}%`;
 
 const V4_PROTECTED_STATE_PREFIXES = ['rng', 'revision', 'memoryRevision', 'updatedAt', 'docId', 'worldlineId', 'campaignId', 'worldId', 'ownerId', '_'];
@@ -3386,8 +3393,9 @@ export async function actionManageV3(db, owner, input) {
 
   if (op === 'listPrograms' || op === 'listConfigs' || op === 'listAssets') {
     const kind = op === 'listPrograms' ? V4_INDEX.actionProgram : op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
-    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
-      owner, kind, v4IndexLike(campaignId)).all();
+    const [fromKey, toKey] = v4IndexRange(campaignId);
+    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 200`,
+      owner, kind, fromKey, toKey).all();
     return ok({ items: rows.results.map(row => {
       const value = decode(row.value);
       if (op === 'listPrograms') return { key: row.key, programId: value.programId, version: value.version, digest: value.digest, language: value.language };
@@ -4044,8 +4052,9 @@ export async function worldlineManageV3(db, owner, input = {}) {
   if (!['publishSettingDocument', 'publishTemplate', 'listTemplates'].includes(op))
     return fail('invalid_arguments', '未知的 worldline_manage 操作');
   if (op === 'listTemplates') {
-    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ? ORDER BY key LIMIT 200`,
-      owner, V4_WORLDLINE_INDEX.template, v4IndexLike(campaignId)).all();
+    const [fromKey, toKey] = v4IndexRange(campaignId);
+    const rows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 200`,
+      owner, V4_WORLDLINE_INDEX.template, fromKey, toKey).all();
     return ok({ items: rows.results.map(row => decode(row.value)) });
   }
   const authority = await writableAuthority(db, owner);

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import worker from '../dist/server/index.js';
+import worker from '../dist/server/index.node.js';
 
 const tmp=mkdtempSync(join(tmpdir(),'noa-qa-'));
 const path=join(tmp,'test.db');

@@ -10,7 +10,7 @@ import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import {
   promoteV3AndActivate, actionManageV3, worldlineManageV3, worldlineRestartV3, worldlineSettingViewV3,
-  checkpointV3, restoreCheckpointV3, v4IndexKey, v4IndexPrefix
+  checkpointV3, restoreCheckpointV3, v4IndexKey, v4IndexPrefix, v4IndexRange
 } from '../apps/sites/src/storage-v3.js';
 import { stateFromComponents } from '../apps/sites/src/state-core.js';
 import worker from '../apps/sites/src/worker.js';
@@ -26,6 +26,10 @@ const CURSOR = 26;
 const REVISION = 137;
 const configDigest = (config: any) => sha256({ ...config, digest: undefined });
 const assetDigest = (asset: any) => sha256({ ...asset, digest: undefined });
+const makeProgram = (programId: string, version = 1) => {
+  const source = `globalThis.noaAction={run(){return {outcome:'REVIEW_OK'}}}`;
+  return { schema: 'noa-v4-action-program/v1', programId, version, language: 'javascript', source, digest: sha256(source) };
+};
 const makeAsset = (campaignId: string, assetId: string, version = 1, surface = SURFACE, html = '<section data-noa-bind="match.turn">0</section>') => ({
   schema: 'noa-v4-ui-asset/v1', assetId, version, surface, format: 'html-fragment', html,
   bindings: [{ id: 'turn', path: 'match.turn', label: '回合' }]
@@ -104,6 +108,9 @@ test('IS-01 action config keys isolate V3-legal campaigns with colon action ids 
     const asset = makeAsset(item.campaignId, `asset-${item.actionId}`);
     const config = makeConfig(item.campaignId, item.actionId, 1, asset);
     await publishAssetAndConfig(s, asset, config);
+    const program = makeProgram(`program:${item.actionId}`);
+    const publishedProgram = await actionManageV3(s.db, OWNER, { campaignId: item.campaignId, op: 'publishProgram', program });
+    assert.equal(publishedProgram.ok, true, JSON.stringify(publishedProgram));
   }
   // A config published only in A must not be visible when activating AB/B:C.
   const direct = await actionManageV3(s.db, OWNER, { campaignId: 'AB', op: 'activateConfig', actionId: 'B:C', version: 2 });
@@ -113,7 +120,43 @@ test('IS-01 action config keys isolate V3-legal campaigns with colon action ids 
     assert.equal(listed.ok, true, JSON.stringify(listed));
     assert.equal(listed.data.items.length, 1, `${campaignId} 只能看到本作用域配置`);
     assert.equal(listed.data.items[0].key.startsWith(v4IndexPrefix(campaignId)), true);
+    const programs = await actionManageV3(s.db, OWNER, { campaignId, op: 'listPrograms' });
+    assert.equal(programs.ok, true, JSON.stringify(programs));
+    assert.equal(programs.data.items.length, 1, `${campaignId} 只能看到本作用域 Program`);
+    assert.equal(programs.data.items[0].key.startsWith(v4IndexPrefix(campaignId)), true);
   }
+});
+
+test('IDX-01 V4 list operations use indexed key ranges instead of LIKE', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const statements: string[] = [];
+  const fakeDb = {
+    prepare(sql: string) {
+      statements.push(sql);
+      return { bind() { return { async all() { return { results: [] }; } }; } };
+    }
+  };
+  const [fromKey, toKey] = v4IndexRange('RANGE_CAMPAIGN');
+  for (const op of ['listPrograms', 'listConfigs', 'listAssets']) {
+    statements.length = 0;
+    const result = await actionManageV3(fakeDb as any, OWNER, { campaignId: 'RANGE_CAMPAIGN', op });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(statements.length, 1);
+    assert.equal(statements[0].includes('LIKE'), false);
+    assert.equal(statements[0].includes('key>=? AND key<?'), true);
+  }
+  statements.length = 0;
+  const fakeWorldlineDb = { prepare(sql: string) { statements.push(sql); return { bind() { return { async all() { return { results: [] }; } }; } }; } };
+  const templates = await worldlineManageV3(fakeWorldlineDb as any, OWNER, { campaignId: 'RANGE_CAMPAIGN', op: 'listTemplates' });
+  assert.equal(templates.ok, true, JSON.stringify(templates));
+  assert.equal(statements[0].includes('key>=? AND key<?'), true);
+  assert.equal(v4IndexPrefix('RANGE_CAMPAIGN'), fromKey);
+  assert.equal(toKey.startsWith(fromKey), true);
+  const plan = await s.db.prepare(
+    'EXPLAIN QUERY PLAN SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 200'
+  ).bind(OWNER, 'v4.action.program', fromKey, toKey).all();
+  assert.match(plan.results[0].detail, /USING INDEX sqlite_autoindex_noa_v3_index_1/);
 });
 
 test('IS-02 UI asset keys isolate V3-legal campaigns with colon asset ids and LIKE wildcards', async t => {
