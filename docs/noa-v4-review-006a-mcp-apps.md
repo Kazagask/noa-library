@@ -209,3 +209,21 @@ skipped 0
 ```
 
 新增断言覆盖：A/B HTML 无脚本与外链、A/B 仅元数据不同、C 复用原 HTML、B 未配置真实 app domain 时不注册、生成的 sandbox origin 被拒绝。工具数仍为 37，权威内核与业务工具未改动。
+
+统一 Gate：
+
+```text
+ok true
+checks.tests / skipped / worktreeClean / commitMatch / smoke / build / boundary / typecheck 全部 true
+commit 84c75fe5e74b81fd9882c1d7c692522117c189cc
+tests 333 pass / 0 fail / 0 skipped / 717152 ms
+worktreeDirty false
+```
+
+干净检出 `npm ci` 与构建通过；最终隔离部署候选产物：
+
+```text
+dist/server/index.js sha256: 99d58fcc44c7bea01bca6257768eb17573408298a4ef9792093066e1050b2369
+dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+reports/source-manifest.json rootSha256: 0811b6b48a9476efd67ab4dd7b4a0d496f4f6122f08af2665bed96d519b185c9
+```

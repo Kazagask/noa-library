@@ -1,0 +1,24 @@
+REVIEW-006A static MCP App resource control experiment gate
+Baseline: 04946fee831462140088c66785d85984c66dd569
+Implementation commit: 84c75fe5e74b81fd9882c1d7c692522117c189cc
+
+Command:
+  NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=84c75fe5e74b81fd9882c1d7c692522117c189cc node scripts/test-gate.mjs
+
+Result:
+{"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":333,"fail":0,"skipped":0,"ms":717152},"commit":"84c75fe5e74b81fd9882c1d7c692522117c189cc","declaredCommit":"84c75fe5e74b81fd9882c1d7c692522117c189cc","worktreeDirty":false,"smoke":true,"report":"reports/local-gate.json"}
+
+Clean checkout verification:
+  git clone --no-hardlinks /d/code/noa-library /tmp/noa-review006a-static
+  git checkout feature/noa-v4-isolation
+  npm --prefix apps/sites ci --ignore-scripts --no-audit --no-fund
+  node apps/sites/scripts/build.mjs
+
+Artifacts:
+  dist/server/index.js sha256 99d58fcc44c7bea01bca6257768eb17573408298a4ef9792093066e1050b2369
+  dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+  reports/source-manifest.json rootSha256 0811b6b48a9476efd67ab4dd7b4a0d496f4f6122f08af2665bed96d519b185c9
+
+Scope:
+  Static HTML control resources and app-domain metadata only.
+  No new business MCP tool, no authoritative kernel change, no GODS expansion, no production deployment, no main merge.
