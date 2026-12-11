@@ -71,6 +71,32 @@ fail 0
 - `ui_view` 与 `action_execute` 的 widget 兼容声明正确，工具数仍为 37。
 - `tools/call` 同时返回文本 `content` 与 `structuredContent`，不影响既有 GM 调用读取 `content[0].text`。
 
+全量回归与 Gate：
+
+```text
+npm test
+tests 332
+pass 332
+fail 0
+skipped 0
+
+test-gate
+ok true
+checks.tests / skipped / worktreeClean / commitMatch / smoke / build / boundary / typecheck 全部 true
+commit 2aef29b6e8461b2733b4cb3adcf9221f58b5e8c6
+tests 332 pass / 0 fail / 0 skipped / 745995 ms
+```
+
+干净检出 `npm ci` 与构建通过；最终隔离部署候选产物：
+
+```text
+dist/server/index.js sha256: d84f26d0f2c7efc57d29e55c02cc0ef334fa442f2a7e9dac3cdda0ccbe89998e
+dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+reports/source-manifest.json rootSha256: 5665f1c784c9a004f4c38b4194c30c724b66163a0aeb80820f81e87cc7222394
+```
+
+说明：构建产物注释包含 checkout 绝对路径，因此不同检出目录的 bundle hash 不逐字节相同；以上 hash 来自干净检出，作为 Sites 部署候选。
+
 ## 4. 真实客户端可行性：尚未通过，且不能冒充通过
 
 以下检查无法在当前环境完成，因此本轮不宣称 Task 1 已通过：

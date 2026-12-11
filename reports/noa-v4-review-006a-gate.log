@@ -1,0 +1,40 @@
+NOA-V4-REVIEW-006A gate evidence
+baseline: 7823612
+source commits:
+  4a766d3 feat(v4): add minimal MCP Apps UI host contract
+  2aef29b fix(v4): normalize embedded MCP App HTML line endings
+
+targeted:
+  node --test tests/noa-v4-mcp-apps.test.ts
+  tests 2 / pass 2 / fail 0
+
+full regression:
+  npm test
+  tests 332 / pass 332 / fail 0 / skipped 0
+  duration_ms 730006 (standalone run)
+
+gate:
+  NOA_GATE_TIMEOUT_MS=900000
+  NOA_GATE_COMMIT=2aef29b6e8461b2733b4cb3adcf9221f58b5e8c6
+  ok true
+  checks.tests true
+  checks.skipped true
+  checks.worktreeClean true
+  checks.commitMatch true
+  checks.smoke true
+  checks.build true
+  checks.boundary true
+  checks.typecheck true
+  tests 332 pass / 0 fail / 0 skipped / 745995 ms
+
+clean checkout:
+  npm ci --ignore-scripts
+  node apps/sites/scripts/build.mjs
+  dist/server/index.js sha256 d84f26d0f2c7efc57d29e55c02cc0ef334fa442f2a7e9dac3cdda0ccbe89998e
+  dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+  source-manifest rootSha256 5665f1c784c9a004f4c38b4194c30c724b66163a0aeb80820f81e87cc7222394
+
+client feasibility:
+  NOT VALIDATED in this environment.
+  Reasons: no INFRA-001 v19 deployment access, no plugin registration chain access, browser CDP not connected.
+  Task 2/3 intentionally not implemented.
