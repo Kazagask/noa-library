@@ -1,6 +1,6 @@
 # NOA V4 发布候选交付报告（REVIEW-005）
 
-基线：`feature/noa-v4-isolation@da0a215`（REVIEW-004C 托管复验 PASS）。生产继续 HOLD，未合并 main、未部署、未改正式数据库。
+基线：`feature/noa-v4-isolation@da0a215`（REVIEW-004C 托管复验 PASS）。发布候选实现提交：`0d9842c`。生产继续 HOLD，未合并 main、未部署、未改正式数据库。
 
 ## 功能完成情况
 

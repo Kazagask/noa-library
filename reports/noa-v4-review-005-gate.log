@@ -1,0 +1,1 @@
+{"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":350,"fail":0,"skipped":0,"ms":699592},"commit":"0d9842c823ba079bec4376421737a95898ec08d2","declaredCommit":null,"worktreeDirty":false,"smoke":true,"toolsCount":41,"report":"reports/local-gate.json"}
