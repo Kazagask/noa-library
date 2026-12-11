@@ -215,17 +215,17 @@ skipped 0
 ```text
 ok true
 checks.tests / skipped / worktreeClean / commitMatch / smoke / build / boundary / typecheck 全部 true
-commit 84c75fe5e74b81fd9882c1d7c692522117c189cc
-tests 333 pass / 0 fail / 0 skipped / 717152 ms
+commit 52cd8e6473b16919895a1aa39055255aa8aca49f
+tests 334 pass / 0 fail / 0 skipped / 686797 ms
 worktreeDirty false
 ```
 
 干净检出 `npm ci` 与构建通过；最终隔离部署候选产物：
 
 ```text
-dist/server/index.js sha256: 99d58fcc44c7bea01bca6257768eb17573408298a4ef9792093066e1050b2369
+dist/server/index.js sha256: 256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271
 dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
-reports/source-manifest.json rootSha256: 0811b6b48a9476efd67ab4dd7b4a0d496f4f6122f08af2665bed96d519b185c9
+reports/source-manifest.json rootSha256: 693ae71d52688921ac3c52b5713e13552209004086b9e463ed0049885acd8c3b
 ```
 
 ## 8. 线上静态对照结果：仍 BLOCKED
@@ -242,6 +242,6 @@ Sites 已将 `d546261` 部署到 INFRA-001 原隔离站，在线基线 v21 → v
 
 下一轮最小整改：新增 `NOA_MCP_APP_RESOURCE_URI`，可把 `ui_view` 的 `_meta.ui.resourceUri` / `ui/resourceUri` / `openai/outputTemplate` 指向 A/B/C 任一已注册 URI；未知值或 B 缺失真实 app domain 时回落原 URI。Sites 每轮只改该环境变量并重新发布，先确认 Worker 收到对应 `resources/read`，再判断资源内容。
 
-哈希差异已复现：实际上传 `ce74e62e…46fc` 来自 checkout 相对路径构建；W 先前报告 `99d58fcc…` 来自绝对路径入口构建，源码相同但 esbuild 写入的路径注释不同。构建脚本已改为相对路径，本地与干净检出均产出 `ce74e62e50040fe5fe5aa9e880215197ac1949277ab43a9a6bc377fb13c346fc`；WASM 哈希不变。外部工单未提交。
+哈希差异已复现：实际上传 `ce74e62e…46fc` 来自 checkout 相对路径构建；W 先前报告 `99d58fcc…` 来自绝对路径入口构建，源码相同但 esbuild 写入的路径注释不同。构建脚本已改为相对路径，并在新整改提交上本地与干净检出均产出 `256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271`（源码已新增 `ui_view` 资源绑定能力，因此与上一源码基线不同）；WASM 哈希不变。外部工单未提交。
 
 详细证据与下一轮记录字段见 `reports/noa-v4-review-006a-static-resource-experiment.md`。

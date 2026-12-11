@@ -95,7 +95,8 @@ B 的 domain 由 Worker 环境变量 `NOA_MCP_APP_DOMAIN` 提供。Sites 必须�
 - W 用 `apps/sites/scripts/build.mjs` 的绝对路径入口构建，得到 `99d58fcc44c7bea01bca6257768eb17573408298a4ef9792093066e1050b2369`。
 - Sites 实际上传 Worker 哈希以 `ce74e62e…46fc` 开头。
 - 复现结果：`ce74e62e50040fe5fe5aa9e880215197ac1949277ab43a9a6bc377fb13c346fc`，由 `absWorkingDir=<checkout>/apps/sites` + checkout 相对 `entryPoints/outfile` 构建得到。两者源码相同，差异来自 esbuild 写入产物的相对/绝对路径注释。
-- 已将构建脚本改为 checkout 相对路径；本地与干净检出均产出 `ce74e62e…46fc`。WASM 哈希保持 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`。
+- 已将构建脚本改为 checkout 相对路径；上一源码基线本地与干净检出均产出 `ce74e62e…46fc`，与 Sites 实际上传一致。
+- 新增 `NOA_MCP_APP_RESOURCE_URI` 整改后源码变化，当前候选本地与干净检出均产出 `256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271`。WASM 哈希保持 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`。
 - 外部工单：未提交。
 
 ## 7. 后续证据记录字段

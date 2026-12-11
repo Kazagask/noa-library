@@ -1,0 +1,26 @@
+REVIEW-006A ui_view resource-routing remediation gate
+Baseline online result: d546261 / INFRA-001 v23 / appgdep_6b1c1afbb7cc8191a33f3ab4aa85a4d0
+Implementation commit: 52cd8e6473b16919895a1aa39055255aa8aca49f
+
+Command:
+  NOA_GATE_TIMEOUT_MS=900000 NOA_GATE_COMMIT=52cd8e6473b16919895a1aa39055255aa8aca49f node scripts/test-gate.mjs
+
+Result:
+{"ok":true,"checks":{"tests":true,"skipped":true,"worktreeClean":true,"commitMatch":true,"smoke":true,"build":true,"boundary":true,"typecheck":true},"tests":{"pass":334,"fail":0,"skipped":0,"ms":686797},"commit":"52cd8e6473b16919895a1aa39055255aa8aca49f","declaredCommit":"52cd8e6473b16919895a1aa39055255aa8aca49f","worktreeDirty":false,"smoke":true,"report":"reports/local-gate.json"}
+
+Clean checkout verification:
+  git clone --no-hardlinks /d/code/noa-library /tmp/noa-review006a-ui-route
+  git checkout feature/noa-v4-isolation
+  npm --prefix apps/sites ci --ignore-scripts --no-audit --no-fund
+  node apps/sites/scripts/build.mjs
+
+Artifacts:
+  dist/server/index.js sha256 256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271
+  dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+  reports/source-manifest.json rootSha256 693ae71d52688921ac3c52b5713e13552209004086b9e463ed0049885acd8c3b
+
+Scope:
+  Route existing A/B/C resources through ui_view metadata using NOA_MCP_APP_RESOURCE_URI.
+  Make esbuild output deterministic with checkout-relative paths.
+  No new business MCP tool, no authoritative kernel change, no GODS expansion,
+  no production deployment, no main merge.
