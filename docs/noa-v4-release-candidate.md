@@ -1,7 +1,7 @@
 # NOA V4 发布候选最终交付报告（REVIEW-005 + REVIEW-006）
 
 基线：`feature/noa-v4-isolation@50f7540`（REVIEW-005 发布候选，REVIEW-004C 托管复验 PASS）。
-本轮：REVIEW-006 内核收敛、MCP 治理与测试分层。生产继续 HOLD，未合并 main、未部署、未改正式数据库、未迁移业务数据。
+本轮：REVIEW-006 内核收敛、MCP 治理与测试分层。实现提交：`3b8cdec`（收敛）、`3ea3aa2`（read ops 校验修复）、`cf556c7`（V2 迁移仅保留内部维护路径）。生产继续 HOLD，未合并 main、未部署、未改正式数据库、未迁移业务数据。
 
 ## 1. 实际功能完成情况
 
