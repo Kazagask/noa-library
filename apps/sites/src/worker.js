@@ -15,7 +15,7 @@ import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpoi
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
-import { MCP_APP_SERVER_CAPABILITIES, listMcpAppResources, readMcpAppResource } from './mcp-apps.js';
+import { MCP_APP_SERVER_CAPABILITIES, decorateMcpAppTools, listMcpAppResources, readMcpAppResource } from './mcp-apps.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -61,7 +61,7 @@ async function mcp(request,env,owner) {
   if (method==='initialize') return rpc(id,{protocolVersion:'2026-07-28',capabilities:MCP_APP_SERVER_CAPABILITIES,serverInfo:{name:'noa-library',version:release}});
   if (method==='notifications/initialized') return new Response(null,{status:202,headers});
   if (method==='ping') return rpc(id,{});
-  if (method==='tools/list') return rpc(id,{tools});
+  if (method==='tools/list') return rpc(id,{tools:decorateMcpAppTools(tools,env)});
   if (method==='resources/list') return rpc(id,listMcpAppResources(env));
   if (method==='resources/read') {
     const resource = readMcpAppResource(params?.uri, env);

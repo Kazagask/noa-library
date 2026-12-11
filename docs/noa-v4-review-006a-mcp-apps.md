@@ -179,7 +179,7 @@ OpenAI 官方 `chatgpt-ui` 示例将 app domain 放在资源内容项的 `_meta.
 }
 ```
 
-本实验 B 只增加 `_meta.ui.domain`；`mimeType` 仍为 `text/html;profile=mcp-app`，`resources/list` / `resources/read` 响应结构、资源名以外的字段和原工具元数据均保持不变。
+本实验 B 只增加 `_meta.ui.domain`；`mimeType` 仍为 `text/html;profile=mcp-app`，`resources/list` / `resources/read` 响应结构和资源名以外的字段保持不变。默认工具元数据仍指向原 URI；第 8 节新增 `NOA_MCP_APP_RESOURCE_URI` 仅用于按轮次切换 `ui_view` 绑定。
 
 ### 7.3 执行顺序与停止条件
 
@@ -197,18 +197,18 @@ OpenAI 官方 `chatgpt-ui` 示例将 app domain 放在资源内容项的 `_meta.
 
 ```text
 node --test tests/noa-v4-mcp-apps.test.ts
-tests 3
-pass 3
+tests 4
+pass 4
 fail 0
 
 npm test
-tests 333
-pass 333
+tests 334
+pass 334
 fail 0
 skipped 0
 ```
 
-新增断言覆盖：A/B HTML 无脚本与外链、A/B 仅元数据不同、C 复用原 HTML、B 未配置真实 app domain 时不注册、生成的 sandbox origin 被拒绝。工具数仍为 37，权威内核与业务工具未改动。
+新增断言覆盖：A/B HTML 无脚本与外链、A/B 仅元数据不同、C 复用原 HTML、B 未配置真实 app domain 时不注册、生成的 sandbox origin 被拒绝、`ui_view` 通过 `NOA_MCP_APP_RESOURCE_URI` 指向实验 URI、未知 URI 与 B 缺失 domain 时回落原资源。工具数仍为 37，权威内核与业务工具未改动。
 
 统一 Gate：
 
@@ -227,3 +227,21 @@ dist/server/index.js sha256: 99d58fcc44c7bea01bca6257768eb17573408298a4ef9792093
 dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
 reports/source-manifest.json rootSha256: 0811b6b48a9476efd67ab4dd7b4a0d496f4f6122f08af2665bed96d519b185c9
 ```
+
+## 8. 线上静态对照结果：仍 BLOCKED
+
+Sites 已将 `d546261` 部署到 INFRA-001 原隔离站，在线基线 v21 → v23，部署回执 `appgdep_6b1c1afbb7cc8191a33f3ab4aa85a4d0`。`NOA_MCP_APP_DOMAIN` 已设为隔离站真实 origin，原插件与 D1 绑定保留。
+
+| 对照组 | 授权连接器结果 | Worker 请求 |
+|---|---|---|
+| A 纯静态 HTML | `-32002 Unknown resource` | 未观测到 |
+| B 同一 HTML + domain | `-32002 Unknown resource` | 未观测到 |
+| C 原 HTML + 新 URI | `-32002 Unknown resource` | 未观测到 |
+
+发布后自动发现观测到 `tools/list` 和对原 URI 的 `resources/read`，未观测到 `resources/list`。三组新 URI 只在 `resources/list` 声明，`ui_view` 仍只绑定原 URI，因此没有进入连接器资源注册与路由。本轮未取得 A/B/C 响应体或关联 ID，也未进入 Web 挂载；HTML、domain、Bridge、缓存四项均未被有效隔离。
+
+下一轮最小整改：新增 `NOA_MCP_APP_RESOURCE_URI`，可把 `ui_view` 的 `_meta.ui.resourceUri` / `ui/resourceUri` / `openai/outputTemplate` 指向 A/B/C 任一已注册 URI；未知值或 B 缺失真实 app domain 时回落原 URI。Sites 每轮只改该环境变量并重新发布，先确认 Worker 收到对应 `resources/read`，再判断资源内容。
+
+哈希差异已复现：实际上传 `ce74e62e…46fc` 来自 checkout 相对路径构建；W 先前报告 `99d58fcc…` 来自绝对路径入口构建，源码相同但 esbuild 写入的路径注释不同。构建脚本已改为相对路径，本地与干净检出均产出 `ce74e62e50040fe5fe5aa9e880215197ac1949277ab43a9a6bc377fb13c346fc`；WASM 哈希不变。外部工单未提交。
+
+详细证据与下一轮记录字段见 `reports/noa-v4-review-006a-static-resource-experiment.md`。

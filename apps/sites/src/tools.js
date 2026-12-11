@@ -8,7 +8,6 @@ import * as ops from './upstream/operations.ts';
 import { entityVisible, relationVisible, episodeVisible } from './upstream/domain.ts';
 import { fail, ok, sha256, validateSchema, isObject, newId } from './upstream/util.ts';
 import { own, VaultRepository, validateSnapshot } from './vault.js';
-import { decorateMcpAppTools } from './mcp-apps.js';
 
 const str = { type:'string' };
 const int = { type:'integer', minimum:0 };
@@ -85,10 +84,12 @@ const registryNames = new Set(registryFor('sites').flatMap(tool => [...tool.alia
 // implementation of the separate secret-gated /api/migrate-save-481 route.
 export const RETIRED_MCP_TOOLS = ['vault_compact','vault_migrate','qa_create','campaign_import'];
 const retired = new Set(RETIRED_MCP_TOOLS);
-export const tools = decorateMcpAppTools(Object.entries(definitions).filter(([name]) => !retired.has(name)).map(([name,[description,properties,required,execute]]) => ({
+// MCP Apps metadata is applied per request in worker.js so the hosted
+// experiment URI can be selected by environment without changing this table.
+export const tools = Object.entries(definitions).filter(([name]) => !retired.has(name)).map(([name,[description,properties,required,execute]]) => ({
   name,description,inputSchema:{type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false},
   annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
-})));
+}));
 // Validation covers every definition, including retired MCP tools, because
 // internal maintenance routes call runTool directly. MCP exposure is gated
 // separately by RETIRED_MCP_TOOLS in worker.js.

@@ -216,22 +216,40 @@ export function readMcpAppResource(uri, env) {
   return null;
 }
 
-const appToolMeta = {
-  ui_view: {
-    ui: { resourceUri: MCP_APP_RESOURCE_URI, visibility: ['model', 'app'] },
-    'ui/resourceUri': MCP_APP_RESOURCE_URI,
-    'openai/outputTemplate': MCP_APP_RESOURCE_URI,
-    'openai/widgetAccessible': true
-  },
-  action_execute: {
-    ui: { visibility: ['model', 'app'] },
-    'openai/widgetAccessible': true
-  }
-};
+export const MCP_APP_RESOURCE_URI_ENV = 'NOA_MCP_APP_RESOURCE_URI';
 
-export function decorateMcpAppTools(list) {
+export function resolveMcpAppToolResourceUri(env) {
+  const raw = env?.[MCP_APP_RESOURCE_URI_ENV];
+  if (typeof raw !== 'string' || !raw.trim()) return MCP_APP_RESOURCE_URI;
+  const uri = raw.trim();
+  const allowed = new Set([MCP_APP_RESOURCE_URI, ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
+  if (!allowed.has(uri)) return MCP_APP_RESOURCE_URI;
+  // B is not registered without a real app domain; never advertise a resource
+  // that resources/read would reject.
+  if (uri === MCP_APP_EXPERIMENT_URIS.staticDomain && !appDomain(env)) return MCP_APP_RESOURCE_URI;
+  return uri;
+}
+
+function appToolMeta(env) {
+  const resourceUri = resolveMcpAppToolResourceUri(env);
+  return {
+    ui_view: {
+      ui: { resourceUri, visibility: ['model', 'app'] },
+      'ui/resourceUri': resourceUri,
+      'openai/outputTemplate': resourceUri,
+      'openai/widgetAccessible': true
+    },
+    action_execute: {
+      ui: { visibility: ['model', 'app'] },
+      'openai/widgetAccessible': true
+    }
+  };
+}
+
+export function decorateMcpAppTools(list, env) {
+  const metaByTool = appToolMeta(env);
   return list.map(tool => {
-    const meta = appToolMeta[tool.name];
+    const meta = metaByTool[tool.name];
     return meta ? { ...tool, _meta: { ...(tool._meta ?? {}), ...structuredClone(meta) } } : tool;
   });
 }

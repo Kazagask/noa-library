@@ -146,3 +146,35 @@ test('MAPP-03 static resource and app-domain controls use independent URIs', asy
   const sandboxList = await sandbox.rpc('resources/list', {}, null);
   assert.equal(sandboxList.result.resources.some((entry: any) => entry.uri === STATIC_DOMAIN_URI), false, '不得使用生成的 widget sandbox origin');
 });
+
+test('MAPP-04 ui_view advertises the selected experiment resource URI', async t => {
+  const selected = await setup({ NOA_MCP_APP_RESOURCE_URI: STATIC_URI });
+  t.after(selected.close);
+  const selectedList = await selected.rpc('tools/list');
+  const selectedView: any = selectedList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(selectedView._meta.ui.resourceUri, STATIC_URI);
+  assert.equal(selectedView._meta['ui/resourceUri'], STATIC_URI);
+  assert.equal(selectedView._meta['openai/outputTemplate'], STATIC_URI);
+
+  const domainSelected = await setup({
+    NOA_MCP_APP_DOMAIN: TEST_APP_DOMAIN,
+    NOA_MCP_APP_RESOURCE_URI: STATIC_DOMAIN_URI
+  });
+  t.after(domainSelected.close);
+  const domainList = await domainSelected.rpc('tools/list');
+  const domainView: any = domainList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(domainView._meta.ui.resourceUri, STATIC_DOMAIN_URI);
+  assert.equal(domainView._meta['openai/outputTemplate'], STATIC_DOMAIN_URI);
+
+  const fallback = await setup({ NOA_MCP_APP_RESOURCE_URI: 'ui://noa/experiment/not-registered/v1.html' });
+  t.after(fallback.close);
+  const fallbackList = await fallback.rpc('tools/list');
+  const fallbackView: any = fallbackList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(fallbackView._meta.ui.resourceUri, RESOURCE_URI, '未登记 URI 必须回落原资源');
+
+  const domainWithoutDomainEnv = await setup({ NOA_MCP_APP_RESOURCE_URI: STATIC_DOMAIN_URI });
+  t.after(domainWithoutDomainEnv.close);
+  const noDomainList = await domainWithoutDomainEnv.rpc('tools/list');
+  const noDomainView: any = noDomainList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(noDomainView._meta.ui.resourceUri, RESOURCE_URI, 'B 未注册时不得被 ui_view 绑定');
+});

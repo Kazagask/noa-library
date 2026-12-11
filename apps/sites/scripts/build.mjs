@@ -23,8 +23,11 @@ const externalWasm = {
   }
 };
 await build({
-  entryPoints: [join(sites, 'src/worker-sites-entry.js')],
-  outfile: join(dist, 'index.js'),
+  // Use checkout-relative paths so esbuild's source comments are stable.
+  // Absolute entry/out paths previously changed the Worker hash by checkout.
+  absWorkingDir: sites,
+  entryPoints: ['src/worker-sites-entry.js'],
+  outfile: 'dist/server/index.js',
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
   external: ['node:crypto'], plugins: [externalWasm]
 });
@@ -32,8 +35,9 @@ copyFileSync(join(sites, 'src', wasmName), join(dist, wasmName));
 
 // Node/local artifact: no hosted WASM import; package loader is allowed here.
 await build({
-  entryPoints: [join(sites, 'src/worker.js')],
-  outfile: join(dist, 'index.node.js'),
+  absWorkingDir: sites,
+  entryPoints: ['src/worker.js'],
+  outfile: 'dist/server/index.node.js',
   bundle: true, format: 'esm', platform: 'node', target: 'es2022',
   external: ['node:crypto']
 });
