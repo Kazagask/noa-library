@@ -16,7 +16,7 @@
 | 契约 | 官方值 / 行为 |
 |---|---|
 | 工具关联 UI | `tools/list` 工具项 `_meta.ui.resourceUri` 指向已注册的 `ui://` 资源 |
-| 兼容别名 | ChatGPT 接受 `_meta["openai/outputTemplate"]` 作为 `resourceUri` 别名 |
+| 兼容别名 | 曾尝试 `_meta["ui/resourceUri"]` / `_meta["openai/outputTemplate"]`；为排除旧模板路由变量，Sites 修复后仅保留官方 `_meta.ui.resourceUri` |
 | UI 资源 MIME | `text/html;profile=mcp-app`，官方常量 `RESOURCE_MIME_TYPE` |
 | 资源发现 | `resources/list` 返回资源；`resources/read` 返回 HTML 内容 |
 | 可见性 | `_meta.ui.visibility` 支持 `"model"` 与 `"app"`；只由 UI 调用的辅助工具标记 `["app"]`，通用工具标记 `["model","app"]` |
@@ -44,7 +44,7 @@
    - 增加 `resources/list` / `resources/read` 路由；未知 `ui://` URI 返回 `-32602`。
    - `tools/call` 结果增加 `structuredContent`，原文本 `content` 保持不变。
 3. `apps/sites/src/tools.js`
-   - `ui_view` 增加 `_meta.ui.resourceUri`、兼容别名、`openai/widgetAccessible`、`ui.visibility=["model","app"]`。
+   - `ui_view` 增加 `_meta.ui.resourceUri`、`openai/widgetAccessible`、`ui.visibility=["model","app"]`；旧兼容别名已在 Sites 修复提交 `009ba2e` 中移除。
    - `action_execute` 只增加 widget 可访问声明与 visibility，不绑定 UI 资源，避免执行后重挂载。
 4. `apps/sites/package.json` / `package-lock.json`
    - 固定依赖 `@modelcontextprotocol/ext-apps@2.0.4`。
@@ -223,7 +223,7 @@ worktreeDirty false
 干净检出 `npm ci` 与构建通过；最终隔离部署候选产物：
 
 ```text
-dist/server/index.js sha256: 256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271
+dist/server/index.js sha256: dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198
 dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
 reports/source-manifest.json rootSha256: 693ae71d52688921ac3c52b5713e13552209004086b9e463ed0049885acd8c3b
 ```
@@ -240,8 +240,39 @@ Sites 已将 `d546261` 部署到 INFRA-001 原隔离站，在线基线 v21 → v
 
 发布后自动发现观测到 `tools/list` 和对原 URI 的 `resources/read`，未观测到 `resources/list`。三组新 URI 只在 `resources/list` 声明，`ui_view` 仍只绑定原 URI，因此没有进入连接器资源注册与路由。本轮未取得 A/B/C 响应体或关联 ID，也未进入 Web 挂载；HTML、domain、Bridge、缓存四项均未被有效隔离。
 
-下一轮最小整改：新增 `NOA_MCP_APP_RESOURCE_URI`，可把 `ui_view` 的 `_meta.ui.resourceUri` / `ui/resourceUri` / `openai/outputTemplate` 指向 A/B/C 任一已注册 URI；未知值或 B 缺失真实 app domain 时回落原 URI。Sites 每轮只改该环境变量并重新发布，先确认 Worker 收到对应 `resources/read`，再判断资源内容。
+下一轮最小整改已落地：W 侧新增 `NOA_MCP_APP_RESOURCE_URI`；Sites 修复提交 `009ba2e` 进一步把 `ui_view` 收敛为仅使用官方 `_meta.ui.resourceUri`，移除 `ui/resourceUri` 与 `openai/outputTemplate` 两个旧别名，以排除旧模板路由变量。未知值或 B 缺失真实 app domain 时仍回落原 URI。Sites 每轮只改该环境变量并重新发布，先确认 Worker 收到对应 `resources/read`，再判断资源内容。
 
-哈希差异已复现：实际上传 `ce74e62e…46fc` 来自 checkout 相对路径构建；W 先前报告 `99d58fcc…` 来自绝对路径入口构建，源码相同但 esbuild 写入的路径注释不同。构建脚本已改为相对路径，并在新整改提交上本地与干净检出均产出 `256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271`（源码已新增 `ui_view` 资源绑定能力，因此与上一源码基线不同）；WASM 哈希不变。外部工单未提交。
+哈希差异已复现：实际上传 `ce74e62e…46fc` 来自 checkout 相对路径构建；W 先前报告 `99d58fcc…` 来自绝对路径入口构建，源码相同但 esbuild 写入的路径注释不同。构建脚本已改为相对路径。W 资源路由整改基线产出 `2563890863…080271`；并入 Sites 提交 `009ba2e` 后，本地与干净检出均产出 `dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198`。WASM 哈希不变。外部工单未提交。
 
 详细证据与下一轮记录字段见 `reports/noa-v4-review-006a-static-resource-experiment.md`。
+
+## 9. Sites 修复提交 009ba2e 并入（canonical binding）
+
+Sites 在独立分支 `fix/noa-v4-mcp-app-resource-routing` 提交 `009ba2ebd658b7b867d751930b42f741a40f16ec`，该提交直接基于 W 的证据提交 `1d54a8a`，已快进并入 `feature/noa-v4-isolation`。
+
+- `ui_view` 只通过官方 `_meta.ui.resourceUri` 绑定资源；移除 `_meta["ui/resourceUri"]` 与 `_meta["openai/outputTemplate"]`，排除旧模板路由这一变量。
+- 最小 UI 的只读刷新改为从 `viewData.receipt` 恢复 `campaignId` / `worldlineId`，从 `asset.surface` 恢复 `surface`；宿主只传工具结果时也能恢复剧本与世界线并发起只读刷新。
+- 新增 MAPP-05 覆盖“宿主只传工具结果”的刷新 scope 恢复；MAPP-02 / MAPP-04 断言旧别名不再出现，并验证切换 URI 后 `resources/read` 返回对应 URI 与 MIME。
+- 未新增业务工具，工具数仍为 37；未改权威内核、未部署生产、未合并 main。ChatGPT Web 的 `-32603` 是否消失仍待 INFRA-001 复验，本轮不宣称线上 PASS。
+
+W 侧合并后本地验证：
+
+```text
+node --test tests/noa-v4-mcp-apps.test.ts
+tests 5
+pass 5
+fail 0
+
+npm test
+tests 335
+pass 335
+fail 0
+skipped 0
+```
+
+干净检出 `npm ci` + 构建通过；当前候选产物：
+
+```text
+dist/server/index.js sha256: dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198
+dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+```

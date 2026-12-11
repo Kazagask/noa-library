@@ -85,7 +85,7 @@ B 的 domain 由 Worker 环境变量 `NOA_MCP_APP_DOMAIN` 提供。Sites 必须�
    - `ui://noa/experiment/static/v1.html`
    - `ui://noa/experiment/static-domain/v1.html`
    - `ui://noa/experiment/control/v1.html`
-2. 该值同时写入 `ui_view` 的 `_meta.ui.resourceUri`、`ui/resourceUri`、`openai/outputTemplate`。
+2. W 侧实现先把该值写入三个字段；Sites 修复提交 `009ba2e` 后仅写入官方 `_meta.ui.resourceUri`，旧别名 `ui/resourceUri` 与 `openai/outputTemplate` 已移除。
 3. 未设置、未知 URI 或 B 未配置真实 app domain 时，回落原 URI，fail closed。
 4. Sites 每轮只改这一个环境变量并重新发布，使平台通过已验证的工具元数据路径发现 A/B/C。
 5. 先确认 Worker 侧收到对应 `resources/read`，再判断 HTML、domain、Bridge 或缓存。
@@ -96,7 +96,7 @@ B 的 domain 由 Worker 环境变量 `NOA_MCP_APP_DOMAIN` 提供。Sites 必须�
 - Sites 实际上传 Worker 哈希以 `ce74e62e…46fc` 开头。
 - 复现结果：`ce74e62e50040fe5fe5aa9e880215197ac1949277ab43a9a6bc377fb13c346fc`，由 `absWorkingDir=<checkout>/apps/sites` + checkout 相对 `entryPoints/outfile` 构建得到。两者源码相同，差异来自 esbuild 写入产物的相对/绝对路径注释。
 - 已将构建脚本改为 checkout 相对路径；上一源码基线本地与干净检出均产出 `ce74e62e…46fc`，与 Sites 实际上传一致。
-- 新增 `NOA_MCP_APP_RESOURCE_URI` 整改后源码变化，当前候选本地与干净检出均产出 `256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271`。WASM 哈希保持 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`。
+- 新增 `NOA_MCP_APP_RESOURCE_URI` 整改后源码变化，该基线产出 `256389086337fbecdde6293c69b22256fd18722affd43ff6393e48f557080271`；并入 Sites 提交 `009ba2e` 后，当前候选本地与干净检出均产出 `dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198`。WASM 哈希保持 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`。
 - 外部工单：未提交。
 
 ## 7. 后续证据记录字段
@@ -158,3 +158,5 @@ iosResult: NOT_ATTEMPTED | SUCCESS | FAILED
 ## 9. 当前结论
 
 本轮没有取得 A/B/C 的线上响应体或关联 ID，也没有进入 Web 挂载，因此不宣称任何内容或元数据 PASS/FAIL。下一轮先通过 `ui_view` 元数据让新 URI 进入平台已验证的资源注册路径。
+
+Sites 已在独立分支 `fix/noa-v4-mcp-app-resource-routing` 提交 `009ba2e`，把 `ui_view` 收敛为仅使用官方 `_meta.ui.resourceUri`，并修复宿主只传工具结果时刷新 scope 的恢复；该提交已快进并入候选分支。下一次 INFRA-001 复验须以合并后的候选为基线，每轮只切换 `NOA_MCP_APP_RESOURCE_URI`，不再同时携带旧别名。
