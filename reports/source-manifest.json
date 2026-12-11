@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "8606b78f4c5290b3b5112f2bdde13736a4949daddd4719e1970b4373b1d178ca",
+  "rootSha256": "3fa9fc03719142254d1a1d77d506d6130b5496e5c8afed5b2a2f9909619b71c9",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -42,8 +42,8 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "c07b1f3f4b4f83d946e5c228e9e4bf3158aacca4a4b7ee8403960fadd41a38a2",
-      "bytes": 7315
+      "sha256": "7e9502d966b371d6945f845be9cacd3d246515db27436eb1bb043facf5303652",
+      "bytes": 6789
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -69,11 +69,6 @@
       "path": "apps/sites/src/formal.js",
       "sha256": "f5b16913cb06b2d7648622471ca2d7140c77d79d876dd6c8e7ac67a55f3429fd",
       "bytes": 11690
-    },
-    {
-      "path": "apps/sites/src/gods-engine.js",
-      "sha256": "72ec622f2ed198381a9c4481228f77d1b54435e67a248f1fdd07d2c5c03f5a18",
-      "bytes": 37181
     },
     {
       "path": "apps/sites/src/hash.js",
@@ -182,13 +177,13 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "81c2576828583d024e40082d323567c9d3fe7d61ab2967bcee98092ac54c5b0e",
-      "bytes": 298381
+      "sha256": "8ca625aad475ebb274a8c782c8b6aaa76012642b2cac149e7e5ae3191790f5e0",
+      "bytes": 296307
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "dde3fb1ee01d4ce3a47bd419b8c6f4e8ea455d5bb6cbebaf13eec1b53f06c252",
-      "bytes": 21082
+      "sha256": "82c7e8991dd40333bbf0647d831df2f157a56cd6503c32a60d61813d79a3dee2",
+      "bytes": 21189
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -232,8 +227,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "98f514e1a49dd7565e4f46230e513abeb66822aa843f08e33b7950482d44c265",
-      "bytes": 27710
+      "sha256": "545a66d81a68b3fabc6a5b531b931acff047b50ec2def0a7cb10da689a3712df",
+      "bytes": 26079
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -277,8 +272,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "2e15a4a05b980707bad4d5f34a3f9b31dc7336f4a61dfdb5d6768c70e52a4b99",
-      "bytes": 12264
+      "sha256": "e661429aa6b148948049d9aa4d87ade1daabe8c5cbe7bc7d6bc35127f7e448d3",
+      "bytes": 12319
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -292,8 +287,8 @@
     },
     {
       "path": "packages/core/tool-protocol.ts",
-      "sha256": "2761b2fe47dc7bc6c12dcb06b9a7b5e7dcd4f81adf7b35e7425ceda9f28a37fe",
-      "bytes": 1800
+      "sha256": "828de5a74e10bb73d0215ceecf72effc08d276e0360fb6ff49fbfa68addf7b1f",
+      "bytes": 1732
     },
     {
       "path": "packages/core/util.ts",
@@ -552,8 +547,8 @@
     },
     {
       "path": "scripts/final-acceptance.mjs",
-      "sha256": "ca418719e59461417b79e5b585d3dde266dadfa31e237b31074b7c7779fba1a2",
-      "bytes": 16074
+      "sha256": "81c4fd283ff71a9248bb7e84e3a68ee0f9838802153d08c6218f86ffcdd14df4",
+      "bytes": 16061
     },
     {
       "path": "scripts/generate-scale-fixtures.mjs",
@@ -662,8 +657,8 @@
     },
     {
       "path": "scripts/sites-qa-replay.mjs",
-      "sha256": "11c370afeb67523f0cbcdec63a4af168efeaa29874bf585134e5a2bcd48307d1",
-      "bytes": 11389
+      "sha256": "bba24f367c88ca0b91d0ce6868429d5843394c36c48c329049852797b9d45789",
+      "bytes": 11370
     },
     {
       "path": "scripts/source-manifest.mjs",
@@ -674,6 +669,11 @@
       "path": "scripts/test-gate.mjs",
       "sha256": "b9470945a8f32b143dfd78af1f363bd5c019cdb1662484ec30c3e6655992679e",
       "bytes": 4128
+    },
+    {
+      "path": "scripts/test-layer.mjs",
+      "sha256": "38494967b265dce416ad0c02c4d0b185da77d05bf92ab10d82ecc3ca9a81fe6a",
+      "bytes": 2585
     },
     {
       "path": "scripts/typecheck.mjs",
@@ -796,11 +796,6 @@
       "bytes": 3715
     },
     {
-      "path": "tests/noa-adapt-002-phase-c-task8-acceptance.test.ts",
-      "sha256": "81ff14da976089837e2ea5fb205c919f926bfdd0d17d3b1cae515325c5cb80e1",
-      "bytes": 2141
-    },
-    {
       "path": "tests/noa-adapt-002-phase-c-task9-persona.test.ts",
       "sha256": "476d9a09bc0272b27b77f6aa94b54dedec56c39cf695d94a61669757b84dc15b",
       "bytes": 9762
@@ -867,28 +862,18 @@
     },
     {
       "path": "tests/noa-v4-action-first-cut.test.ts",
-      "sha256": "2d1d135ab179e2c4485c497ac146df3e079627c1aa77391a9728ca702e336f27",
-      "bytes": 31262
-    },
-    {
-      "path": "tests/noa-v4-gods-settlement.test.ts",
-      "sha256": "758758d1e2ff49a0ecc24d5caf3ddadcc7e4777aaac905e34ad4c7e0d42f3765",
-      "bytes": 31266
-    },
-    {
-      "path": "tests/noa-v4-review-003-actor-binding.test.ts",
-      "sha256": "432a51f7dfb29c7f7e0621d130221eead4b0cc8076ddaac93cd30f2d47ff0bc1",
-      "bytes": 8579
+      "sha256": "0f0f6070c5c9e5e52a464baad89cd160b38f080d10da3494e60d4c2d79a8b40b",
+      "bytes": 37229
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",
-      "sha256": "8ce052371c04d1995f0859ba816b1a89195b09f3159c815981ed33b812d06a1f",
-      "bytes": 30759
+      "sha256": "5b4d6ec8a728b5d8290e73c8628a6bb4797ab45264b1389fcb3d06d8093fadb4",
+      "bytes": 31902
     },
     {
       "path": "tests/noa-v4-ui-manage.test.ts",
-      "sha256": "ce26ef1905da8a5e29469152937345de5f9dc34163d4532b8031c013de8d55bb",
-      "bytes": 13437
+      "sha256": "8039de46afc1b660aee1b580f380a07a33b04455a9580e0c4e736aa493f53578",
+      "bytes": 13466
     },
     {
       "path": "tests/noa-v4-worldline-manage-mcp.test.ts",
@@ -967,8 +952,8 @@
     },
     {
       "path": "tests/v223.test.ts",
-      "sha256": "abaa9100d316a93417e1d9d97ffd92996d1812b992d4c192a4b460d12e75a25a",
-      "bytes": 32917
+      "sha256": "7028a894fbfab61d119a5474af39ed3e2d7f1c17e5345f9f92f0e75e37e55aa1",
+      "bytes": 32888
     }
   ]
 }

@@ -40,9 +40,6 @@ function initializeRng(repo,input) {
 
 const definitions = {
   vault_stats:['读取部署版本、物理分片及迁移状态。',{},[]],
-  vault_compact:['检查可安全回收的分片。',{dryRun:bool},[]],
-  vault_migrate:['校验旧库哈希并迁移到 V2。',{expectedHash:str,expectedVersion:int,dryRun:bool},['expectedHash','expectedVersion'],true],
-  qa_create:['创建隔离合成 QA Campaign。',{},scope,true],
   archive_export:['所有者全库备份。首次调用为授权物化（写入分片），后续 page/cursor 为只读下载；materialize=false 时绝不隐式物化。',{cursor:int,page:int,pageBytes:int,archiveId:str,materialize:{type:'boolean'}},[]],
   runtime_init: ['显式创建新随机流，持久化种子和 cursor=0。没有检定。',{...revision,...idem},[...scope,'expectedRevision','idempotencyKey'],initializeRng],
   campaign_list: ['列出正式及 DEMO Campaign 与当前世界线。', {}, []],
@@ -82,9 +79,14 @@ for (const reg of registryFor('sites')) {
 // Legacy `common` fields are only injected into platform-specific tools that
 // the registry does not own; otherwise tools/list and tools/call diverge.
 const registryNames = new Set(registryFor('sites').flatMap(tool => [...tool.aliases, tool.canonical]));
-export const tools = Object.entries(definitions).map(([name,[description,properties,required,execute]]) => ({
+// Retired from the GM-facing MCP surface. V2 migration/QA tools have no V3
+// adapter and are unreachable; campaign_import survives only as the internal
+// implementation of the separate secret-gated /api/migrate-save-481 route.
+export const RETIRED_MCP_TOOLS = ['vault_compact','vault_migrate','qa_create','campaign_import'];
+const retired = new Set(RETIRED_MCP_TOOLS);
+export const tools = Object.entries(definitions).filter(([name]) => !retired.has(name)).map(([name,[description,properties,required,execute]]) => ({
   name,description,inputSchema:{type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false},
-  annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['campaign_import','event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
+  annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
 }));
 const toolByName = new Map(tools.map(tool => [tool.name,tool]));
 

@@ -14,9 +14,8 @@ export const SHARED_TOOLS = [
 ] as const;
 
 export const PRODUCTION_ONLY_TOOLS = [
-  'vault_stats', 'vault_compact', 'vault_migrate', 'qa_create', 'archive_export',
-  'campaign_list', 'campaign_create', 'campaign_import', 'event_commit',
-  'runtime_init', 'state_read_section'
+  'vault_stats', 'archive_export', 'campaign_list', 'campaign_create',
+  'event_commit', 'runtime_init', 'state_read_section'
 ] as const;
 
 export const PROTOCOL_VERSIONS = ['2024-11-05', '2026-07-28'] as const;

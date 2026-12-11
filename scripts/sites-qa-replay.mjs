@@ -116,7 +116,7 @@ try {
   const init = await call('runtime_init', { campaignId, worldlineId, expectedRevision: todoSeed.data.revision, idempotencyKey: `QA-INIT-${stamp}` });
   check('runtime_init adapted semantics', init.ok === true || init.code === 'rng_already_initialized', init);
   const blocked = await call('campaign_import', { campaignId, worldlineId, sources: {}, dryRun: true });
-  check('legacy governance explicitly blocked', blocked.code === 'v3_governance_not_adapted', blocked);
+  check('legacy campaign_import retired', blocked.code === 'unknown_tool', blocked);
 
   const archiveHeader = await call('archive_export', { pageBytes: 12000 });
   check('archive header', archiveHeader.ok === true && archiveHeader.data.done === false && Number.isInteger(archiveHeader.data.pages), archiveHeader);

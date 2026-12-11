@@ -206,15 +206,13 @@ test('全部 MCP 写入入口：适配成功或明确拒绝，V2 哈希不变', 
   const s = await setup();
   try {
     const before = sha256((await openV2(s.db, s.owner)).document);
-    const rejected = [
-      ['vault_migrate', { expectedHash: '0'.repeat(64), expectedVersion: 0, dryRun: true }],
-      ['qa_create', { campaignId: 'demo', worldlineId: 'wl-main' }],
-      ['vault_compact', { dryRun: true }],
-      ['campaign_import', { campaignId: 'demo', worldlineId: 'wl-main', sources: {}, dryRun: true }]
-    ];
-    for (const [name, args] of rejected) {
-      const result = await s.call(name as string, args as any);
-      assert.equal(result.code, 'v3_governance_not_adapted', `${name} 未明确拒绝: ${JSON.stringify(result)}`);
+    // V2-only migration/QA tools were retired from tools/list in REVIEW-006;
+    // they must not be discoverable or callable through MCP at all.
+    const retired = ['vault_migrate', 'qa_create', 'vault_compact', 'campaign_import'];
+    for (const name of retired) {
+      assert.equal(tools.some((tool: any) => tool.name === name), false, `${name} 仍出现在 tools/list`);
+      const result = await s.call(name, {} as any);
+      assert.equal(result.code, 'unknown_tool', `${name} 仍可调用: ${JSON.stringify(result)}`);
     }
     const layers = await s.call('memory_layers', { campaignId: 'demo', worldlineId: 'wl-main', apply: true });
     assert.equal(layers.code, 'v3_governance_not_adapted');

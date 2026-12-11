@@ -9,9 +9,8 @@ import { manage } from './admin.js';
 import { verifyFormal } from './verify-formal.js';
 import { verifyDemo } from './diagnostics.js';
 import { verifyToolArguments } from './tools.js';
-import { transactVault, storageStats, promoteVault, compactVault } from './storage-v2.js';
-import { migrateProjections } from './projections-v2.js';
-import { isQaId, qaSeed, useQaBusinessRules } from './qa-v2.js';
+import { transactVault, storageStats } from './storage-v2.js';
+import { isQaId, useQaBusinessRules } from './qa-v2.js';
 import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, uiViewV3, worldlineManageToolV3 } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
@@ -118,41 +117,22 @@ async function executeTool(env,owner,params) {
       return fail('v3_governance_not_adapted','persona_update 仅支持 V3 权威');
     }
     const section=name==='state_read'?args.section:null;
-    const legacyMigration=section?.match(/^storage\.migrate\.(dry-run|apply)\.([0-9]+)\.([a-f0-9]{64})$/);
     const qaCompat=name==='event_commit' && isQA && args.eventId==='qa-initialize'
       && args.expectedRevision===0 && args.idempotencyKey==='qa-initialize'
       && Object.keys(args).length===5;
-    if (name==='campaign_import' && await hasV3(env.DB,vaultOwner) && env.NOA_ALLOW_LEGACY_GOVERNANCE!=='1') return fail('v3_governance_not_adapted','campaign_import 尚未完成 V3 权威适配，已默认禁用');
     // campaign_create 是正式 V3 业务创建能力：拒绝 QA 隔离作用域与一切 V2 回退路径。
     if (name==='campaign_create') {
       if (!allowGM) return fail('permission_denied','该操作需要所有者权限');
       if (isQA || args.worldlineId==='wl-qa') return fail('invalid_arguments','campaign_create 不支持 QA 隔离作用域');
       if (!(await hasV3(env.DB,vaultOwner))) return fail('v3_governance_not_adapted','campaign_create 仅支持 V3 权威');
     }
-    const v3UnadaptedWrites = new Set(['vault_migrate','qa_create','vault_compact']);
-    if (v3UnadaptedWrites.has(name) && await hasV3(env.DB,vaultOwner) && env.NOA_ALLOW_LEGACY_GOVERNANCE!=='1') {
-      return fail('v3_governance_not_adapted', `${name} 尚未完成 V3 权威适配，已默认禁用`);
-    }
-    const privileged=qaCompat || ['vault_stats','vault_compact','vault_migrate','qa_create','archive_export','archive_import','save_restore'].includes(name)
-      || section==='storage-stats' || section==='storage-compact-plan' || section==='manifest' || legacyMigration || section?.startsWith('archive_export.');
+    const privileged=qaCompat || ['vault_stats','archive_export','archive_import','save_restore'].includes(name)
+      || section==='storage-stats' || section==='manifest' || section?.startsWith('archive_export.');
     if (privileged && !allowGM) throw new VaultError('forbidden','此操作需要所有者权限',403);
-    if (name==='vault_migrate' || legacyMigration) {
-      if (isQA) throw new VaultError('invalid_qa_scope','请使用 qa_create');
-      const request=legacyMigration?{dryRun:legacyMigration[1]==='dry-run',
-        expectedVersion:Number(legacyMigration[2]),expectedHash:legacyMigration[3]}:args;
-      return ok(withRelease(await promoteVault(env.DB,vaultOwner,request,migrateProjections)));
-    }
-    if (name==='qa_create' || qaCompat) {
-      const seed=qaSeed(args.campaignId,args.worldlineId);
-      return ok(withRelease(await promoteVault(env.DB,vaultOwner,{dryRun:false},null,seed)));
-    }
     if (name==='vault_stats' || section==='storage-stats') {
       const v2=await storageStats(env.DB,vaultOwner);
       const v3=await hasV3(env.DB,vaultOwner)?await statsV3(env.DB,vaultOwner):null;
       return ok(withRelease({...v2,v3}));
-    }
-    if (name==='vault_compact' || section==='storage-compact-plan') {
-      return ok(withRelease(await compactVault(env.DB,vaultOwner,section==='storage-compact-plan' || args.dryRun!==false)));
     }
     if (name==='archive_import' && !(await hasV3(env.DB,vaultOwner))) {
       if ((await storageStats(env.DB,vaultOwner)).schemaVersion===2)

@@ -168,7 +168,7 @@ check('recover protocol', recover.ok === true && recover.data.stateRevision >= 1
 
 // 旧治理写入默认禁用。
 const blockedImport = await call('campaign_import', { campaignId: 'SAVE-481', worldlineId: 'wl-main', sources: {}, dryRun: false });
-check('legacy campaign_import blocked', blockedImport.code === 'v3_governance_not_adapted', blockedImport);
+check('legacy campaign_import retired', blockedImport.code === 'unknown_tool', blockedImport);
 const blockedRepair = await worker.fetch(new Request('https://sites.local/api/repair-authority', {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-noa-repair-secret': 'acceptance-secret' }, body: JSON.stringify({ action: 'apply' })
 }), env, {});

@@ -4,7 +4,7 @@
 
 ## 收敛结果
 
-V4 发布候选暴露 **41 个 MCP 工具**（REVIEW-004C 为 42 个）。工具数量不是目标，重复入口才是。
+V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004C 为 42 个）。工具数量不是目标，重复或不可用的入口才是。
 
 ### 已删除 / 合并
 
@@ -12,6 +12,7 @@ V4 发布候选暴露 **41 个 MCP 工具**（REVIEW-004C 为 42 个）。工具
 |---|---|---|
 | `ui_manage`（publishAsset / activateAsset / listAssets / readAsset） | 删除 | 全部改用 `action_manage`，op 名称不变；`readAsset` 已并入同一 schema，`active:true` 语义不变 |
 | 独立的 UI 停用能力（不存在） | 新增 | `action_manage` / `deactivateAsset`：只删除 `v4.ui.active` 指针，不删除不可变资产版本 |
+| `vault_compact` / `vault_migrate` / `qa_create` / `campaign_import` | REVIEW-006 退役 | 从 `tools/list`、schema 与 MCP 路由移除；调用返回 `unknown_tool`。V2 迁移实现仅保留给独立密钥保护的 `/api/migrate-save-481` 维护路由，不再暴露为 GM 工具 |
 
 `ui_view` 保留：它是按回执读取历史投影的只读入口，与管理入口职责不同，不是重复工具。
 
@@ -21,7 +22,7 @@ V4 发布候选暴露 **41 个 MCP 工具**（REVIEW-004C 为 42 个）。工具
 |---|---|---|
 | `session_bootstrap` | `resume:true` | 一次读取返回 campaign/worldline/revision、场景、阶段、等待事项、可用 Action/UI 引用、最近回执提交状态、未完成事项、生效规则与详细读取引用 |
 | `event_receipt` | 可选 `lookup`，新增 `cursor`/`limit` | 精确查询与近期回执稳定分页共用同一工具；rowid 倒序 + 数值游标，跨页不重排 |
-| `action_manage` | `readAsset`/`deactivateAsset` op，Asset `actions` 声明式意图 | UI 全生命周期统一入口；意图元数据由 `ui_view` 返回，供宿主渲染业务按钮 |
+| `action_manage` | `readAsset`/`deactivateAsset`/`readConfig`/`readProgram` op，Asset `actions` 声明式意图 | UI 与规则全生命周期统一入口；`readConfig/readProgram` 返回版本与 `active` 指针，便于查看与回退；意图元数据由 `ui_view` 返回 |
 
 ## 保留的工具分组
 
@@ -29,12 +30,12 @@ V4 发布候选暴露 **41 个 MCP 工具**（REVIEW-004C 为 42 个）。工具
 - 人格（全局域）：`persona_load`、`persona_update`
 - 记忆与待办：`memory_recall`、`memory_traverse`、`memory_record`、`memory_revise`、`memory_summarize`、`memory_layers`、`todo_status`
 - 运行时与检查点：`runtime_execute`、`runtime_init`、`save_checkpoint`、`save_restore`
-- Campaign / 归档：`campaign_list`、`campaign_create`、`campaign_import`、`archive_export`、`archive_import`
+- Campaign / 归档：`campaign_list`、`campaign_create`、`archive_export`、`archive_import`
 - 世界线：`worldline_manage`（设定文档、模板、重开、设定读取已归并）
 - V4 资源与执行：`action_manage`、`action_execute`、`ui_view`
 - 派生维护：`extension_refresh`
 - 隔离恢复：`recovery_begin/push/status/verify/finalize/unfreeze/repairDemo/abort`（8 个 op 必须保留独立审计语义；仅在 INFRA-001 隔离 D1 可用）
-- 历史兼容 / 已拒绝：`vault_stats`、`vault_compact`、`vault_migrate`、`qa_create`（在 V3 权威下为 `reject`，作为契约拒绝项保留并由测试校验，不是可调用实现）
+- 历史统计：`vault_stats`（只读部署/分片/迁移状态）。V2 写入型维护工具已退役。
 
 `tools/list` 中不存在仅声明而无 Sites 实现的 `worldline.fork`、`asset.*`、`library.search`、`session.close`、`memory.consolidate`、`ops.metrics`；它们属于旧 `tool-protocol.ts` 文档层，不构成托管 MCP 契约。
 

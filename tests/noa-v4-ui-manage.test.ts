@@ -99,7 +99,7 @@ test('UIM-01 UI lifecycle is owned by action_manage; ui_manage is retired', asyn
   assert.equal(byName.has('ui_manage'), false, 'ui_manage 必须已合并至 action_manage');
   assert.deepEqual(tool.inputSchema.required, ['campaignId', 'op']);
   assert.deepEqual(tool.inputSchema.properties.op.enum, [
-    'publishProgram', 'activateProgram', 'publishConfig', 'activateConfig',
+    'publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig',
     'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset'
   ]);
   assert.equal(tool.annotations.readOnlyHint, false);

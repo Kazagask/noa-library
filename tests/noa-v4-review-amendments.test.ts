@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
-import { deterministicRoll, hashText, sha256 } from '../packages/core/shared.ts';
+import { hashText, sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
@@ -26,19 +26,31 @@ const CURSOR = 26;
 const REVISION = 137;
 const configDigest = (config: any) => sha256({ ...config, digest: undefined });
 const assetDigest = (asset: any) => sha256({ ...asset, digest: undefined });
-const makeProgram = (programId: string, version = 1) => {
-  const source = `globalThis.noaAction={run(){return {outcome:'REVIEW_OK'}}}`;
-  return { schema: 'noa-v4-action-program/v1', programId, version, language: 'javascript', source, digest: sha256(source) };
-};
-const makeAsset = (campaignId: string, assetId: string, version = 1, surface = SURFACE, html = '<section data-noa-bind="match.turn">0</section>') => ({
-  schema: 'noa-v4-ui-asset/v1', assetId, version, surface, format: 'html-fragment', html,
-  bindings: [{ id: 'turn', path: 'match.turn', label: '回合' }]
+const REVIEW_SOURCE = `
+globalThis.noaAction = {
+  run(ctx) {
+    const prior = ctx.state.extension && ctx.state.extension.review && ctx.state.extension.review.counter
+      ? Number(ctx.state.extension.review.counter) || 0 : 0;
+    const counter = prior + 1;
+    ctx.emit({ op: 'set', path: 'extension.review.counter', value: counter });
+    return { outcome: 'REVIEW_OK', projection: { counter } };
+  }
+};`;
+const makeProgram = (programId: string, version = 1) => ({
+  schema: 'noa-v4-action-program/v1', programId, version, language: 'javascript', source: REVIEW_SOURCE, digest: sha256(REVIEW_SOURCE)
 });
-const makeConfig = (campaignId: string, actionId: string, version: number, asset: any) => ({
+const makeAsset = (campaignId: string, assetId: string, version = 1, surface = SURFACE, html = '<section data-noa-bind="data.counter">0</section>') => ({
+  schema: 'noa-v4-ui-asset/v1', assetId, version, surface, format: 'html-fragment', html,
+  bindings: [{ id: 'counter', path: 'data.counter', label: '计数' }]
+});
+const makeConfig = (campaignId: string, actionId: string, version: number, asset: any, program: any) => ({
   schema: 'noa-v4-action-config/v1', actionId, version, campaignId,
   rule: {
-    kind: 'gods.match.resolve/v1', skillKey: 'GODS', tagKey: 'tag', difficulty: 40,
-    bonusByTag: { STAR: 5 }, winScore: 2, lossScore: 1, maxTurns: 10, historyLimit: 5
+    kind: 'noa-v4-action-program/v1',
+    program: { programId: program.programId, version: program.version, digest: program.digest },
+    params: {},
+    stateScope: { reads: ['extension.review.counter'], writes: ['extension.review.counter'] },
+    limits: { maxEffects: 2 }
   },
   ui: { surface: asset.surface, assetId: asset.assetId, assetVersion: asset.version, assetDigest: assetDigest(asset) }
 });
@@ -84,6 +96,11 @@ async function setup() {
 }
 
 async function publishAssetAndConfig(s: any, asset: any, config: any) {
+  const program = makeProgram(`program:${config.actionId}`, config.version);
+  const p = await s.call('action_manage', { campaignId: config.campaignId, op: 'publishProgram', program });
+  assert.equal(p.ok, true, JSON.stringify(p));
+  const ap = await s.call('action_manage', { campaignId: config.campaignId, op: 'activateProgram', programId: program.programId, version: program.version });
+  assert.equal(ap.ok, true, JSON.stringify(ap));
   const a = await s.call('action_manage', { campaignId: config.campaignId, op: 'publishAsset', asset });
   assert.equal(a.ok, true, JSON.stringify(a));
   const c = await s.call('action_manage', { campaignId: config.campaignId, op: 'publishConfig', config });
@@ -106,11 +123,9 @@ test('IS-01 action config keys isolate V3-legal campaigns with colon action ids 
   ];
   for (const item of cases) {
     const asset = makeAsset(item.campaignId, `asset-${item.actionId}`);
-    const config = makeConfig(item.campaignId, item.actionId, 1, asset);
-    await publishAssetAndConfig(s, asset, config);
     const program = makeProgram(`program:${item.actionId}`);
-    const publishedProgram = await actionManageV3(s.db, OWNER, { campaignId: item.campaignId, op: 'publishProgram', program });
-    assert.equal(publishedProgram.ok, true, JSON.stringify(publishedProgram));
+    const config = makeConfig(item.campaignId, item.actionId, 1, asset, program);
+    await publishAssetAndConfig(s, asset, config);
   }
   // A config published only in A must not be visible when activating AB/B:C.
   const direct = await actionManageV3(s.db, OWNER, { campaignId: 'AB', op: 'activateConfig', actionId: 'B:C', version: 2 });
@@ -287,7 +302,7 @@ test('IS-03 V4 scope identifiers reject V3-unsafe forms before any write', async
 
   const badExecute = await s.call('action_execute', {
     campaignId: CAMPAIGN, worldlineId: 'L', actionId: ACTION, expectedRevision: REVISION,
-    idempotencyKey: 'bad-scope-execute', params: { matchId: 'bad-match' }
+    idempotencyKey: 'bad-scope-execute', params: {}
   });
   assert.equal(badExecute.ok, false, JSON.stringify(badExecute));
   assert.equal(badExecute.code, 'invalid_arguments');
@@ -448,14 +463,14 @@ test('REF-01 Action publish rejects missing, mismatched and wrong-digest UI refe
   const published = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishAsset', asset });
   assert.equal(published.ok, true, JSON.stringify(published));
 
-  const missing = makeConfig(CAMPAIGN, 'missing-ref', 1, { ...asset, version: 9 });
+  const missing = makeConfig(CAMPAIGN, 'missing-ref', 1, { ...asset, version: 9 }, makeProgram('program:missing-ref'));
   assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config: missing })).code, 'ui_asset_ref_missing');
-  const wrongSurface = makeConfig(CAMPAIGN, 'wrong-surface', 1, { ...asset, surface: 'other.surface' });
+  const wrongSurface = makeConfig(CAMPAIGN, 'wrong-surface', 1, { ...asset, surface: 'other.surface' }, makeProgram('program:wrong-surface'));
   assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config: wrongSurface })).code, 'ui_asset_ref_mismatch');
-  const wrongDigest = makeConfig(CAMPAIGN, 'wrong-digest', 1, asset);
+  const wrongDigest = makeConfig(CAMPAIGN, 'wrong-digest', 1, asset, makeProgram('program:wrong-digest'));
   wrongDigest.ui.assetDigest = '0'.repeat(64);
   assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config: wrongDigest })).code, 'ui_asset_digest_mismatch');
-  const noDigest = makeConfig(CAMPAIGN, 'no-digest', 1, asset);
+  const noDigest = makeConfig(CAMPAIGN, 'no-digest', 1, asset, makeProgram('program:no-digest'));
   delete noDigest.ui.assetDigest;
   assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config: noDigest })).code, 'invalid_arguments');
 });
@@ -495,10 +510,13 @@ test('REF-02 activation racing execution keeps one config/asset version per rece
   const s = await setup();
   t.after(s.close);
   const assetV1 = makeAsset(CAMPAIGN, 'panel', 1, SURFACE, '<section data-version="1"></section>');
-  const configV1 = makeConfig(CAMPAIGN, ACTION, 1, assetV1);
+  const configV1 = makeConfig(CAMPAIGN, ACTION, 1, assetV1, makeProgram(`program:${ACTION}`, 1));
   await publishAssetAndConfig(s, assetV1, configV1);
   const assetV2 = makeAsset(CAMPAIGN, 'panel', 2, SURFACE, '<section data-version="2"></section>');
-  const configV2 = makeConfig(CAMPAIGN, ACTION, 2, assetV2);
+  const configV2 = makeConfig(CAMPAIGN, ACTION, 2, assetV2, makeProgram(`program:${ACTION}`, 2));
+  const programV2 = makeProgram(`program:${ACTION}`, 2);
+  assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishProgram', program: programV2 })).ok, true);
+  assert.equal((await s.call('action_manage', { campaignId: CAMPAIGN, op: 'activateProgram', programId: programV2.programId, version: 2 })).ok, true);
   const p2 = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishAsset', asset: assetV2 });
   const c2 = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config: configV2 });
   assert.equal(p2.ok, true, JSON.stringify(p2));
@@ -514,7 +532,7 @@ test('REF-02 activation racing execution keeps one config/asset version per rece
   const before = await s.revision();
   const result = await s.call('action_execute', {
     campaignId: CAMPAIGN, worldlineId: WORLD, actionId: ACTION, expectedRevision: before.revision,
-    idempotencyKey: 'race-001', params: { matchId: 'RACE' }
+    idempotencyKey: 'race-001', params: {}
   }, hookedEnv);
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.data.receipt.configVersion, 1);
@@ -533,17 +551,17 @@ test('PROJ-01 historical ui_view uses receipt snapshot, never current state', as
   const s = await setup();
   t.after(s.close);
   const asset = makeAsset(CAMPAIGN, 'panel');
-  const config = makeConfig(CAMPAIGN, ACTION, 1, asset);
+  const config = makeConfig(CAMPAIGN, ACTION, 1, asset, makeProgram(`program:${ACTION}`));
   await publishAssetAndConfig(s, asset, config);
   const firstRevision = (await s.revision()).revision;
   const first = await s.call('action_execute', {
     campaignId: CAMPAIGN, worldlineId: WORLD, actionId: ACTION, expectedRevision: firstRevision,
-    idempotencyKey: 'snapshot-1', params: { matchId: 'SNAP' }
+    idempotencyKey: 'snapshot-1', params: {}
   });
   assert.equal(first.ok, true, JSON.stringify(first));
   const second = await s.call('action_execute', {
     campaignId: CAMPAIGN, worldlineId: WORLD, actionId: ACTION, expectedRevision: firstRevision + 1,
-    idempotencyKey: 'snapshot-2', params: { matchId: 'SNAP' }
+    idempotencyKey: 'snapshot-2', params: {}
   });
   assert.equal(second.ok, true, JSON.stringify(second));
 
@@ -552,11 +570,9 @@ test('PROJ-01 historical ui_view uses receipt snapshot, never current state', as
   });
   assert.equal(historical.ok, true, JSON.stringify(historical));
   assert.equal(historical.data.projection.revision, first.data.receipt.appliedRevision);
-  assert.equal(historical.data.viewData.match.turn, 1);
-  assert.equal(historical.data.viewData.match.score.player, first.data.projection.score.player);
+  assert.equal(historical.data.viewData.data.counter, 1);
+  assert.equal(historical.data.projection.data.counter, 1);
   assert.equal(second.data.projection.revision, firstRevision + 2);
-  assert.equal(second.data.projection.turn, 2);
-
-  const expected = deterministicRoll({ skill: 55, difficulty: 40, seed: SEED, cursor: CURSOR });
-  assert.equal(first.data.roll.value, expected.value);
+  assert.equal(second.data.projection.data.counter, 2);
+  assert.equal((await s.revision(WORLD)).rng_cursor, CURSOR, '无 RNG 预算的 Program 不得推进权威游标');
 });

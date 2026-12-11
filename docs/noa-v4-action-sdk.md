@@ -8,7 +8,7 @@
 
 | 工具 | 作用 |
 |---|---|
-| `action_manage` | 统一发布/激活/停用/读取 Program、Config、UI Asset；owner-only |
+| `action_manage` | 统一发布/激活/停用/读取 Program、Config、UI Asset；`readProgram`/`readConfig` 返回版本与当前激活指针；owner-only |
 | `action_execute` | 在一次 V3 原子事务中执行一个 Action；owner-only |
 | `ui_view` | 按回执读取 UI 资产、绑定投影和声明式操作意图；只读、owner-only |
 | `session_bootstrap` | `resume:true` 一次读到续局所需全部权威引用 |
@@ -129,8 +129,9 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 
 ## 6. 更新、回退与失败处理
 
+- 查看现状：`action_manage / readConfig {actionId}` 或 `readProgram {programId}` 返回不可变记录与 `active` 指针（版本+摘要）；不传 `version` 时读取当前激活版本，传 `version` 可读取任意历史版本。`listConfigs/listPrograms/listAssets` 列出本 Campaign 的版本。
 - 更新算法：发布新 Program 版本 → 发布引用新版本的新 Config → `activateConfig`。旧回执仍绑定旧 `programDigest/configDigest/uiAssetDigest`。
-- 回退：`activateConfig` 回旧 Config 版本即可；前提是该 Config 引用的 Program/UI 版本仍存在（它们是不可变的，不会被删除）。
+- 回退：`activateConfig` 回旧 Config 版本即可；前提是该 Config 引用的 Program/UI 版本仍存在（它们是不可变的，不会被删除）。回退只移动指针，不删除任何版本。
 - 失败：参数校验、引用摘要不一致、revision 冲突、越权、Effects 越界、VM 超时/异常都不落库；同 `idempotencyKey` 重放返回原回执。
 - 查询历史：`event_receipt` 精确 `lookup`（事件 ID / 幂等键 / 回执 ID）或 `{cursor, limit}` 分页；`ui_view` 按回执读取快照。
 
@@ -160,6 +161,6 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 
 - 生产构建复用静态 WASM import：`worker-sites-entry.js` 导入锁定 `RELEASE_SYNC.wasm`，宿主提供预编译 `WebAssembly.Module`，运行时不编译 WASM。
 - 不提供 DSL、工作流引擎、插件生命周期、IoC、通用 UI 框架或低代码平台。
-- 不自动迁移 GODS 内置结算内核；它仅作为参考实现保留。
-- HTML 渲染与交互由宿主/NOA 验收；SDK 只保证惰性片段与意图元数据的契约。
+- 内置 GODS 结算路径已退役，内核只剩一条通用 Program 执行路径；GODS 规则属于 NOA 的业务资产，以 Program/Config/UI 形式承载，不再随 Worker 部署。历史版本记录仍可按回执读取，但不能作为旧执行路径被调用。
+- HTML 渲染与交互由宿主/NOA 验收。宿主只做原生 HTML 片段渲染与绑定值替换；不提供前端框架、组件系统或 JS 运行时。`actions` 是声明式业务意图，必须受信任调用方显式发起 `action_execute` 才会产生权威事务。
 - 生产门禁继续 HOLD；真实业务验收由 NOA 在托管环境完成。

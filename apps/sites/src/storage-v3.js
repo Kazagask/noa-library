@@ -4,7 +4,6 @@ import { sha256, hashText, deterministicRoll, mulberry32, stableStringify, isObj
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents } from './state-core.js';
 import { readStateSection } from './state-access.js';
-import { prepareGodsSettlement, validateGodsRule } from './gods-engine.js';
 import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
@@ -1195,6 +1194,20 @@ export async function resolveV3Scope(db, owner, args = {}) {
  * derived from authority state or existing V4/V3 index records; no separate
  * session database, snapshot or resume ticket is introduced.
  */
+/**
+ * Read-only compatibility for activation pointers written before identifiers
+ * were stored in the pointer value. Their index keys are hashed per component,
+ * so identifiers are recovered from the immutable versioned record with the
+ * same version + digest inside this Campaign. Historical rows are never
+ * rewritten; unresolved pointers are omitted from the actionable list.
+ */
+async function readV4VersionedRecords(db, owner, campaignId, kind) {
+  const [fromKey, toKey] = v4IndexRange(campaignId);
+  const rows = await q(db, `SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 200`,
+    owner, kind, fromKey, toKey).all();
+  return rows.results.map(row => { try { return decode(row.value); } catch { return null; } }).filter(isObject);
+}
+
 async function v4ResumeContext(db, owner, { campaignId, worldlineId, state, working, revisionRow }) {
   const [activeActions, activePrograms, activeUis, lastActions, binding] = await Promise.all([
     q(db, `SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 20`,
@@ -1208,24 +1221,34 @@ async function v4ResumeContext(db, owner, { campaignId, worldlineId, state, work
     q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
       owner, V4_WORLDLINE_INDEX.binding, v4IndexKey(campaignId, worldlineId)).first()
   ]);
-  const actions = activeActions.results.map(row => decode(row.value)).map(entry => ({
-    actionId: entry.actionId ?? null, version: entry.version, digest: entry.digest, surface: entry.surface ?? null
-  }));
-  const programs = activePrograms.results.map(row => decode(row.value)).map(entry => ({
-    programId: entry.programId ?? null, version: entry.version, digest: entry.digest
-  }));
-  const uis = activeUis.results.map(row => decode(row.value)).map(entry => ({
-    assetId: entry.assetId, version: entry.version, surface: entry.surface, digest: entry.digest
-  }));
+  const rawActions = activeActions.results.map(row => decode(row.value));
+  const rawPrograms = activePrograms.results.map(row => decode(row.value));
+  const rawUis = activeUis.results.map(row => decode(row.value));
+  const [configRecords, programRecords, assetRecords] = await Promise.all([
+    rawActions.some(e => !e.actionId || !e.surface) ? readV4VersionedRecords(db, owner, campaignId, V4_INDEX.actionConfig) : [],
+    rawPrograms.some(e => !e.programId) ? readV4VersionedRecords(db, owner, campaignId, V4_INDEX.actionProgram) : [],
+    rawUis.some(e => !e.surface) ? readV4VersionedRecords(db, owner, campaignId, V4_INDEX.uiAsset) : []
+  ]);
+  const actions = rawActions.map(entry => {
+    const match = configRecords.find(record => record.version === entry.version && record.digest === entry.digest);
+    const actionId = entry.actionId ?? match?.actionId ?? null;
+    if (!actionId) return null;
+    return { actionId, version: entry.version, digest: entry.digest, surface: entry.surface ?? match?.ui?.surface ?? null };
+  }).filter(Boolean);
+  const programs = rawPrograms.map(entry => {
+    const programId = entry.programId ?? programRecords.find(record => record.version === entry.version && record.digest === entry.digest)?.programId ?? null;
+    return programId ? { programId, version: entry.version, digest: entry.digest } : null;
+  }).filter(Boolean);
+  const uis = rawUis.map(entry => {
+    const match = assetRecords.find(record => record.assetId === entry.assetId && record.version === entry.version && record.digest === entry.digest);
+    const surface = entry.surface ?? match?.surface ?? null;
+    return surface ? { assetId: entry.assetId, version: entry.version, surface, digest: entry.digest } : null;
+  }).filter(Boolean);
   const recent = lastActions.results.map(row => decode(row.value))
     .sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''))).slice(0, 5);
   const todos = (working?.pendingEvents ?? []).filter(t => ['open', 'active'].includes(t.status)).slice(0, 8);
-  const pendingDecision = state?.extension?.v4?.gods?.pendingDecisionId ?? null;
-  const waitingOn = [
-    ...todos.map(t => ({ id: t.id, kind: t.kind ?? 'todo', status: t.status,
-      prompt: String(t.title ?? t.summary ?? t.prompt ?? '').slice(0, 120) })),
-    ...(pendingDecision ? [{ id: pendingDecision, kind: 'action_decision', status: 'open', prompt: '等待玩家决策' }] : [])
-  ].slice(0, 8);
+  const waitingOn = todos.map(t => ({ id: t.id, kind: t.kind ?? 'todo', status: t.status,
+    prompt: String(t.title ?? t.summary ?? t.prompt ?? '').slice(0, 120) })).slice(0, 8);
   const setting = binding ? decode(binding.value) : null;
   const defaultSurface = actions.find(entry => entry.surface)?.surface ?? uis[0]?.surface ?? '';
   return {
@@ -3221,10 +3244,8 @@ export async function todoStatusV3(db, owner, input) {
 
 const V4_ACTION_CONFIG_SCHEMA = 'noa-v4-action-config/v1';
 const V4_ACTION_PROGRAM_SCHEMA = 'noa-v4-action-program/v1';
-const V4_ACTION_LEGACY_KIND = 'gods.match.resolve/v1';
 const V4_ACTION_PROGRAM_KIND = 'noa-v4-action-program/v1';
 const V4_UI_ASSET_SCHEMA = 'noa-v4-ui-asset/v1';
-const V4_ACTION_KINDS = new Set([V4_ACTION_LEGACY_KIND, V4_ACTION_PROGRAM_KIND]);
 const V4_INDEX = Object.freeze({
   actionConfig: 'v4.action.config',
   actionActive: 'v4.action.active',
@@ -3387,34 +3408,19 @@ function validateActionConfig(config) {
   if (!v4Version(config.version)) return { failure: fail('invalid_arguments', 'Action 配置版本无效') };
   if (!v3CampaignId(config.campaignId)) return { failure: fail('invalid_arguments', 'campaignId 格式不合法') };
   const rule = config.rule;
-  const legacyRuleKeys = ['kind', 'skillKey', 'tagKey', 'difficulty', 'bonusByTag', 'winScore', 'lossScore', 'maxTurns', 'historyLimit'];
-  const programRuleKeys = ['kind', 'program', 'params', 'stateScope', 'limits'];
-  if (!v4Keys(rule, [...legacyRuleKeys, 'gods', ...programRuleKeys]))
+  if (!v4Keys(rule, ['kind', 'program', 'params', 'stateScope', 'limits']))
     return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
-  if (!V4_ACTION_KINDS.has(rule.kind)) return { failure: fail('unsupported_rule_kind', '未登记的结算规则') };
-  if (rule.kind === V4_ACTION_PROGRAM_KIND) {
-    if (!isObject(rule.program) || !v4Id(rule.program.programId, 64) || !v4Version(rule.program.version)
-      || !v4Sha(rule.program.digest))
-      return { failure: fail('invalid_arguments', 'program 引用无效') };
-    const paramsFailure = validateActionParamsSchema(rule.params);
-    if (paramsFailure) return { failure: paramsFailure };
-    const scopeFailure = validateActionStateScope(rule.stateScope);
-    if (scopeFailure) return { failure: scopeFailure };
-    const limitsFailure = validateActionLimits(rule.limits);
-    if (limitsFailure) return { failure: limitsFailure };
-  } else if (rule.gods !== undefined) {
-    const checked = validateGodsRule(rule.gods);
-    if (checked.failure) return { failure: checked.failure };
-  } else {
-    if (!v4Id(rule.skillKey, 32) || !v4Id(rule.tagKey, 32)) return { failure: fail('invalid_arguments', 'skillKey/tagKey 无效') };
-    if (!v4Int(rule.difficulty, 0, 100)) return { failure: fail('invalid_arguments', 'difficulty 必须在 0–100') };
-    if (!isObject(rule.bonusByTag) || Array.isArray(rule.bonusByTag) || Object.keys(rule.bonusByTag).length > 16
-      || Object.entries(rule.bonusByTag).some(([key, value]) => !v4Id(key, 32) || !v4Int(value, -10, 10)))
-      return { failure: fail('invalid_arguments', 'bonusByTag 必须是至多 16 个有界整数权重') };
-    if (!v4Int(rule.winScore, 1, 10) || !v4Int(rule.lossScore, 0, 10)
-      || !v4Int(rule.maxTurns, 1, 1000) || !v4Int(rule.historyLimit, 1, 50))
-      return { failure: fail('invalid_arguments', '结算参数为有界整数') };
-  }
+  if (rule.kind !== V4_ACTION_PROGRAM_KIND)
+    return { failure: fail('unsupported_rule_kind', '未登记的结算规则；历史内置规则已退役，请迁移为 Action Program') };
+  if (!isObject(rule.program) || !v4Id(rule.program.programId, 64) || !v4Version(rule.program.version)
+    || !v4Sha(rule.program.digest))
+    return { failure: fail('invalid_arguments', 'program 引用无效') };
+  const paramsFailure = validateActionParamsSchema(rule.params);
+  if (paramsFailure) return { failure: paramsFailure };
+  const scopeFailure = validateActionStateScope(rule.stateScope);
+  if (scopeFailure) return { failure: scopeFailure };
+  const limitsFailure = validateActionLimits(rule.limits);
+  if (limitsFailure) return { failure: limitsFailure };
   const ui = config.ui;
   if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
     || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
@@ -3524,12 +3530,31 @@ export async function actionManageV3(db, owner, input) {
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
-  const operations = new Set(['publishProgram', 'activateProgram', 'publishConfig', 'activateConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset']);
+  const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 action_manage 操作');
 
-  // readAsset is a pure read and shares the resource namespace with the other
-  // management ops; it must not require a writable authority fence.
+  // Pure reads share the resource namespace with management ops; they must not
+  // require a writable authority fence.
   if (op === 'readAsset') return readUiAssetForManage(db, owner, campaignId, input);
+  if (op === 'readConfig' || op === 'readProgram') {
+    const isConfig = op === 'readConfig';
+    const idKey = isConfig ? 'actionId' : 'programId';
+    const id = input[idKey];
+    if (!v4Id(id, 64)) return fail('invalid_arguments', `${idField} 无效`);
+    const activeKind = isConfig ? V4_INDEX.actionActive : V4_INDEX.actionProgramActive;
+    const recordKind = isConfig ? V4_INDEX.actionConfig : V4_INDEX.actionProgram;
+    const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, activeKind, v4IndexKey(campaignId, id)).first();
+    const active = activeRow ? decode(activeRow.value) : null;
+    const version = input.version ?? active?.version;
+    if (input.version !== undefined && !v4Version(input.version)) return fail('invalid_arguments', 'version 无效');
+    if (!v4Version(version)) return fail(isObject(active) ? 'resource_not_active' : 'invalid_arguments', '资源未激活且未指定版本');
+    const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, recordKind, v4IndexKey(campaignId, id, version)).first();
+    if (!row) return fail(isConfig ? 'action_config_not_found' : 'action_program_not_found', '版本不存在');
+    const record = decode(row.value);
+    return ok({ [idKey]: id, record, active: active ? { version: active.version, digest: active.digest, at: active.at ?? null } : null, campaignId, readOnly: true });
+  }
 
   if (op === 'listPrograms' || op === 'listConfigs' || op === 'listAssets') {
     const kind = op === 'listPrograms' ? V4_INDEX.actionProgram : op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
@@ -3744,12 +3769,10 @@ export async function actionExecuteV3(db, owner, input) {
   if (reference.failure) return reference.failure;
   const programReference = await resolveActionProgram(db, owner, campaignId, config);
   if (programReference.failure) return programReference.failure;
-  const programMode = config.rule.kind === V4_ACTION_PROGRAM_KIND;
-  if (programMode) {
-    const paramsFailure = validateProgramInput(params, config.rule.params);
-    if (paramsFailure) return paramsFailure;
-  } else if (!v4Id(params.matchId, 64) || (params.opponentId !== undefined && !v4Id(params.opponentId, 64)))
-    return fail('invalid_arguments', 'params.matchId 无效');
+  if (config.rule.kind !== V4_ACTION_PROGRAM_KIND)
+    return fail('unsupported_rule_kind', '历史内置规则已退役，请迁移为 Action Program');
+  const paramsFailure = validateProgramInput(params, config.rule.params);
+  if (paramsFailure) return paramsFailure;
   const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (revisionRow.revision !== input.expectedRevision)
@@ -3758,113 +3781,56 @@ export async function actionExecuteV3(db, owner, input) {
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
   // owner is only the authenticated storage owner. The acting RPG character is
-  // an explicit, worldline-scoped role reference; owner is a compatibility
-  // fallback for legacy callers and never grants cross-worldline authority.
+  // an explicit, worldline-scoped role reference recorded on the receipt; the
+  // Program itself decides which state paths it may read and write.
   const actorId = input.actorId ?? owner;
-  const actorState = state.actors?.[actorId];
-  const matchId = params.matchId ?? null;
-  const godsMode = config.rule.gods !== undefined;
-  let settlement;
-  if (programMode) {
-    const limits = { ...(config.rule.limits ?? {}) };
-    if (limits.maxEffects === undefined) limits.maxEffects = 32;
-    let vm;
-    try {
-      vm = await runActionProgram({
-        source: programReference.program.source,
-        params,
-        stateView: v4ProjectState(state, config.rule.stateScope.reads),
-        rngSeed: state.rng.seed,
-        rngCursor: state.rng.cursor,
-        rngBudget: limits.rngBudget ?? 0,
-        now: new Date().toISOString(),
-        limits
-      });
-    } catch (error) {
-      return fail('program_execution_failed', String(error?.message ?? error));
-    }
-    const output = vm.output;
-    if (!isObject(output)) return fail('invalid_arguments', 'Action Program 输出无效');
-    const extrasKeys = ['receipt', 'projection', 'event', 'result'];
-    for (const key of extrasKeys) {
-      if (output[key] !== undefined && (!isObject(output[key]) || JSON.stringify(output[key]).length > 16 * 1024))
-        return fail('invalid_arguments', `Action Program ${key} 输出必须是 bounded object`);
-    }
-    const applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
-    if (applied.failure) return applied.failure;
-    const nextState = applied.nextState;
-    nextState.rng.cursor = vm.nextCursor;
-    nextState.revision = state.revision + 1;
-    nextState.updatedAt = new Date().toISOString();
-    const firstRoll = vm.draws[0];
-    const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
-    const previousMatch = v4ProjectState(state, config.rule.stateScope.reads);
-    const nextMatch = { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes),
-      program: { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest },
-      result: output.projection ?? null };
-    settlement = {
-      previousMatch, nextMatch, nextState, outcome: typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED',
-      scoreDelta: 0, roll,
-      receiptExtras: { program: nextMatch.program, rngDraws: vm.draws.length,
-        ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash']) },
-      projectionExtras: { program: nextMatch.program, data: output.projection ?? {},
-        ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision']) },
-      eventExtras: { program: nextMatch.program, effects: vm.effects, rngDraws: vm.draws,
-        ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) },
-      resultExtras: { program: nextMatch.program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
-        ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision']) },
-      deltaKey: `v4.action.program.${config.rule.program.programId}`,
-      skill: null, difficulty: null
-    };
-  } else if (godsMode) {
-    if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
-    settlement = prepareGodsSettlement({ config, state, actorId, matchId, idempotencyKey });
-    if (settlement.failure) return settlement.failure;
-  } else {
-    if (!isObject(actorState)) return fail('actor_not_found', '目标世界线中业务角色不存在');
-    if (!isObject(actorState.skills)) return fail('actor_not_qualified', '业务角色缺少执行资格所需的技能数据');
-    const skill = Number(actorState.skills?.[config.rule.skillKey] ?? 0);
-    if (!Number.isSafeInteger(skill)) return fail('actor_skill_invalid', '执行角色技能值无效');
-    const tag = String(actorState[config.rule.tagKey] ?? '');
-    const adjustedSkill = skill + Number(config.rule.bonusByTag[tag] ?? 0);
-    const roll = deterministicRoll({ skill: adjustedSkill, difficulty: config.rule.difficulty, seed: state.rng.seed, cursor: state.rng.cursor });
-    const extension = isObject(state.extension) ? state.extension : {};
-    const v4 = isObject(extension.v4) ? extension.v4 : {};
-    const gods = isObject(v4.gods) ? v4.gods : {};
-    const matches = isObject(gods.matches) ? gods.matches : {};
-    const previousMatch = isObject(matches[matchId]) ? structuredClone(matches[matchId]) : null;
-    const match = previousMatch ?? { matchId, score: { player: 0, opponent: 0 }, turn: 0, history: [] };
-    if (!v4Int(match.turn, 0, config.rule.maxTurns - 1)) return fail('match_turn_invalid', '比赛回合状态无效');
-    const outcome = roll.success ? 'WIN' : 'LOSS';
-    const scoreDelta = roll.success ? config.rule.winScore : -config.rule.lossScore;
-    const nextState = structuredClone(state);
-    const nextExtension = isObject(nextState.extension) ? nextState.extension : {};
-    const nextV4 = isObject(nextExtension.v4) ? nextExtension.v4 : {};
-    const nextGods = isObject(nextV4.gods) ? nextV4.gods : {};
-    const nextMatches = isObject(nextGods.matches) ? nextGods.matches : {};
-    const nextMatch = structuredClone(match);
-    nextMatch.score = { player: Number(match.score?.player ?? 0) + (roll.success ? config.rule.winScore : 0),
-      opponent: Number(match.score?.opponent ?? 0) + (roll.success ? 0 : config.rule.lossScore) };
-    nextMatch.turn = match.turn + 1;
-    nextMatch.history = [...(Array.isArray(match.history) ? match.history : []),
-      { key: idempotencyKey, at: new Date().toISOString(), outcome, roll: roll.value, configVersion: config.version }].slice(-config.rule.historyLimit);
-    nextMatches[matchId] = nextMatch;
-    nextGods.matches = nextMatches;
-    nextGods.activeMatchId = matchId;
-    nextGods.pendingDecisionId = null;
-    nextV4.gods = nextGods;
-    nextExtension.v4 = nextV4;
-    nextState.extension = nextExtension;
-    nextState.rng.cursor = roll.cursor + 1;
-    nextState.revision = state.revision + 1;
-    nextState.updatedAt = new Date().toISOString();
-    settlement = { previousMatch, nextMatch, nextState, outcome, scoreDelta, roll,
-      receiptExtras: {}, projectionExtras: {}, eventExtras: {}, resultExtras: {},
-      deltaKey: `extension.v4.gods.matches.${matchId}`, skill: adjustedSkill,
-      difficulty: config.rule.difficulty };
+  const matchId = null; // kept in receipt/projection shape for historical readers
+  const limits = { ...(config.rule.limits ?? {}) };
+  if (limits.maxEffects === undefined) limits.maxEffects = 32;
+  let vm;
+  try {
+    vm = await runActionProgram({
+      source: programReference.program.source,
+      params,
+      stateView: v4ProjectState(state, config.rule.stateScope.reads),
+      rngSeed: state.rng.seed,
+      rngCursor: state.rng.cursor,
+      rngBudget: limits.rngBudget ?? 0,
+      now: new Date().toISOString(),
+      limits
+    });
+  } catch (error) {
+    return fail('program_execution_failed', String(error?.message ?? error));
   }
-  const { previousMatch, nextMatch, nextState, outcome, scoreDelta, roll,
-    receiptExtras, projectionExtras, eventExtras, resultExtras, deltaKey } = settlement;
+  const output = vm.output;
+  if (!isObject(output)) return fail('invalid_arguments', 'Action Program 输出无效');
+  const extrasKeys = ['receipt', 'projection', 'event', 'result'];
+  for (const key of extrasKeys) {
+    if (output[key] !== undefined && (!isObject(output[key]) || JSON.stringify(output[key]).length > 16 * 1024))
+      return fail('invalid_arguments', `Action Program ${key} 输出必须是 bounded object`);
+  }
+  const applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
+  if (applied.failure) return applied.failure;
+  const nextState = applied.nextState;
+  nextState.rng.cursor = vm.nextCursor;
+  nextState.revision = state.revision + 1;
+  nextState.updatedAt = new Date().toISOString();
+  const firstRoll = vm.draws[0];
+  const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
+  const previousMatch = v4ProjectState(state, config.rule.stateScope.reads);
+  const program = { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest };
+  const nextMatch = { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes), program, result: output.projection ?? null };
+  const outcome = typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED';
+  const scoreDelta = 0;
+  const receiptExtras = { program, rngDraws: vm.draws.length,
+    ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash']) };
+  const projectionExtras = { program, data: output.projection ?? {},
+    ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision']) };
+  const eventExtras = { program, effects: vm.effects, rngDraws: vm.draws,
+    ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) };
+  const resultExtras = { program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
+    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision']) };
+  const deltaKey = `v4.action.program.${config.rule.program.programId}`;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
@@ -3891,7 +3857,7 @@ export async function actionExecuteV3(db, owner, input) {
     id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
     actionId, matchId, actor: owner, actorId, configVersion: config.version, configDigest: config.digest,
     roll: { value: roll.value, threshold: roll.threshold, success: roll.success, cursor: roll.cursor, nextCursor: nextState.rng.cursor },
-    outcome, scoreDelta, skill: settlement.skill ?? null, difficulty: settlement.difficulty ?? null,
+    outcome, scoreDelta, skill: null, difficulty: null,
     delta: { [deltaKey]: { before: previousMatch, after: nextMatch } },
     projection,
     ...eventExtras

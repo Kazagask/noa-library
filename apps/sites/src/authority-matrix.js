@@ -4,15 +4,11 @@
  */
 export const AUTHORITY_MATRIX = {
   vault_stats: { access: 'read', backend: 'v3-stats', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
-  vault_compact: { access: 'write', backend: 'v2', status: 'reject', scope: 'admin', revision: 'v2-version', idempotency: 'none' },
-  vault_migrate: { access: 'write', backend: 'v2', status: 'reject', scope: 'admin', revision: 'v2-version', idempotency: 'none' },
-  qa_create: { access: 'write', backend: 'v2', status: 'reject', scope: 'admin', revision: 'v2-version', idempotency: 'none' },
   archive_export: { access: 'read', backend: 'v3-archive', status: 'adapted', scope: 'read', revision: 'bound', idempotency: 'none' },
   archive_import: { access: 'write', backend: 'v3-archive', status: 'adapted', scope: 'admin', revision: 'new', idempotency: 'required' },
   runtime_init: { access: 'write', backend: 'v3-adapter', status: 'adapted', scope: 'write', revision: 'v2-version', idempotency: 'required' },
   campaign_list: { access: 'read', backend: 'v3', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   campaign_create: { access: 'write', backend: 'v3-campaign', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
-  campaign_import: { access: 'write', backend: 'v2', status: 'reject', scope: 'admin', revision: 'v2-version', idempotency: 'none' },
   event_commit: { access: 'write', backend: 'v3-event', status: 'adapted', scope: 'write', revision: 'expectedRevision', idempotency: 'required' },
   event_receipt: { access: 'read', backend: 'v3-index', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
   session_bootstrap: { access: 'read', backend: 'v3', status: 'adapted', scope: 'read', revision: 'none', idempotency: 'none' },
