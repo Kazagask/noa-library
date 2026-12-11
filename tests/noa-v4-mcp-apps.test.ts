@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
@@ -81,8 +82,8 @@ test('MAPP-02 ui bridge metadata and structured tool results are exposed', async
   const view: any = byName.get('ui_view');
   const execute: any = byName.get('action_execute');
   assert.equal(view._meta.ui.resourceUri, RESOURCE_URI);
-  assert.equal(view._meta['ui/resourceUri'], RESOURCE_URI);
-  assert.equal(view._meta['openai/outputTemplate'], RESOURCE_URI);
+  assert.equal(view._meta['ui/resourceUri'], undefined);
+  assert.equal(view._meta['openai/outputTemplate'], undefined);
   assert.equal(view._meta['openai/widgetAccessible'], true);
   assert.deepEqual(view._meta.ui.visibility, ['model', 'app']);
   assert.equal(execute._meta['openai/widgetAccessible'], true);
@@ -153,8 +154,9 @@ test('MAPP-04 ui_view advertises the selected experiment resource URI', async t 
   const selectedList = await selected.rpc('tools/list');
   const selectedView: any = selectedList.result.tools.find((tool: any) => tool.name === 'ui_view');
   assert.equal(selectedView._meta.ui.resourceUri, STATIC_URI);
-  assert.equal(selectedView._meta['ui/resourceUri'], STATIC_URI);
-  assert.equal(selectedView._meta['openai/outputTemplate'], STATIC_URI);
+  const selectedRead = await selected.rpc('resources/read', { uri: selectedView._meta.ui.resourceUri });
+  assert.equal(selectedRead.result.contents[0].uri, STATIC_URI);
+  assert.equal(selectedRead.result.contents[0].mimeType, MIME_TYPE);
 
   const domainSelected = await setup({
     NOA_MCP_APP_DOMAIN: TEST_APP_DOMAIN,
@@ -164,7 +166,6 @@ test('MAPP-04 ui_view advertises the selected experiment resource URI', async t 
   const domainList = await domainSelected.rpc('tools/list');
   const domainView: any = domainList.result.tools.find((tool: any) => tool.name === 'ui_view');
   assert.equal(domainView._meta.ui.resourceUri, STATIC_DOMAIN_URI);
-  assert.equal(domainView._meta['openai/outputTemplate'], STATIC_DOMAIN_URI);
 
   const fallback = await setup({ NOA_MCP_APP_RESOURCE_URI: 'ui://noa/experiment/not-registered/v1.html' });
   t.after(fallback.close);
@@ -177,4 +178,34 @@ test('MAPP-04 ui_view advertises the selected experiment resource URI', async t 
   const noDomainList = await domainWithoutDomainEnv.rpc('tools/list');
   const noDomainView: any = noDomainList.result.tools.find((tool: any) => tool.name === 'ui_view');
   assert.equal(noDomainView._meta.ui.resourceUri, RESOURCE_URI, 'B 未注册时不得被 ui_view 绑定');
+});
+
+test('MAPP-05 refresh recovers scope when the host sends only the tool result', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const read = await s.rpc('resources/read', { uri: RESOURCE_URI });
+  const script = read.result.contents[0].text.match(/<script type="module">\n([\s\S]+?)<\/script>/)?.[1];
+  assert.ok(script);
+  const scope = { campaignId: 'test-campaign', worldlineId: 'wl-main', surface: 'test.surface' };
+  const result = { structuredContent: {
+    asset: { surface: scope.surface },
+    viewData: { receipt: { campaignId: scope.campaignId, worldlineId: scope.worldlineId } },
+    receiptId: 'test-receipt', revision: 1
+  } };
+  const calls: unknown[] = [];
+  class App {
+    ontoolresult?: (value: typeof result) => void;
+    async connect() { this.ontoolresult?.(result); }
+    async callServerTool(call: unknown) { calls.push(call); return result; }
+  }
+  let click: (() => Promise<void>) | undefined;
+  const refresh = { disabled: true, addEventListener(_event: string, callback: () => Promise<void>) { click = callback; } };
+  const elements = { out: {}, status: { dataset: {} }, refresh };
+  const document = { getElementById: (id: keyof typeof elements) => elements[id] };
+  const body = script.replace(/^import .+;\n/m, '');
+  await runInNewContext(`(async () => {${body}})()`, { App, document });
+  assert.equal(refresh.disabled, false);
+  assert.ok(click);
+  await click();
+  assert.equal(JSON.stringify(calls), JSON.stringify([{ name: 'ui_view', arguments: scope }]));
 });

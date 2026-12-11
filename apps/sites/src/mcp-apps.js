@@ -72,13 +72,10 @@ const setStatus = (text, ok = false) => {
   status.dataset.state = ok ? 'ok' : 'pending';
 };
 const rememberScope = value => {
-  const receipt = value?.data?.receipt ?? value?.receipt;
-  const asset = value?.data?.asset ?? value?.asset;
-  if (!scope && receipt && asset) scope = {
-    campaignId: receipt.campaignId,
-    worldlineId: receipt.worldlineId,
-    surface: asset.surface
-  };
+  const data = value?.data;
+  const { campaignId, worldlineId } = data?.viewData?.receipt ?? {};
+  const surface = data?.asset?.surface;
+  if (!scope && campaignId && worldlineId && surface) scope = { campaignId, worldlineId, surface };
 };
 
 app.ontoolinput = params => {
@@ -235,8 +232,6 @@ function appToolMeta(env) {
   return {
     ui_view: {
       ui: { resourceUri, visibility: ['model', 'app'] },
-      'ui/resourceUri': resourceUri,
-      'openai/outputTemplate': resourceUri,
       'openai/widgetAccessible': true
     },
     action_execute: {
