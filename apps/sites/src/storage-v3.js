@@ -3540,7 +3540,7 @@ export async function actionManageV3(db, owner, input) {
     const isConfig = op === 'readConfig';
     const idKey = isConfig ? 'actionId' : 'programId';
     const id = input[idKey];
-    if (!v4Id(id, 64)) return fail('invalid_arguments', `${idField} 无效`);
+    if (!v4Id(id, 64)) return fail('invalid_arguments', `${idKey} 无效`);
     const activeKind = isConfig ? V4_INDEX.actionActive : V4_INDEX.actionProgramActive;
     const recordKind = isConfig ? V4_INDEX.actionConfig : V4_INDEX.actionProgram;
     const activeRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',

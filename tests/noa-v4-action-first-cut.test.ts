@@ -635,6 +635,10 @@ test('SDK-05 NOA can read active versions and historical definitions through act
   const historical = await s.call('action_manage', { campaignId: GODS, op: 'readConfig', actionId: 'sdk.read', version: 2 });
   assert.equal(historical.data.record.version, 2);
   assert.equal(historical.data.active.version, 1, '读取历史版本不得移动激活指针');
+  const invalidId = await s.call('action_manage', { campaignId: GODS, op: 'readConfig', actionId: 'not a valid id' });
+  assert.equal(invalidId.code, 'invalid_arguments');
+  const inactive = await s.call('action_manage', { campaignId: GODS, op: 'readProgram', programId: 'sdk.absent' });
+  assert.equal(inactive.ok, false);
 });
 
 test('SDK-04 hosted loader consumes a statically imported WASM module without runtime compilation', () => {
