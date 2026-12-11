@@ -88,7 +88,12 @@ export const tools = Object.entries(definitions).filter(([name]) => !retired.has
   name,description,inputSchema:{type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false},
   annotations:{readOnlyHint:(AUTHORITY_MATRIX[name]?.access ?? registryScope(name) ?? (!execute?'read':'write'))==='read',idempotentHint:true,destructiveHint:Boolean(['event_commit','state_commit','memory_revise','save_restore'].includes(name)),openWorldHint:false}
 }));
-const toolByName = new Map(tools.map(tool => [tool.name,tool]));
+// Validation covers every definition, including retired MCP tools, because
+// internal maintenance routes call runTool directly. MCP exposure is gated
+// separately by RETIRED_MCP_TOOLS in worker.js.
+const toolByName = new Map(Object.entries(definitions).map(([name,[description,properties,required]]) => [name, {
+  inputSchema: {type:'object',properties:registryNames.has(name) ? properties : {...common,...properties},required,additionalProperties:false}
+}]));
 
 export function verifyToolArguments(name,raw) {
   // Sites alone advertises the legacy omission. The Worker enforces its scope.

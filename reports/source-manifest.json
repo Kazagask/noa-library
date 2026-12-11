@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "3a96c53bb44358ef062a57221aefd40f27449ef3f874d4d6e85140241ebdacbd",
+  "rootSha256": "73dd1a9515b17c78b0db0ec562d9b898735c5e5daaf4b3b0193477d420093c66",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -182,8 +182,8 @@
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "82c7e8991dd40333bbf0647d831df2f157a56cd6503c32a60d61813d79a3dee2",
-      "bytes": 21189
+      "sha256": "cdbc8ecba67d02dd4912e6175f2058597f046c765add67dfecb4d97dc084c4c9",
+      "bytes": 21588
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -227,8 +227,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "545a66d81a68b3fabc6a5b531b931acff047b50ec2def0a7cb10da689a3712df",
-      "bytes": 26079
+      "sha256": "c781da60d0a80b457edfc8273d31f65046311aafeae6f61799b30122c53d0a23",
+      "bytes": 26187
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",

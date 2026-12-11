@@ -3,7 +3,7 @@ import { productionMaintenance } from './production-maintenance.js';
 import { repairSave, verifyRepair } from './repair.js';
 import { fail } from '../../../packages/core/shared.ts';
 import { page } from './page.js';
-import { tools, runTool } from './tools.js';
+import { tools, runTool, RETIRED_MCP_TOOLS } from './tools.js';
 import { transact, VaultError } from './vault.js';
 import { manage } from './admin.js';
 import { verifyFormal } from './verify-formal.js';
@@ -75,6 +75,7 @@ async function executeTool(env,owner,params) {
   try {
     const name=params?.name;
     const args=params?.arguments ?? {};
+    if (RETIRED_MCP_TOOLS.includes(name)) return fail('unknown_tool','工具已退役');
     const invalid=verifyToolArguments(name,args);
     if (invalid) return invalid;
     // Sites authenticates this identity at the owner-only gateway. The configured
