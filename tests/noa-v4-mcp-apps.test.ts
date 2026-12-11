@@ -14,16 +14,20 @@ import worker from '../apps/sites/src/worker.js';
 const SITES = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'sites');
 const OWNER = 'v4-mcp-apps-owner';
 const RESOURCE_URI = 'ui://noa/host/v1.html';
+const STATIC_URI = 'ui://noa/experiment/static/v1.html';
+const STATIC_DOMAIN_URI = 'ui://noa/experiment/static-domain/v1.html';
+const CONTROL_URI = 'ui://noa/experiment/control/v1.html';
 const MIME_TYPE = 'text/html;profile=mcp-app';
+const TEST_APP_DOMAIN = 'https://noa-app.example.test';
 
-async function setup() {
+async function setup(envExtras: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'noa-v4-mcp-apps-'));
   const db = new D1Sqlite(join(dir, 'state.sqlite'));
   applyMigrations(db, SITES);
   const document = initialVault();
   await promoteVault(db, OWNER, { dryRun: false }, null, document);
   await promoteV3AndActivate(db, OWNER, document, { frozen: false });
-  const env = { DB: db, NOA_REPAIR_OWNER: OWNER };
+  const env = { DB: db, NOA_REPAIR_OWNER: OWNER, ...envExtras };
   let id = 0;
   const rpc = async (method: string, params: Record<string, any> = {}, caller: string | null = OWNER) => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -89,4 +93,56 @@ test('MAPP-02 ui bridge metadata and structured tool results are exposed', async
   assert.equal(called.result.isError, false, JSON.stringify(called.result));
   assert.ok(called.result.structuredContent.active, JSON.stringify(called.result));
   assert.equal(JSON.parse(called.result.content[0].text).ok, true);
+});
+
+test('MAPP-03 static resource and app-domain controls use independent URIs', async t => {
+  const s = await setup({ NOA_MCP_APP_DOMAIN: TEST_APP_DOMAIN });
+  t.after(s.close);
+
+  const listed = await s.rpc('resources/list', {}, null);
+  const byUri = new Map(listed.result.resources.map((entry: any) => [entry.uri, entry]));
+  for (const uri of [RESOURCE_URI, STATIC_URI, STATIC_DOMAIN_URI, CONTROL_URI]) {
+    assert.ok(byUri.get(uri), `缺少对照资源 ${uri}`);
+    assert.equal(byUri.get(uri).mimeType, MIME_TYPE);
+  }
+
+  const original = byUri.get(RESOURCE_URI);
+  const staticResource = byUri.get(STATIC_URI);
+  const domainResource = byUri.get(STATIC_DOMAIN_URI);
+  const control = byUri.get(CONTROL_URI);
+  assert.deepEqual(staticResource._meta, original._meta, 'A 必须保持原有元数据不变');
+  assert.deepEqual(control._meta, original._meta, 'C 必须保持原有元数据不变');
+  assert.deepEqual(domainResource._meta, {
+    ...original._meta,
+    ui: { ...original._meta.ui, domain: TEST_APP_DOMAIN }
+  }, 'B 只能增加 ui.domain 变量');
+  assert.deepEqual(domainResource._meta.ui.csp, original._meta.ui.csp);
+
+  const originalRead = await s.rpc('resources/read', { uri: RESOURCE_URI }, null);
+  const staticRead = await s.rpc('resources/read', { uri: STATIC_URI }, null);
+  const domainRead = await s.rpc('resources/read', { uri: STATIC_DOMAIN_URI }, null);
+  const controlRead = await s.rpc('resources/read', { uri: CONTROL_URI }, null);
+  const staticText = staticRead.result.contents[0].text;
+  assert.match(staticText, /Hello NOA/);
+  assert.equal(/<script|https?:\/\/|src=|href=|@modelcontextprotocol|callServerTool/.test(staticText), false, 'A/B 不得包含脚本、外链或 Bridge');
+  assert.equal(domainRead.result.contents[0].text, staticText, 'A 与 B 必须只有元数据不同');
+  assert.equal(controlRead.result.contents[0].text, originalRead.result.contents[0].text, 'C 必须复用原 HTML');
+  assert.deepEqual(staticRead.result.contents[0]._meta, originalRead.result.contents[0]._meta);
+  assert.deepEqual(domainRead.result.contents[0]._meta, {
+    ...originalRead.result.contents[0]._meta,
+    ui: { ...originalRead.result.contents[0]._meta.ui, domain: TEST_APP_DOMAIN }
+  });
+  assert.deepEqual(controlRead.result.contents[0]._meta, originalRead.result.contents[0]._meta);
+
+  const noDomain = await setup();
+  t.after(noDomain.close);
+  const noDomainList = await noDomain.rpc('resources/list', {}, null);
+  assert.equal(noDomainList.result.resources.some((entry: any) => entry.uri === STATIC_DOMAIN_URI), false, '未配置真实 app domain 时不得暴露 B');
+  const noDomainRead = await noDomain.rpc('resources/read', { uri: STATIC_DOMAIN_URI }, null);
+  assert.equal(noDomainRead.error.code, -32602);
+
+  const sandbox = await setup({ NOA_MCP_APP_DOMAIN: 'https://abc.web-sandbox.oaiusercontent.com' });
+  t.after(sandbox.close);
+  const sandboxList = await sandbox.rpc('resources/list', {}, null);
+  assert.equal(sandboxList.result.resources.some((entry: any) => entry.uri === STATIC_DOMAIN_URI), false, '不得使用生成的 widget sandbox origin');
 });

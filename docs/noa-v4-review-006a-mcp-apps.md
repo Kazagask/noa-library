@@ -1,6 +1,6 @@
 # NOA-V4-REVIEW-006A｜官方 MCP Apps UI 接入（最小可行性）
 
-基线：`feature/noa-v4-isolation@7823612`。生产继续 HOLD，不合并 main，不部署生产，不迁移正式数据。
+基线：`feature/noa-v4-isolation@04946fe`（最小 MCP Apps 契约证据提交）。生产继续 HOLD，不合并 main，不部署生产，不迁移正式数据。
 
 ## 1. 官方契约依据
 
@@ -57,8 +57,8 @@
 
 ```text
 node --test tests/noa-v4-mcp-apps.test.ts
-tests 2
-pass 2
+tests 3
+pass 3
 fail 0
 ```
 
@@ -144,3 +144,68 @@ reports/source-manifest.json rootSha256: 5665f1c784c9a004f4c38b4194c30c724b66163
 - Task 3：GODS-BP-SDK-1211 / gods.bp.choose / gods.bp 的 R3→R4、Step 0→1、RNG Cursor 0 验收。
 
 在宿主未证明能读取 `ui://` 资源并允许 Bridge `tools/call` 前，不实施 Task 2/3。
+
+## 7. 静态资源对照实验（REVIEW-006A 增补）
+
+Sites 已观察到：Worker 返回合法 JSON-RPC `result`，但同一次授权资源读取在连接器侧报 `-32603 Failed to read resource`。该现象无法区分平台转发、资源解析或 ChatGPT 元数据校验问题，因此增加最小静态对照，不扩大通用 Host。
+
+### 7.1 变量矩阵
+
+| 编号 | 新资源 URI | HTML | `_meta.ui` | 用途 |
+|---|---|---|---|---|
+| 原资源 | `ui://noa/host/v1.html` | 原 Bridge HTML | 原元数据 | 保留基线，不改动 |
+| A | `ui://noa/experiment/static/v1.html` | 仅 `Hello NOA`，无 JS/CDN/Bridge/外链/业务数据 | 与原资源完全相同 | 验证纯静态资源是否可读 |
+| B | `ui://noa/experiment/static-domain/v1.html` | 与 A 逐字节相同 | 仅增加官方 `domain` 字段，其他字段与 A 相同 | 验证 app domain 元数据是否触发失败 |
+| C | `ui://noa/experiment/control/v1.html` | 与原资源逐字节相同 | 与原资源完全相同 | 新 URI 缓存对照：区分内容因素与历史 URI 缓存 |
+
+B 的 `domain` 来自 Worker 环境变量 `NOA_MCP_APP_DOMAIN`，必须由 Sites 配置为插件注册中的**真实 app domain**。未配置、非 HTTPS origin、带 path/query/hash、localhost 或 `*.web-sandbox.oaiusercontent.com` 时不注册 B，避免虚构域名或生成 sandbox origin。测试中的 `https://noa-app.example.test` 只是自动化 fixture，不进入部署实验。
+
+### 7.2 官方契约对照
+
+OpenAI 官方 `chatgpt-ui` 示例将 app domain 放在资源内容项的 `_meta.ui.domain`：
+
+```json
+{
+  "_meta": {
+    "ui": {
+      "prefersBorder": true,
+      "domain": "https://example.com",
+      "csp": {
+        "connectDomains": ["https://api.example.com"],
+        "resourceDomains": ["https://static.example.com"]
+      }
+    }
+  }
+}
+```
+
+本实验 B 只增加 `_meta.ui.domain`；`mimeType` 仍为 `text/html;profile=mcp-app`，`resources/list` / `resources/read` 响应结构、资源名以外的字段和原工具元数据均保持不变。
+
+### 7.3 执行顺序与停止条件
+
+1. Sites 在 INFRA-001 部署当前 feature 候选，配置 `NOA_MCP_APP_DOMAIN=<真实 app domain>`。
+2. 通过真实授权 connector 依次 `resources/read` A、B、C；先只读资源，不挂载 Web。
+3. 若 A 仍失败：说明静态 HTML 也不是充分条件，停止 Bridge 实现，保留证据准备平台缺陷报告。
+4. 若 A 成功、B 失败：差异收敛到 `_meta.ui.domain` 或真实 app domain 注册匹配。
+5. 若 A/B 都失败但 C 成功：差异收敛到 HTML 内容；按官方 SDK → 自包含 JS bundle → Bridge 初始化 → 只读按钮逐步恢复。
+6. 若 C 也失败：差异收敛到 URI 缓存或连接器转发层；优先检查是否读取了历史资源。
+7. 只有连接器成功交付资源后，才验证 Web 挂载；静态资源本身不要求 Bridge。
+
+详细记录模板见 `reports/noa-v4-review-006a-static-resource-experiment.md`。
+
+### 7.4 本地回归
+
+```text
+node --test tests/noa-v4-mcp-apps.test.ts
+tests 3
+pass 3
+fail 0
+
+npm test
+tests 333
+pass 333
+fail 0
+skipped 0
+```
+
+新增断言覆盖：A/B HTML 无脚本与外链、A/B 仅元数据不同、C 复用原 HTML、B 未配置真实 app domain 时不注册、生成的 sandbox origin 被拒绝。工具数仍为 37，权威内核与业务工具未改动。

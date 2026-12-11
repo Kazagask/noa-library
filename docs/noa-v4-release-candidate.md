@@ -3,7 +3,7 @@
 基线：`feature/noa-v4-isolation@50f7540`（REVIEW-005 发布候选，REVIEW-004C 托管复验 PASS）。
 本轮：REVIEW-006 内核收敛、MCP 治理与测试分层。实现提交：`3b8cdec`（收敛）、`3ea3aa2`（read ops 校验修复）、`cf556c7`（V2 迁移仅保留内部维护路径）。生产继续 HOLD，未合并 main、未部署、未改正式数据库、未迁移业务数据。
 
-REVIEW-006A 增量（官方 MCP Apps UI 最小可行性）已并入候选分支：提交 `4a766d3`、`2aef29b`，增加 `resources/list` / `resources/read`、`text/html;profile=mcp-app` 资源、`_meta.ui` / `openai/widgetAccessible` 声明与 `structuredContent`，工具数仍为 37。本地契约与全量回归已通过，但真实 ChatGPT Web/iOS 点击复验尚未完成，因此 Task 2/3 未实施；详见 `docs/noa-v4-review-006a-mcp-apps.md`。
+REVIEW-006A 增量（官方 MCP Apps UI 最小可行性）已并入候选分支：提交 `4a766d3`、`2aef29b`，增加 `resources/list` / `resources/read`、`text/html;profile=mcp-app` 资源、`_meta.ui` / `openai/widgetAccessible` 声明与 `structuredContent`，工具数仍为 37。因线上 connector 对资源读取返回 `-32603 Failed to read resource`，又增加纯静态 HTML、真实 app domain 元数据与新 URI 缓存对照实验；本地契约与全量回归已通过，但真实 ChatGPT Web/iOS 点击复验尚未完成，因此 Task 2/3 未实施；详见 `docs/noa-v4-review-006a-mcp-apps.md` 与 `reports/noa-v4-review-006a-static-resource-experiment.md`。
 
 ## 1. 实际功能完成情况
 

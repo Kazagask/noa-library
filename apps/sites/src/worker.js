@@ -62,9 +62,9 @@ async function mcp(request,env,owner) {
   if (method==='notifications/initialized') return new Response(null,{status:202,headers});
   if (method==='ping') return rpc(id,{});
   if (method==='tools/list') return rpc(id,{tools});
-  if (method==='resources/list') return rpc(id,listMcpAppResources());
+  if (method==='resources/list') return rpc(id,listMcpAppResources(env));
   if (method==='resources/read') {
-    const resource = readMcpAppResource(params?.uri);
+    const resource = readMcpAppResource(params?.uri, env);
     return resource ? rpc(id,resource) : rpcError(id,-32602,'未知 MCP App 资源');
   }
   if (method!=='tools/call') return rpcError(id,-32601,'未知方法');

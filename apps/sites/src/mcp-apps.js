@@ -12,6 +12,16 @@ export const MCP_APP_RESOURCE_URI = 'ui://noa/host/v1.html';
 export const MCP_APP_MIME_TYPE = RESOURCE_MIME_TYPE;
 export const MCP_APP_CDN_ORIGIN = 'https://esm.sh';
 
+// Independent versioned URIs for the REVIEW-006A static-resource control
+// experiment. They are registered in addition to the existing host resource;
+// no business tool or host implementation is bound to them.
+export const MCP_APP_EXPERIMENT_URIS = Object.freeze({
+  static: 'ui://noa/experiment/static/v1.html',
+  staticDomain: 'ui://noa/experiment/static-domain/v1.html',
+  control: 'ui://noa/experiment/control/v1.html'
+});
+export const MCP_APP_DOMAIN_ENV = 'NOA_MCP_APP_DOMAIN';
+
 const resourceMeta = Object.freeze({
   prefersBorder: true,
   csp: {
@@ -120,6 +130,48 @@ try {
 // Keep the embedded HTML byte-identical regardless of checkout line endings.
 const HOST_HTML = HOST_HTML_SOURCE.replace(/\r\n/g, '\n');
 
+// Experiment A/B body: no JavaScript, CDN, Bridge, external reference, or
+// business data. The only visible content is the required greeting.
+const STATIC_HTML_SOURCE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hello NOA</title>
+</head>
+<body>
+<p>Hello NOA</p>
+</body>
+</html>`;
+const STATIC_HTML = STATIC_HTML_SOURCE.replace(/\r\n/g, '\n');
+
+function appDomain(env) {
+  const raw = env?.[MCP_APP_DOMAIN_ENV];
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value) return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+  // The experiment requires the registered app domain, not a generated
+  // widget sandbox origin.
+  if (url.hostname === 'localhost' || url.hostname.endsWith('.localhost') ||
+      url.hostname === 'web-sandbox.oaiusercontent.com' ||
+      url.hostname.endsWith('.web-sandbox.oaiusercontent.com')) return null;
+  return url.origin;
+}
+
+function metaWithDomain(domain) {
+  return Object.freeze({ ...resourceMeta, domain });
+}
+
+function descriptor(uri, name, description, meta) {
+  return Object.freeze({ uri, name, description, mimeType: MCP_APP_MIME_TYPE, _meta: { ui: meta } });
+}
+
+function contents(uri, text, meta) {
+  return { contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text, _meta: { ui: meta } }] };
+}
+
 export const MCP_APP_RESOURCE = Object.freeze({
   uri: MCP_APP_RESOURCE_URI,
   name: 'noa-v4-mcp-app-host',
@@ -128,20 +180,40 @@ export const MCP_APP_RESOURCE = Object.freeze({
   _meta: { ui: resourceMeta }
 });
 
-export function listMcpAppResources() {
-  return { resources: [MCP_APP_RESOURCE] };
+export function listMcpAppResources(env) {
+  const domain = appDomain(env);
+  const experiment = [
+    descriptor(
+      MCP_APP_EXPERIMENT_URIS.static,
+      'noa-v4-mcp-app-static',
+      'REVIEW-006A static control: plain HTML, unchanged metadata.',
+      resourceMeta
+    )
+  ];
+  if (domain) experiment.push(descriptor(
+    MCP_APP_EXPERIMENT_URIS.staticDomain,
+    'noa-v4-mcp-app-static-domain',
+    'REVIEW-006A domain control: same plain HTML plus the registered app domain.',
+    metaWithDomain(domain)
+  ));
+  experiment.push(descriptor(
+    MCP_APP_EXPERIMENT_URIS.control,
+    'noa-v4-mcp-app-control',
+    'REVIEW-006A URI control: original HTML and metadata on a fresh URI.',
+    resourceMeta
+  ));
+  return { resources: [MCP_APP_RESOURCE, ...experiment] };
 }
 
-export function readMcpAppResource(uri) {
-  if (uri !== MCP_APP_RESOURCE_URI) return null;
-  return {
-    contents: [{
-      uri: MCP_APP_RESOURCE_URI,
-      mimeType: MCP_APP_MIME_TYPE,
-      text: HOST_HTML,
-      _meta: { ui: resourceMeta }
-    }]
-  };
+export function readMcpAppResource(uri, env) {
+  if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
+  if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
+  if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);
+  if (uri === MCP_APP_EXPERIMENT_URIS.staticDomain) {
+    const domain = appDomain(env);
+    return domain ? contents(uri, STATIC_HTML, metaWithDomain(domain)) : null;
+  }
+  return null;
 }
 
 const appToolMeta = {
