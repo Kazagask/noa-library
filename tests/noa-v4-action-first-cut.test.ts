@@ -217,6 +217,123 @@ test('V4-04 a new config and asset version changes behavior without code changes
   assert.match(view.data.asset.html, /data-asset-version="2"/);
 });
 
+test('UI-01 dynamic HTML UI lifecycle completes without redeploy and pins old receipts to v1', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const assetV1 = {
+    ...ASSET_V1,
+    actions: [{ id: 'settle', actionId: ACTION, label: '结算本轮', params: { matchId: 'UI-M1' } }]
+  };
+  const configV1 = { ...CONFIG_V1, ui: { ...CONFIG_V1.ui, assetDigest: assetDigest(assetV1) } };
+  await publishAndActivate(s, configV1, assetV1);
+  const before = await s.revision();
+  const first = await s.call('action_execute', executeArgs(before.revision, 'ui-v1-run', 'UI-M1'));
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const view1 = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SURFACE, receiptId: first.data.receipt.id });
+  assert.equal(view1.ok, true, JSON.stringify(view1));
+  assert.equal(view1.data.asset.version, 1);
+  assert.deepEqual(view1.data.asset.actions, assetV1.actions);
+  assert.equal(view1.data.bindings.find((b: any) => b.id === 'outcome').value, first.data.outcome);
+  const revisionAfterView = (await s.revision()).revision;
+
+  // Update and activate v2. No Worker redeploy, no new MCP tool, no state rewrite.
+  const assetV2 = { ...assetV1, version: 2, html: assetV1.html.replace('data-noa-surface="gods.match"', 'data-noa-surface="gods.match" data-asset-version="2"') };
+  const configV2 = { ...configV1, version: 2, ui: { ...configV1.ui, assetVersion: 2, assetDigest: assetDigest(assetV2) } };
+  await publishAndActivate(s, configV2, assetV2);
+  const second = await s.call('action_execute', executeArgs(revisionAfterView, 'ui-v2-run', 'UI-M2'));
+  assert.equal(second.ok, true, JSON.stringify(second));
+  const view2 = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SURFACE, receiptId: second.data.receipt.id });
+  assert.equal(view2.data.asset.version, 2);
+  assert.match(view2.data.asset.html, /data-asset-version="2"/);
+
+  // The old receipt still resolves to the exact immutable v1 asset and its own snapshot.
+  const oldView = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SURFACE, receiptId: first.data.receipt.id });
+  assert.equal(oldView.data.asset.version, 1);
+  assert.equal(oldView.data.asset.digest, view1.data.asset.digest);
+  assert.equal(oldView.data.receiptId, first.data.receipt.id);
+  assert.notEqual(oldView.data.asset.digest, view2.data.asset.digest);
+  assert.equal((await s.revision()).revision, second.data.revision, 'ui_view 不得改变权威 revision');
+});
+
+test('RESUME-01 one bootstrap read supplies a continuable state without replaying history', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await publishAndActivate(s);
+  const before = await s.revision();
+  const run = await s.call('action_execute', executeArgs(before.revision, 'resume-run', 'RS1'));
+  assert.equal(run.ok, true, JSON.stringify(run));
+
+  const resume = await s.call('session_bootstrap', { campaignId: GODS, worldlineId: WL, resume: true });
+  assert.equal(resume.ok, true, JSON.stringify(resume));
+  const r = resume.data.resume;
+  assert.ok(r, 'resume 摘要必须存在');
+  assert.equal(r.scope.campaignId, GODS);
+  assert.equal(r.scope.worldlineId, WL);
+  assert.equal(r.scope.revision, run.data.revision);
+  assert.equal(r.lastCommitted.receiptId, run.data.receipt.id);
+  assert.equal(r.lastCommitted.committed, true);
+  assert.equal(r.available.actions.length, 1);
+  assert.equal(r.available.actions[0].actionId, ACTION);
+  assert.equal(r.available.uis[0].assetId, ASSET_V1.assetId);
+  assert.ok(r.available.readRefs.state.tool === 'state_read');
+  assert.ok(r.available.readRefs.rules.tool === 'worldline_manage');
+  assert.equal(r.effectiveRules.actions[0].version, 1);
+  assert.ok(Array.isArray(r.waitingOn));
+  assert.ok(Array.isArray(r.openItems));
+  assert.equal(resume.data.revision, run.data.revision);
+
+  const denied = await s.callAs('player', 'session_bootstrap', { campaignId: GODS, worldlineId: WL, resume: true });
+  assert.ok(['permission_denied', 'worldline_not_found'].includes(denied.code), JSON.stringify(denied));
+
+  // The previous multi-read reconstruction path needs five separate calls.
+  const legacy = await Promise.all([
+    s.call('session_bootstrap', { campaignId: GODS, worldlineId: WL }),
+    s.call('session_recover', { campaignId: GODS, worldlineId: WL }),
+    s.call('state_read', { campaignId: GODS, worldlineId: WL }),
+    s.call('event_receipt', { campaignId: GODS, worldlineId: WL, lookup: run.data.receipt.id }),
+    s.call('action_manage', { campaignId: GODS, op: 'listConfigs' })
+  ]);
+  const legacyBytes = legacy.reduce((total, item) => total + JSON.stringify(item).length, 0);
+  assert.ok(JSON.stringify(resume).length < legacyBytes,
+    `续局单读必须小于旧五读数据规模: ${JSON.stringify(resume).length} vs ${legacyBytes}`);
+});
+
+test('MCP-01 receipt lookup and stable pagination share one read tool', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const tools = await s.listTools();
+  const receiptTool: any = tools.find((tool: any) => tool.name === 'event_receipt');
+  assert.deepEqual(receiptTool.inputSchema.required, ['campaignId', 'worldlineId']);
+  assert.equal(receiptTool.inputSchema.properties.cursor !== undefined, true);
+  assert.equal(receiptTool.inputSchema.properties.limit !== undefined, true);
+
+  await publishAndActivate(s);
+  const receipts: string[] = [];
+  for (const [index, key] of ['page-1', 'page-2', 'page-3'].entries()) {
+    const revision = (await s.revision()).revision;
+    const executed = await s.call('action_execute', executeArgs(revision, key, `PG-${index + 1}`));
+    assert.equal(executed.ok, true, JSON.stringify(executed));
+    receipts.push(executed.data.receipt.id);
+  }
+  const firstPage = await s.call('event_receipt', { campaignId: GODS, worldlineId: WL, limit: 2 });
+  assert.equal(firstPage.ok, true, JSON.stringify(firstPage));
+  assert.equal(firstPage.data.items.length, 2);
+  assert.equal(firstPage.data.hasMore, true);
+  assert.equal(typeof firstPage.data.nextCursor, 'number');
+  const secondPage = await s.call('event_receipt', { campaignId: GODS, worldlineId: WL, limit: 2, cursor: firstPage.data.nextCursor });
+  assert.equal(secondPage.ok, true, JSON.stringify(secondPage));
+  assert.equal(secondPage.data.items.length, 1);
+  assert.equal(secondPage.data.nextCursor, null);
+  const ids = [...firstPage.data.items, ...secondPage.data.items].map((item: any) => item.id);
+  assert.equal(new Set(ids).size, 3);
+  assert.deepEqual([...ids].sort(), [...receipts].sort());
+  // Exact lookup by idempotency key remains the legacy path; here it resolves
+  // the first committed action without changing the paged result contract.
+  const exact = await s.call('event_receipt', { campaignId: GODS, worldlineId: WL, lookup: 'page-1' });
+  assert.equal(exact.ok, true, JSON.stringify(exact));
+  assert.equal(exact.data.receipt.id, receipts[0]);
+});
+
 test('V4-05 stale anchors, non-owners and mutable definitions are rejected', async t => {
   const s = await setup();
   t.after(s.close);

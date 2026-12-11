@@ -352,3 +352,26 @@ test('W-03 concurrent creation, retry, pre-commit rejection and lost response le
   assert.equal(source.rng_cursor, SOURCE_CURSOR);
   assert.equal(await s.count('SELECT count(*) n FROM noa_v3_cas_guard'), 0);
 });
+
+test('W-04 resume reads the active worldline only; restart never inherits old flow state', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const fixture = await publishFixtures(s);
+  const created = await worldlineRestartV3(s.db, OWNER, restartArgs(fixture, TARGET, 'restart-resume', 777));
+  assert.equal(created.ok, true, JSON.stringify(created));
+
+  const source = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: SOURCE, resume: true });
+  const target = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: TARGET, resume: true });
+  assert.equal(source.ok, true, JSON.stringify(source));
+  assert.equal(target.ok, true, JSON.stringify(target));
+  assert.equal(source.data.resume.scope.revision, SOURCE_REVISION);
+  assert.equal(target.data.resume.scope.revision, 1);
+  assert.equal(target.data.resume.scene, '星门前夜');
+  assert.ok(target.data.resume.waitingOn.some((item: any) => item.id === 'DECIDE-GATE'));
+  assert.equal(target.data.resume.waitingOn.some((item: any) => item.id === 'DECIDE-OLD'), false);
+  assert.equal(target.data.resume.openItems.some((item: any) => item.id === 'DECIDE-OLD'), false);
+  assert.equal(target.data.resume.lastCommitted, null);
+  assert.equal(target.data.resume.effectiveRules.setting.templateId, 'epic-opening');
+  // Global knowledge is referenced, not copied into worldline state.
+  assert.equal(target.data.resume.effectiveRules.extensionKeys.includes('v4'), true);
+});

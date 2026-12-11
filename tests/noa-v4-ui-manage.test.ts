@@ -85,19 +85,25 @@ async function setup() {
   };
 }
 
+// UI asset management is unified under action_manage after REVIEW-005.
 const manage = (s: any, op: string, extra: Record<string, any> = {}) =>
-  s.call('ui_manage', { campaignId: GODS, op, ...extra });
+  s.call('action_manage', { campaignId: GODS, op, ...extra });
 
-test('UIM-01 ui_manage is registered as an owner-scoped management entry', async t => {
+test('UIM-01 UI lifecycle is owned by action_manage; ui_manage is retired', async t => {
   const s = await setup();
   t.after(s.close);
   const tools = await s.listTools();
-  const tool: any = tools.find((entry: any) => entry.name === 'ui_manage');
-  assert.ok(tool, 'ui_manage 必须出现在 tools/list');
+  const byName = new Map(tools.map((entry: any) => [entry.name, entry]));
+  const tool: any = byName.get('action_manage');
+  assert.ok(tool, 'action_manage 必须出现在 tools/list');
+  assert.equal(byName.has('ui_manage'), false, 'ui_manage 必须已合并至 action_manage');
   assert.deepEqual(tool.inputSchema.required, ['campaignId', 'op']);
-  assert.deepEqual(tool.inputSchema.properties.op.enum, ['publishAsset', 'activateAsset', 'listAssets', 'readAsset']);
+  assert.deepEqual(tool.inputSchema.properties.op.enum, [
+    'publishProgram', 'activateProgram', 'publishConfig', 'activateConfig',
+    'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset'
+  ]);
   assert.equal(tool.annotations.readOnlyHint, false);
-  const denied = await s.callAs('player', 'ui_manage', { campaignId: GODS, op: 'listAssets' });
+  const denied = await s.callAs('player', 'action_manage', { campaignId: GODS, op: 'listAssets' });
   assert.equal(denied.ok, false);
   assert.equal(denied.code, 'permission_denied');
 });
@@ -117,7 +123,7 @@ test('UIM-02 GM publishes, activates, reads and reuses dynamic HTML UI across se
   assert.equal(activated.ok, true, JSON.stringify(activated));
 
   const laterSession = s.freshSession();
-  const active = await laterSession('ui_manage', { campaignId: GODS, op: 'readAsset', surface: SURFACE, active: true });
+  const active = await laterSession('action_manage', { campaignId: GODS, op: 'readAsset', surface: SURFACE, active: true });
   assert.equal(active.ok, true, JSON.stringify(active));
   assert.equal(active.data.asset.assetId, ASSET_ID);
   assert.equal(active.data.asset.version, 1);
@@ -197,4 +203,41 @@ test('UIM-04 same version with a different assetId is a real activation switch',
   const replay = await manage(s, 'activateAsset', { assetId: second.assetId, version: 1, surface: SURFACE });
   assert.equal(replay.ok, true);
   assert.equal(replay.data.duplicate, true);
+});
+
+test('UIM-05 declarative action intents are inert metadata; deactivate removes only the surface pointer', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const asset = {
+    ...ASSET_V1,
+    actions: [
+      { id: 'resolve', actionId: 'gods.match.resolve', label: '结算本轮', params: { matchId: 'M1', fast: true } }
+    ]
+  };
+  const published = await manage(s, 'publishAsset', { asset });
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const read = await manage(s, 'readAsset', { assetId: ASSET_ID, version: 1, surface: SURFACE });
+  assert.equal(read.ok, true, JSON.stringify(read));
+  assert.deepEqual(read.data.asset.actions, asset.actions);
+  // The HTML stays inert: no inline handlers or scripts were introduced.
+  assert.equal(/<script|\son[a-z]+\s*=|javascript:/i.test(read.data.asset.html), false);
+
+  const activated = await manage(s, 'activateAsset', { assetId: ASSET_ID, version: 1, surface: SURFACE });
+  assert.equal(activated.ok, true, JSON.stringify(activated));
+  const deactivated = await manage(s, 'deactivateAsset', { surface: SURFACE });
+  assert.equal(deactivated.ok, true, JSON.stringify(deactivated));
+  assert.equal(deactivated.data.deactivated, true);
+  assert.equal(deactivated.data.previous.assetId, ASSET_ID);
+  const inactive = await manage(s, 'readAsset', { surface: SURFACE, active: true });
+  assert.equal(inactive.code, 'ui_asset_not_active');
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.active', v4IndexKey(GODS, SURFACE)), 0);
+  assert.equal(await s.count('SELECT count(*) n FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', OWNER, 'v4.ui.asset', v4IndexKey(GODS, ASSET_ID, 1)), 1);
+  const replay = await manage(s, 'deactivateAsset', { surface: SURFACE });
+  assert.equal(replay.ok, true);
+  assert.equal(replay.data.duplicate, true);
+
+  const badParams = await manage(s, 'publishAsset', { asset: { ...asset, version: 2, actions: [{ id: 'bad', actionId: 'gods.match.resolve', params: { nested: { a: 1 } } }] } });
+  assert.equal(badParams.code, 'invalid_arguments');
+  const duplicateIds = await manage(s, 'publishAsset', { asset: { ...asset, version: 2, actions: [asset.actions[0], asset.actions[0]] } });
+  assert.equal(duplicateIds.code, 'invalid_arguments');
 });

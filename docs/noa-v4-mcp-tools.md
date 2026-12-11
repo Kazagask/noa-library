@@ -1,0 +1,46 @@
+# NOA V4 MCP 工具清单与迁移关系（REVIEW-005）
+
+本文记录收敛后的实际 `tools/list` 契约。权威来源仍是 `packages/core/mcp-registry.ts`、`apps/sites/src/tools.js` 与 `apps/sites/src/authority-matrix.js`；三者必须保持一致，`tests/v223.test.ts` 会强制校验名称、权限和 annotations。
+
+## 收敛结果
+
+V4 发布候选暴露 **41 个 MCP 工具**（REVIEW-004C 为 42 个）。工具数量不是目标，重复入口才是。
+
+### 已删除 / 合并
+
+| 旧入口 | 现状 | 迁移方式 |
+|---|---|---|
+| `ui_manage`（publishAsset / activateAsset / listAssets / readAsset） | 删除 | 全部改用 `action_manage`，op 名称不变；`readAsset` 已并入同一 schema，`active:true` 语义不变 |
+| 独立的 UI 停用能力（不存在） | 新增 | `action_manage` / `deactivateAsset`：只删除 `v4.ui.active` 指针，不删除不可变资产版本 |
+
+`ui_view` 保留：它是按回执读取历史投影的只读入口，与管理入口职责不同，不是重复工具。
+
+### 能力扩展（不新增工具）
+
+| 工具 | 扩展 | 用途 |
+|---|---|---|
+| `session_bootstrap` | `resume:true` | 一次读取返回 campaign/worldline/revision、场景、阶段、等待事项、可用 Action/UI 引用、最近回执提交状态、未完成事项、生效规则与详细读取引用 |
+| `event_receipt` | 可选 `lookup`，新增 `cursor`/`limit` | 精确查询与近期回执稳定分页共用同一工具；rowid 倒序 + 数值游标，跨页不重排 |
+| `action_manage` | `readAsset`/`deactivateAsset` op，Asset `actions` 声明式意图 | UI 全生命周期统一入口；意图元数据由 `ui_view` 返回，供宿主渲染业务按钮 |
+
+## 保留的工具分组
+
+- 权威读写：`session_bootstrap`、`session_recover`、`state_read`、`state_commit`、`event_commit`、`event_receipt`
+- 人格（全局域）：`persona_load`、`persona_update`
+- 记忆与待办：`memory_recall`、`memory_traverse`、`memory_record`、`memory_revise`、`memory_summarize`、`memory_layers`、`todo_status`
+- 运行时与检查点：`runtime_execute`、`runtime_init`、`save_checkpoint`、`save_restore`
+- Campaign / 归档：`campaign_list`、`campaign_create`、`campaign_import`、`archive_export`、`archive_import`
+- 世界线：`worldline_manage`（设定文档、模板、重开、设定读取已归并）
+- V4 资源与执行：`action_manage`、`action_execute`、`ui_view`
+- 派生维护：`extension_refresh`
+- 隔离恢复：`recovery_begin/push/status/verify/finalize/unfreeze/repairDemo/abort`（8 个 op 必须保留独立审计语义；仅在 INFRA-001 隔离 D1 可用）
+- 历史兼容 / 已拒绝：`vault_stats`、`vault_compact`、`vault_migrate`、`qa_create`（在 V3 权威下为 `reject`，作为契约拒绝项保留并由测试校验，不是可调用实现）
+
+`tools/list` 中不存在仅声明而无 Sites 实现的 `worldline.fork`、`asset.*`、`library.search`、`session.close`、`memory.consolidate`、`ops.metrics`；它们属于旧 `tool-protocol.ts` 文档层，不构成托管 MCP 契约。
+
+## 兼容性与调用方
+
+- 仓库内 persona 文件不直接声明 MCP 工具名；启动流程见 `BOOTSTRAP.md` 与 `AGENTS.md`。
+- `manifest.yaml` 列出的 `session.close` 等为历史协议清单，托管实现以本文件和 `tools/list` 为准。
+- 所有工具 Schema 由注册表生成，`additionalProperties:false`；参数校验与 tools/list 完全一致。
+- 权限：V4 管理/执行/UI 工具为 owner-only；`session_bootstrap resume:true` 同样要求所有者/GM 视角，非 owner 直接失败关闭。

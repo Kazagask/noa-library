@@ -7,7 +7,7 @@ import { commitEvent, eventReceipt, gmProtocol } from './events.js';
 import * as ops from './upstream/operations.ts';
 import { entityVisible, relationVisible, episodeVisible } from './upstream/domain.ts';
 import { fail, ok, sha256, validateSchema, isObject, newId } from './upstream/util.ts';
-import { own, VaultError, VaultRepository, validateSnapshot } from './vault.js';
+import { own, VaultRepository, validateSnapshot } from './vault.js';
 
 const str = { type:'string' };
 const int = { type:'integer', minimum:0 };
@@ -63,10 +63,9 @@ const definitions = {
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
   runtime_execute: ['执行一项 Mulberry32 检定并原子推进 RNG。显式 expectedRevision 校验客户端观察版本；已认证隔离 V3 旧客户端可省略，由服务端取执行时版本。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint],
-  action_manage: ['发布或激活版本化 Action 配置与 UI 资产。',{},[],null],
+  action_manage: ['统一发布、激活、停用、读取 Action Program、Config 与动态 HTML UI 资产。',{},[],null],
   action_execute: ['按已激活配置原子执行一个业务 Action。',{},[],null],
-  ui_view: ['读取已提交 Action 的 UI 资产与绑定投影。',{},[],null],
-  ui_manage: ['由 GM 发布、更新、读取和跨会话复用版本化动态 HTML UI 资产。',{},[],null],
+  ui_view: ['读取已提交 Action 的 UI 资产、绑定投影与声明式操作意图。',{},[],null],
   worldline_manage: ['发布已确认设定与开局模板，并按锁定版本创建/读取世界线。',{},[],null]
 };
 

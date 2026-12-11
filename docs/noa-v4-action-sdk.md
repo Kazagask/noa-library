@@ -1,104 +1,165 @@
-# NOA V4 Action SDK（最小可用契约）
+# NOA V4 Action / UI SDK 使用契约
 
-本 SDK 不新增 MCP 工具。`action_manage` 负责发布/激活程序与配置，`action_execute` 负责执行，`ui_view` 负责读取历史投影。宿主统一负责权限、世界线隔离、权威 RNG、原子事务、幂等和回执。
+面向实际编写游戏机制的 NOA。目标：把确定性计算交给宿主内核，你只写**一个纯函数**和**一个 HTML 片段**，不需要重新部署 Worker。
 
-## 程序契约
+本 SDK 是现有抽象无法覆盖业务时的逃生舱。简单数值判定、普通状态推进仍然使用 `state_commit` / `runtime_execute` / `event_commit`，不要为了“看起来统一”把所有逻辑改写成 Program。
 
-Action Program 是不可变、版本化的 JavaScript 源码，发布时绑定摘要：
+## 1. 你可用的 MCP 入口
 
-```json
-{
-  "schema": "noa-v4-action-program/v1",
-  "programId": "sdk.numeric",
-  "version": 1,
-  "language": "javascript",
-  "source": "...",
-  "digest": "<sha256(source)>"
-}
-```
+| 工具 | 作用 |
+|---|---|
+| `action_manage` | 统一发布/激活/停用/读取 Program、Config、UI Asset；owner-only |
+| `action_execute` | 在一次 V3 原子事务中执行一个 Action；owner-only |
+| `ui_view` | 按回执读取 UI 资产、绑定投影和声明式操作意图；只读、owner-only |
+| `session_bootstrap` | `resume:true` 一次读到续局所需全部权威引用 |
+| `event_receipt` | `lookup` 精确查询；`cursor`/`limit` 稳定分页读回执 |
 
-源码必须定义 `globalThis.noaAction.run(ctx)`，并返回纯 JSON 对象：
+完整工具清单与迁移关系见 `docs/noa-v4-mcp-tools.md`。`ui_manage` 已合并进 `action_manage`，不要再调用。
+
+## 2. 最小数值 Program（示例一）
+
+Program 是不可变、版本化的 JavaScript 源码。发布时宿主计算 `digest = sha256(source)`，同版本内容不可变。
 
 ```js
 globalThis.noaAction = {
   run(ctx) {
-    const roll = ctx.rng.draw();
+    const roll = ctx.rng.draw();                 // 只能从宿主取随机数
     const total = ctx.params.a + ctx.params.b + roll;
     ctx.emit({ op: 'set', path: 'extension.sdk.score.total', value: total });
-    return { outcome: 'SDK_OK', projection: { total, roll } };
+    return {
+      outcome: total >= 100 ? 'GREAT' : 'OK',
+      projection: { total, roll }
+    };
   }
 };
 ```
 
-可用 Host 能力只有：
+```json
+{
+  "schema": "noa-v4-action-program/v1",
+  "programId": "sdk.numeric", "version": 1, "language": "javascript",
+  "source": "<上面的源码字符串>", "digest": "<sha256(source)>"
+}
+```
 
-* `ctx.params`：配置声明的参数，缺字段或类型不符时拒绝执行。
-* `ctx.state`：仅包含配置 `stateScope.reads` 声明的当前世界线状态副本。
-* `ctx.rng.draw()`：从世界线权威 RNG 取 1–100 自然数；次数受 `rngBudget` 限制。
-* `ctx.now`：Host 冻结的执行时间字符串（非函数，避免程序读取运行时钟）。
-* `ctx.emit({ op, path, value })`：`op` 为 `set` 或 `delete`，路径必须在 `stateScope.writes` 内。
+调用顺序（全部是 MCP 工具调用，无需部署）：
 
-程序内 `Date`、`Math.random`、`fetch`、`eval`、`Function`、`WebAssembly` 和 `console` 已被移除或禁用。程序不得访问 D1/KV/R2、网络、环境变量或宿主的全局对象。沙箱提供隔离与资源边界，确定性由 Host 注入能力保证，而不是由沙箱本身保证。
+1. `action_manage` / `publishProgram` → 发布不可变源码。
+2. `action_manage` / `activateProgram`（可选，Config 使用锁定版本，指针只用于发现）。
+3. `action_manage` / `publishConfig` → 声明参数、stateScope、limits、UI 引用、Program 版本+摘要。
+4. `action_manage` / `activateConfig` → 切换当前生效版本。
+5. `action_execute` → `{campaignId, worldlineId, actionId, expectedRevision, idempotencyKey, params}`。
+6. `ui_view` → 读取执行结果绑定的 UI 快照。
 
-## 配置契约
+Config 示例：
 
 ```json
 {
   "schema": "noa-v4-action-config/v1",
-  "actionId": "sdk.numeric",
-  "version": 1,
-  "campaignId": "GODS",
+  "actionId": "sdk.numeric", "version": 1, "campaignId": "GODS",
   "rule": {
     "kind": "noa-v4-action-program/v1",
     "program": { "programId": "sdk.numeric", "version": 1, "digest": "<sha256(source)>" },
     "params": { "a": "integer", "b": "integer" },
-    "stateScope": {
-      "reads": [],
-      "writes": ["extension.sdk.score.total"]
-    },
+    "stateScope": { "reads": [], "writes": ["extension.sdk.score.total"] },
     "limits": { "rngBudget": 1, "maxEffects": 4 }
   },
   "ui": {
-    "surface": "sdk.panel",
-    "assetId": "sdk.panel",
-    "assetVersion": 1,
-    "assetDigest": "<sha256(asset)>"
+    "surface": "sdk.panel", "assetId": "sdk.panel",
+    "assetVersion": 1, "assetDigest": "<sha256(asset)>"
   }
 }
 ```
 
-限制：
+## 3. 文本/状态处理 Program（示例二）
 
-* `params` 类型为 `string`、`number`、`integer`、`boolean`，最多 32 个字段。
-* `stateScope.reads` / `writes` 各最多 32 个安全点分路径。
-* 禁止读写 `rng`、`revision`、`memoryRevision`、`updatedAt`、`docId`、`worldlineId`、`campaignId`、`worldId`、`ownerId` 及 `_` 前缀字段。
-* `rngBudget` 0–16，`maxEffects` 0–64，`maxCycles` 1,000–1,000,000，`maxOutputBytes` 1,024–65,536。
-* 程序输出仅接受 `outcome`、`receipt`、`projection`、`event`、`result`；宿主字段不可被覆盖。
+不消耗 RNG，读取已有状态并写入两个新路径，说明 Program 也可以是纯状态变换。
 
-## 最小操作序列
+```js
+globalThis.noaAction = {
+  run(ctx) {
+    const label = `${ctx.params.who}:${ctx.state['extension.sdk.score.total'] ?? 0}`;
+    ctx.emit({ op: 'set', path: 'extension.sdk.label.text', value: label });
+    ctx.emit({ op: 'set', path: 'extension.sdk.label.updatedBy', value: ctx.params.who });
+    return { outcome: 'LABELED', projection: { label } };
+  }
+};
+```
 
-1. `action_manage` / `publishAsset`：发布动态 HTML UI 资产。
-2. `action_manage` / `publishProgram`：发布不可变 Program 版本。
-3. `action_manage` / `activateProgram`：设置 Program 当前指针（可选，Config 始终使用锁定版本）。
-4. `action_manage` / `publishConfig`：发布引用精确 Program 版本的 Action 配置。
-5. `action_manage` / `activateConfig`：激活该配置。
-6. `action_execute`：传入 `campaignId`、`worldlineId`、`actionId`、`expectedRevision`、`idempotencyKey`、`params`。
-7. `ui_view`：按 `receiptId` 或最新绑定读取历史 UI 投影；历史投影永不混入当前状态。
+对应 `stateScope.reads: ["extension.sdk.score.total"]`，`writes` 两个新路径，`rngBudget: 0`。
 
-更新算法时发布新 Program 版本与新 Config 版本，再激活新 Config。旧回执仍绑定旧 `programDigest` / `configDigest` / `uiAssetDigest`。
+## 4. Program 运行环境
 
-## 执行边界
+| 能力 | 契约 |
+|---|---|
+| `ctx.params` | 按 Config 声明校验类型；缺字段/类型错误直接拒绝 |
+| `ctx.state` | 只包含 `stateScope.reads` 的世界线状态副本，不是全量状态 |
+| `ctx.rng.draw()` | 宿主权威 RNG，1–100；总次数受 `rngBudget` 限制 |
+| `ctx.now` | 宿主冻结的 ISO 时间字符串，不是函数 |
+| `ctx.emit({op,path,value})` | `op` 为 `set`/`delete`，路径必须在 `stateScope.writes` 内 |
 
-每次执行创建独立 QuickJS runtime 与 context，不共享可变业务状态。宿主线程只接收一次性有界状态输入，并校验 Effects 后写入当前 `ownerId + campaignId + worldlineId`。
+禁止：`Date`、`Math.random`、`fetch`、`eval`、`Function`、`WebAssembly`、`console`；不得访问 D1/KV/R2、网络、环境变量或宿主全局对象。每次执行创建独立 QuickJS runtime/context，无共享可变状态；确定性由宿主注入能力保证。
 
-提交内容仍在同一 V3 原子批次内：authority fence、scope CAS、RNG cursor、状态差异、event、receipt、tx、UI 绑定。失败、超时、越权、非法输出均不落库；同键重放返回原回执。
+限制：`params` ≤32 字段；`reads`/`writes` 各 ≤32 安全点分路径；禁止前缀 `rng`、`revision`、`memoryRevision`、`updatedAt`、`docId`、`worldlineId`、`campaignId`、`worldId`、`ownerId`、`_`；`rngBudget` 0–16、`maxEffects` 0–64、`maxCycles` 1,000–1,000,000、`maxOutputBytes` 1,024–65,536；源码 ≤64 KiB。输出只接受 `outcome`、`receipt`、`projection`、`event`、`result`，不能覆盖宿主字段。
 
-生产构建复用 REVIEW-004B 已在线验证的静态 WASM import：`apps/sites/src/worker-sites-entry.js` 直接导入锁定的 `RELEASE_SYNC.wasm`，由 Sites 构建器生成 `WebAssembly.Module` 并写入 `globalThis.__NOA_QUICKJS_WASM_MODULE__`；QuickJS 只实例化该模块，运行时不编译 WASM。`apps/sites/scripts/prepare-quickjs-wasm.mjs` 校验该资产与 `quickjs-emscripten@0.32.0` 发布包逐字节一致，构建产物为 `dist/server/index.js` 与同目录 `RELEASE_SYNC.wasm`。本地 Node 测试仍可使用包内加载器。
+## 5. 动态 HTML UI
 
-## 当前限制
+UI 资产是无脚本 HTML 片段 + 绑定 + 声明式操作意图：
 
-* 程序是同步纯函数式计算，不支持 import、异步、模块系统或 RPC。
-* 不提供通用 DSL、工作流引擎、插件生命周期或 IoC。
-* 不自动迁移 GODS 内置结算内核；它仅作为参考实现保留。
-* 真实 HTML 宿主的渲染与脚本安全仍由 NOA/Sites 独立验收。
-* 本轮生产门禁继续 HOLD，独立业务验收由 NOA 承担。
+```json
+{
+  "schema": "noa-v4-ui-asset/v1",
+  "assetId": "sdk.panel", "version": 1, "surface": "sdk.panel",
+  "format": "html-fragment",
+  "html": "<section data-noa-surface=\"sdk.panel\"><span data-noa-bind=\"projection.total\">0</span><button data-noa-action=\"settle\">结算</button></section>",
+  "bindings": [{ "id": "total", "path": "projection.total", "label": "总分" }],
+  "actions": [{ "id": "settle", "actionId": "sdk.numeric", "label": "再算一次", "params": { "a": 1, "b": 2 } }]
+}
+```
+
+- 发布：`action_manage / publishAsset`。更新 = 发布新版本 + `activateAsset`，旧版本不可变。
+- 停用：`action_manage / deactivateAsset`（只删除 surface 指针，资产版本仍可按回执读取）。
+- 读取当前有效 UI：`action_manage / readAsset` + `{surface, active:true}`。
+- 读取某次执行的 UI：`ui_view` + `{campaignId, worldlineId, surface, receiptId?}`。返回 `asset.html`、`bindings`、`viewData` 与 `asset.actions`。
+- 历史回执始终绑定发布时的 `assetId + version + digest`；后续更新不会静默替换旧回执的 UI。
+
+**交互路径的真实边界**：HTML 是惰性的，`<script>`、inline 事件和 `javascript:` 会被拒绝。`actions` 只是意图元数据，不会自己调用 MCP。真实可用路径是：宿主/NOA 读取 `ui_view` 返回的意图，向用户呈现按钮或文字，再由**已受信任的调用方**显式发起 `action_execute`（带 `expectedRevision` 和幂等键）。不要假设 ChatGPT 客户端能从任意 HTML/JS 直接调用 MCP。
+
+UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务；`ui_view` 失败不会影响已提交事务。
+
+## 6. 更新、回退与失败处理
+
+- 更新算法：发布新 Program 版本 → 发布引用新版本的新 Config → `activateConfig`。旧回执仍绑定旧 `programDigest/configDigest/uiAssetDigest`。
+- 回退：`activateConfig` 回旧 Config 版本即可；前提是该 Config 引用的 Program/UI 版本仍存在（它们是不可变的，不会被删除）。
+- 失败：参数校验、引用摘要不一致、revision 冲突、越权、Effects 越界、VM 超时/异常都不落库；同 `idempotencyKey` 重放返回原回执。
+- 查询历史：`event_receipt` 精确 `lookup`（事件 ID / 幂等键 / 回执 ID）或 `{cursor, limit}` 分页；`ui_view` 按回执读取快照。
+
+## 7. 字段归属与隔离
+
+| 类别 | 归属 | 示例 | 规则 |
+|---|---|---|---|
+| Campaign 级 | `ownerId + campaignId` | UI Asset、Program、Config、激活指针、设定文档、模板 | 跨 Campaign 引用失败关闭；`surface` 在 Campaign 内命名 |
+| Worldline 级 | `ownerId + campaignId + worldlineId` | 权威 state、RNG cursor、revision、memory、事件、回执、`v4.action.last` | CAS 与 RNG 只在此作用域；重开世界线不读取源世界线 |
+| 全局知识/资源 | owner 或 Persona 全局域 | Persona 档案、跨世界线关系 | 不复制到每条世界线，按引用读取 |
+| 临时会话级 | 调用进程，不入库 | 本次请求参数、当前视角、游标 | 不持久化，不作为权威来源 |
+| 可重算派生 | 投影层 | `ui_view` bindings、分层记忆、extension 投影 | 由权威状态+回执快照重算；不参与 CAS |
+
+一个业务事实只能有一个权威来源；禁止在 `noa_v3_index` 或回执中保存平行状态副本。
+
+## 8. 快速续局
+
+一次调用：
+
+```json
+{ "name": "session_bootstrap", "arguments": { "campaignId": "GODS", "worldlineId": "wl-main", "resume": true } }
+```
+
+返回 `resume`：scope（campaign/worldline/revision/memoryRevision/rngCursor）、scene/phase、waitingOn、openItems、available.actions/uis/readRefs、lastCommitted、recent、effectiveRules。所有字段来自权威状态与现有索引，不依赖聊天历史；详情按 `readRefs` 再读。重启或切换世界线后不会继承旧线的流程状态。
+
+## 9. 当前能力与限制
+
+- 生产构建复用静态 WASM import：`worker-sites-entry.js` 导入锁定 `RELEASE_SYNC.wasm`，宿主提供预编译 `WebAssembly.Module`，运行时不编译 WASM。
+- 不提供 DSL、工作流引擎、插件生命周期、IoC、通用 UI 框架或低代码平台。
+- 不自动迁移 GODS 内置结算内核；它仅作为参考实现保留。
+- HTML 渲染与交互由宿主/NOA 验收；SDK 只保证惰性片段与意图元数据的契约。
+- 生产门禁继续 HOLD；真实业务验收由 NOA 在托管环境完成。

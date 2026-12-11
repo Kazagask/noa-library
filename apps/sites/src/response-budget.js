@@ -16,14 +16,16 @@ export const SITE_READ_BUDGETS = Object.freeze({
   batch: 8000,
   recall: 4000,
   traverse: 4000,
-  receipt: 2000,
+  // V4 action receipts carry program/config/UI digests and RNG draws, so the
+  // legacy 2000-byte cap made exact lookup unusable. Still bounded at 8000.
+  receipt: 8000,
   layers: 2000
 });
 
 export const BUDGET_ENVELOPE_RESERVE = 128;
 /** Persona profile/binding are runtime configuration, not append-only history. */
 export const PERSONA_DOCUMENT_LIMITS = Object.freeze({ profile: 16000, binding: 16000 });
-const OPTIONAL_KEYS = ['memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary', 'optional', 'binding', 'note', 'sourceRefs', 'read'];
+const OPTIONAL_KEYS = ['resume', 'memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary', 'optional', 'binding', 'note', 'sourceRefs', 'read'];
 
 const byteLengthJson = value => new TextEncoder().encode(JSON.stringify(value)).length;
 
