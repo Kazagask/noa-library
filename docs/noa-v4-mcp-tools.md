@@ -45,3 +45,15 @@ V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004
 - `manifest.yaml` 列出的 `session.close` 等为历史协议清单，托管实现以本文件和 `tools/list` 为准。
 - 所有工具 Schema 由注册表生成，`additionalProperties:false`；参数校验与 tools/list 完全一致。
 - 权限：V4 管理/执行/UI 工具为 owner-only；`session_bootstrap resume:true` 同样要求所有者/GM 视角，非 owner 直接失败关闭。
+
+## MCP Apps UI 声明（REVIEW-006A 最小可行性）
+
+工具数量仍为 37，未新增业务入口。为官方 MCP Apps / ChatGPT UI 增加的是元数据与资源：
+
+- `resources/list` / `resources/read` 注册 `ui://noa/host/v1.html`，MIME 为 `text/html;profile=mcp-app`。
+- `initialize` / `server/discover` 声明 `resources` capability。
+- `ui_view` 增加 `_meta.ui.resourceUri`、`_meta["ui/resourceUri"]`、`_meta["openai/outputTemplate"]`，以及 `_meta["openai/widgetAccessible"]=true` 与 `_meta.ui.visibility=["model","app"]`。
+- `action_execute` 只增加 `_meta["openai/widgetAccessible"]=true` 与 `_meta.ui.visibility=["model","app"]`，不绑定 UI 资源，避免每次执行后重挂载。
+- `tools/call` 结果新增 `structuredContent`，文本 `content` 保持不变；现有 GM 调用语义不受影响。
+
+这是一次性宿主接通，不是新的业务工具、RPC 或 GODS 专用 UI 框架。详见 `docs/noa-v4-review-006a-mcp-apps.md`。

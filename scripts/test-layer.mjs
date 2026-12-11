@@ -31,7 +31,7 @@ const LAYERS = {
     'local-host', 'local-http', 'miniflare-d1',
     'noa-adapt-002-phase-c-task7-qa-isolation',
     'noa-adapt-002-rpg-03b-remediation', 'noa-adapt-003-hosted-mcp-persona',
-    'noa-v4-action-first-cut', 'noa-v4-worldline-manage-mcp', 'sites-d1', 'v223'
+    'noa-v4-action-first-cut', 'noa-v4-mcp-apps', 'noa-v4-worldline-manage-mcp', 'sites-d1', 'v223'
   ],
   // Hosted compatibility, DR drills, incident forensics and scale probes.
   // Not required for every ordinary code change.

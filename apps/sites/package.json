@@ -1,1 +1,1 @@
-{"name":"noa-library-sites","private":true,"type":"module","dependencies":{"@jitl/quickjs-wasmfile-release-sync":"0.32.0","@noble/hashes":"^2.4.0","esbuild":"^0.28.2","quickjs-emscripten":"0.32.0"}}
+{"name":"noa-library-sites","private":true,"type":"module","dependencies":{"@jitl/quickjs-wasmfile-release-sync":"0.32.0","@modelcontextprotocol/ext-apps":"2.0.4","@noble/hashes":"^2.4.0","esbuild":"^0.28.2","quickjs-emscripten":"0.32.0"}}

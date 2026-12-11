@@ -15,6 +15,7 @@ import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpoi
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
+import { MCP_APP_SERVER_CAPABILITIES, listMcpAppResources, readMcpAppResource } from './mcp-apps.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -24,7 +25,11 @@ const headers = { 'cache-control':'no-store','x-content-type-options':'nosniff',
 const json = (data,status=200) => Response.json(data,{status,headers});
 const rpc = (id,result) => json({jsonrpc:'2.0',id,result});
 const rpcError = (id,code,message) => json({jsonrpc:'2.0',id,error:{code,message}});
-const toolResult = result => ({content:[{type:'text',text:JSON.stringify(result)}],isError:!result.ok});
+const toolResult = result => ({
+  content:[{type:'text',text:JSON.stringify(result)}],
+  structuredContent: result.ok ? (result.data ?? null) : {ok:false,code:result.code,message:result.message},
+  isError:!result.ok
+});
 
 async function payload(request) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new VaultError('invalid_content_type','需要 application/json',415);
@@ -52,11 +57,16 @@ async function mcp(request,env,owner) {
   catch(error) { return rpcError(null,-32700,error.message); }
   const {id=null,method,params} = message ?? {};
   if (message?.jsonrpc !== '2.0' || typeof method !== 'string') return rpcError(id,-32600,'无效的 JSON-RPC 请求');
-  if (method==='server/discover') return rpc(id,{supportedVersions:['2026-07-28'],capabilities:{tools:{}}});
-  if (method==='initialize') return rpc(id,{protocolVersion:'2026-07-28',capabilities:{tools:{}},serverInfo:{name:'noa-library',version:release}});
+  if (method==='server/discover') return rpc(id,{supportedVersions:['2026-07-28'],capabilities:MCP_APP_SERVER_CAPABILITIES});
+  if (method==='initialize') return rpc(id,{protocolVersion:'2026-07-28',capabilities:MCP_APP_SERVER_CAPABILITIES,serverInfo:{name:'noa-library',version:release}});
   if (method==='notifications/initialized') return new Response(null,{status:202,headers});
   if (method==='ping') return rpc(id,{});
   if (method==='tools/list') return rpc(id,{tools});
+  if (method==='resources/list') return rpc(id,listMcpAppResources());
+  if (method==='resources/read') {
+    const resource = readMcpAppResource(params?.uri);
+    return resource ? rpc(id,resource) : rpcError(id,-32602,'未知 MCP App 资源');
+  }
   if (method!=='tools/call') return rpcError(id,-32601,'未知方法');
   if (!owner) return rpcError(id,-32001,'需要经过 Sites 验证的调用者身份');
   return rpc(id,toolResult(await executeTool(env,owner,params)));
