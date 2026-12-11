@@ -95,7 +95,7 @@ dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f
 reports/source-manifest.json rootSha256: 5665f1c784c9a004f4c38b4194c30c724b66163a0aeb80820f81e87cc7222394
 ```
 
-说明：构建产物注释包含 checkout 绝对路径，因此不同检出目录的 bundle hash 不逐字节相同；以上 hash 来自干净检出，作为 Sites 部署候选。
+说明：早期构建产物注释包含 checkout 绝对路径，曾导致不同检出目录的 bundle hash 不逐字节相同；构建脚本已改为 checkout 相对路径，当前候选在本地与干净检出哈希一致。
 
 ## 4. 真实客户端可行性：尚未通过，且不能冒充通过
 
@@ -275,4 +275,15 @@ skipped 0
 ```text
 dist/server/index.js sha256: dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198
 dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+Gate 基线 2a006db 的 reports/source-manifest.json rootSha256: 4f4db509cbd15c5e9b0a4a8c23682ae95e55b7149602c520491f66282cd4c367
+```
+
+统一 Gate：
+
+```text
+ok true
+checks.tests / skipped / worktreeClean / commitMatch / smoke / build / boundary / typecheck 全部 true
+commit 2a006db3383bcfd8bdb2e5e59541068666a444b1
+tests 335 pass / 0 fail / 0 skipped / 728932 ms
+worktreeDirty false
 ```

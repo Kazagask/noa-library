@@ -1,0 +1,58 @@
+REVIEW-006A canonical binding integration evidence
+=================================================
+
+Source
+------
+Sites branch: fix/noa-v4-mcp-app-resource-routing
+Sites commit: 009ba2ebd658b7b867d751930b42f741a40f16ec
+Parent:       1d54a8aa7d5bfc2196f2fa3c3a8b6d91febbb412 (W REVIEW-006A evidence commit)
+Integration:  fast-forward merge into feature/noa-v4-isolation
+Docs commit:  2a006db3383bcfd8bdb2e5e59541068666a444b1
+
+Changes accepted from Sites
+---------------------------
+- ui_view publishes one resource link only: _meta.ui.resourceUri.
+- Removed _meta["ui/resourceUri"] and _meta["openai/outputTemplate"] to eliminate the legacy template-routing variable.
+- Read-only refresh recovers scope from viewData.receipt (campaignId, worldlineId) and asset.surface when the host delivers only the tool result.
+- Added MAPP-05 for tool-result-only refresh scope recovery; MAPP-02/04 assert legacy aliases are absent.
+
+Constraints held
+----------------
+- No new business MCP tool; tools/list remains 37.
+- No authority-kernel changes; no owner bypass; no direct DB access from UI.
+- No GODS/BP rules in Worker; no generic Host expansion; no main merge; no production deployment or data migration.
+
+Verification
+------------
+node --test tests/noa-v4-mcp-apps.test.ts
+  tests 5, pass 5, fail 0
+
+npm test
+  tests 335, pass 335, fail 0, skipped 0, duration_ms 732697
+
+test-gate.mjs (NOA_GATE_COMMIT=2a006db3383bcfd8bdb2e5e59541068666a444b1)
+  ok true
+  checks: tests, skipped, worktreeClean, commitMatch, smoke, build, boundary, typecheck all true
+  commit: 2a006db3383bcfd8bdb2e5e59541068666a444b1
+  tests: 335 pass / 0 fail / 0 skipped / 728932 ms
+  worktreeDirty false
+
+Clean checkout
+--------------
+git clone --no-hardlinks <local repo> /tmp/noa-canonical-binding
+git checkout feature/noa-v4-isolation
+npm ci --ignore-scripts
+node apps/sites/scripts/build.mjs
+  CLEAN_CHECKOUT_OK
+
+Artifacts
+---------
+dist/server/index.js sha256: dc95475dac0229b954746dd3cf84e72b7771ce97a8ed78263216e81949395198
+dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+reports/source-manifest.json rootSha256: 4f4db509cbd15c5e9b0a4a8c23682ae95e55b7149602c520491f66282cd4c367
+
+Deployment status
+-----------------
+Not deployed in this round. ChatGPT Web/iOS -32603 status remains pending INFRA-001 retest.
+Sites should deploy the final candidate commit and switch only NOA_MCP_APP_RESOURCE_URI per experiment round.
+No external platform ticket was filed by W.
