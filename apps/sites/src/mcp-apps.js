@@ -20,7 +20,7 @@ const resourceMeta = Object.freeze({
   }
 });
 
-const HOST_HTML = `<!doctype html>
+const HOST_HTML_SOURCE = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -117,6 +117,8 @@ try {
 </script>
 </body>
 </html>`;
+// Keep the embedded HTML byte-identical regardless of checkout line endings.
+const HOST_HTML = HOST_HTML_SOURCE.replace(/\r\n/g, '\n');
 
 export const MCP_APP_RESOURCE = Object.freeze({
   uri: MCP_APP_RESOURCE_URI,
