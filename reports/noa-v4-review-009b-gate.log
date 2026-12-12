@@ -1,0 +1,43 @@
+NOA-V4-REVIEW-009B quality gate
+================================
+Commit: d95e551b195fa662479410904e17dba0a7476d87
+Branch: feature/noa-v4-isolation
+Locked baseline: source 4029eb6 / evidence 9ef3a71
+Command: NOA_GATE_COMMIT=<full SHA> NOA_GATE_TIMEOUT_MS=1200000 node scripts/test-gate.mjs
+Result: PASS (exit 0)
+
+Checks:
+  tests          true
+  skipped        true
+  worktreeClean  true
+  commitMatch    true
+  smoke          true
+  build          true
+  boundary       true
+  typecheck      true
+
+Tests: 345 pass / 0 fail / 0 skipped (489596 ms)
+Smoke: true
+Build: true
+Boundary: true
+Typecheck: true
+Declared commit matches tested commit: true
+Worktree dirty: false
+
+Additional verification:
+  node --test tests/noa-v4-mcp-apps.test.ts -> MAPP-01..15 pass (15/15)
+  node scripts/noa-v4-review-009a-browser-probe.mjs -> V1 + V2 real-Chrome engine probe pass
+  node apps/sites/scripts/build.mjs deterministic build -> ok
+    apps/sites/dist/server/index.js        sha256 d419e9aeb134d950eda09a2cb9d393c4a460809491cccd3c066191281356fa63
+    apps/sites/dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+
+Amendments verified:
+  1. Frozen asset facade; no setScope/applyView/latest in asset scope; snapshot data (MAPP-12).
+  2. Trusted-asset-only disclaimer; not a security sandbox (MAPP-14).
+  3. v2 host stays registered; v3 host renders html-fragment compatibly (MAPP-14/15).
+  4. Same-version onUpdate projection notification after submit (MAPP-13).
+  5. Historical receipt read-only refresh bound to its own receipt (MAPP-13).
+
+Scope: no V3 kernel change, no Action SDK refactor, no new MCP tool, no GODS Worker logic,
+no production deployment. Production HOLD. Authenticated ChatGPT host clicks and GODS
+business acceptance remain a NOA/user handoff.
