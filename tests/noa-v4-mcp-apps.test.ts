@@ -11,6 +11,9 @@ import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
+import { MCP_APP_INTERACTIVE_URI } from '../apps/sites/src/mcp-apps.js';
+import { probeBundle, CAMPAIGN as PROBE_CAMPAIGN, WORLDLINE as PROBE_WL,
+  ACTION_ID as PROBE_ACTION, SURFACE as PROBE_SURFACE } from '../apps/sites/probe/probe-bundle.mjs';
 
 const SITES = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'sites');
 const OWNER = 'v4-mcp-apps-owner';
@@ -22,11 +25,12 @@ const CONTROL_URI = 'ui://noa/experiment/control/v2.html';
 const MIME_TYPE = 'text/html;profile=mcp-app';
 const TEST_APP_DOMAIN = 'https://noa-app.example.test';
 
-async function setup(envExtras: Record<string, string> = {}) {
+async function setup(envExtras: Record<string, string> = {}, prepare: ((document: any) => void) | null = null) {
   const dir = mkdtempSync(join(tmpdir(), 'noa-v4-mcp-apps-'));
   const db = new D1Sqlite(join(dir, 'state.sqlite'));
   applyMigrations(db, SITES);
   const document = initialVault();
+  prepare?.(document);
   await promoteVault(db, OWNER, { dryRun: false }, null, document);
   await promoteV3AndActivate(db, OWNER, document, { frozen: false });
   const env = { DB: db, NOA_REPAIR_OWNER: OWNER, ...envExtras };
@@ -55,6 +59,21 @@ async function setup(envExtras: Record<string, string> = {}) {
     rpc,
     close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); }
   };
+}
+
+function prepareProbeCampaign(document: any) {
+  const base = document.campaigns.demo.lines['wl-main'];
+  const snapshot = structuredClone(base);
+  snapshot.state = {
+    ...snapshot.state,
+    docId: `state-${PROBE_CAMPAIGN}-main`, worldlineId: PROBE_WL, campaignId: PROBE_CAMPAIGN,
+    revision: 10, worldId: 'gods', updatedAt: '2026-12-12T00:00:00.000Z',
+    rng: { algorithm: 'mulberry32', seed: 10101, cursor: 0 },
+    actors: {}, extension: {}
+  };
+  snapshot.working = { ...snapshot.working, campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, memoryRevision: 0 };
+  snapshot.manifest = { ...snapshot.manifest, id: PROBE_CAMPAIGN, title: 'REVIEW-009A probe', worldId: 'gods' };
+  document.campaigns[PROBE_CAMPAIGN] = { manifest: snapshot.manifest, lines: { [PROBE_WL]: snapshot } };
 }
 
 test('MAPP-01 official MCP Apps resource contract is advertised', async t => {
@@ -407,4 +426,187 @@ test('MAPP-07 dynamic host binds authoritative state, filters legal intents and 
   const refreshCall = success.calls.find((call: any) => call.name === 'ui_view');
   assert.equal(refreshCall.arguments.receiptId, 'receipt-2', '成功后必须按回执刷新权威视图');
   assert.match(success.elements.status.textContent, /权威版本 R8/);
+});
+
+test('MAPP-08 interactive probe host is registered and keeps the opt-in resourceUri binding', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const listed = await s.rpc('resources/list', {}, null);
+  const resource = listed.result.resources.find((entry: any) => entry.uri === MCP_APP_INTERACTIVE_URI);
+  assert.ok(resource, '必须注册 REVIEW-009A 交互式探针宿主资源');
+  assert.equal(resource.mimeType, MIME_TYPE);
+  assert.deepEqual(resource._meta.ui.csp.connectDomains, [], '探针宿主不得声明网络权限');
+  assert.deepEqual(resource._meta.ui.csp.resourceDomains, ['https://esm.sh']);
+
+  const read = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const text = read.result.contents[0].text;
+  assert.match(text, /html-interactive\/v1/);
+  assert.match(text, /createProbeBridge\(app, applyData/);
+  assert.match(text, /name: 'ui_view'/);
+  assert.match(text, /name: 'action_execute'/);
+  assert.match(text, /'callServerTool', 'fetch', 'XMLHttpRequest'/, '资产作用域必须遮蔽通用工具与网络原语');
+  assert.match(text, /safeDocument/, '资产不得通过 document.defaultView 取得宿主 Bridge');
+  assert.doesNotMatch(text, /noa\.callServerTool/, '不得向资产暴露通用工具调用');
+
+  const optIn = await setup({ NOA_MCP_APP_RESOURCE_URI: MCP_APP_INTERACTIVE_URI });
+  t.after(optIn.close);
+  const tools = await optIn.rpc('tools/list', {}, null);
+  const uiView = tools.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(uiView._meta.ui.resourceUri, MCP_APP_INTERACTIVE_URI, '生产默认不变，仅显式 env 选择探针宿主');
+
+  const bound = await s.rpc('tools/list', {}, null);
+  const defaultView = bound.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(defaultView._meta.ui.resourceUri, RESOURCE_URI, '默认资源仍是 v30 基线宿主');
+});
+
+test('MAPP-09 interactive asset hot update V1→V2 keeps real receipts, RNG and scope isolated', async t => {
+  const s = await setup({}, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const bundle = probeBundle();
+  const publish = async (config: any, asset: any, program: any) => {
+    for (const result of [
+      await callTool('action_manage', { op: 'publishProgram', campaignId: PROBE_CAMPAIGN, program }),
+      await callTool('action_manage', { op: 'activateProgram', campaignId: PROBE_CAMPAIGN, programId: program.programId, version: program.version }),
+      await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset }),
+      await callTool('action_manage', { op: 'activateAsset', campaignId: PROBE_CAMPAIGN, assetId: asset.assetId, version: asset.version, surface: asset.surface }),
+      await callTool('action_manage', { op: 'publishConfig', campaignId: PROBE_CAMPAIGN, config }),
+      await callTool('action_manage', { op: 'activateConfig', campaignId: PROBE_CAMPAIGN, actionId: config.actionId, version: config.version })
+    ]) assert.equal(result.ok, true, JSON.stringify(result));
+  };
+  const revisionOf = async () => (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.revision;
+  const execute = async (revision: number, note: string, tag: string, budget: number, key: string) =>
+    callTool('action_execute', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, actionId: PROBE_ACTION,
+      expectedRevision: revision, idempotencyKey: key, params: { note, tag, budget } });
+  const view = (receiptId?: string) => callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL,
+    surface: PROBE_SURFACE, ...(receiptId ? { receiptId } : {}) });
+
+  await publish(bundle.configV1, bundle.assetV1, bundle.program);
+  const first = await execute(await revisionOf(), '不知火舞', 'MID', 40, 'probe-v1');
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.deepEqual(first.data.projection.data.availableActionIds, ['probe.note']);
+  assert.equal(first.data.projection.data.marker, 'v1-interaction');
+  const viewV1 = await view(first.data.receipt.id);
+  assert.equal(viewV1.ok, true, JSON.stringify(viewV1));
+  assert.equal(viewV1.data.asset.format, 'html-interactive/v1');
+  assert.equal(viewV1.data.asset.version, 1);
+  assert.match(viewV1.data.asset.html, /交互式 UI 探针 · V1/);
+  assert.equal(viewV1.data.revision, first.data.receipt.appliedRevision);
+  const rngBefore = (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.state.rng;
+
+  // V2 is a pure business-asset update: no Worker source change, no new tool,
+  // no new MCP resource, no RNG draw.
+  await publish(bundle.configV2, bundle.assetV2, bundle.program);
+  const second = await execute(await revisionOf(), 'V2·花木兰', 'TOP', 35, 'probe-v2');
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(second.data.projection.data.marker, 'v2-interaction', 'V2 的动态交互参数必须进入真实 Program');
+  const viewV2 = await view(second.data.receipt.id);
+  assert.equal(viewV2.data.asset.version, 2);
+  assert.match(viewV2.data.asset.html, /V2 · 网格候选/, '新交互逻辑通过 ui_view 生效');
+  assert.notEqual(viewV2.data.asset.digest, viewV1.data.asset.digest);
+  const historical = await view(first.data.receipt.id);
+  assert.equal(historical.data.asset.version, 1, '历史回执继续绑定 V1 资产版本');
+  assert.match(historical.data.asset.html, /交互式 UI 探针 · V1/);
+
+  const after = await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL });
+  assert.equal(after.data.revision, 12);
+  assert.deepEqual(after.data.state.rng, rngBefore, '探针不得推进 RNG cursor');
+  assert.equal(after.data.state.extension.probe.count, 2);
+  const campaigns = await callTool('campaign_list', {});
+  assert.deepEqual(campaigns.data.campaigns.map((entry: any) => entry.id).sort(), ['PROBE009A', 'demo'],
+    '探针 Campaign 独立，未触碰 GODS-UAT-001');
+});
+
+test('MAPP-10 unsafe interactive assets are rejected before publication', async t => {
+  const s = await setup({}, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const { assetV1 } = probeBundle();
+  const cases = [
+    ['external script', assetV1.html.replace('<script>', '<script src="https://example.test/a.js">')],
+    ['nested frame', assetV1.html.replace('<div class="panel">', '<iframe src="about:blank"></iframe><div class="panel">')],
+    ['inline handler', assetV1.html.replace('<button id="submit" type="button">', '<button id="submit" onclick="x()" type="button">')],
+    ['network call', assetV1.html.replace(/\}\)\(\);/, 'fetch("https://example.test");\n})();')]
+  ];
+  for (const [label, html] of cases) {
+    const result = await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN,
+      asset: { ...assetV1, version: 7, html } });
+    assert.equal(result.ok, false, label + ' 必须被拒绝');
+  }
+  const safe = await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset: assetV1 });
+  assert.equal(safe.ok, true, '自包含行内资产必须可以发布');
+});
+
+test('MAPP-11 probe bridge locks scope, allowlist and recovery semantics', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const resourceRead = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const html = resourceRead.result.contents[0].text;
+  const region = html.match(/\/\* bridge:start \*\/([\s\S]*?)\/\* bridge:end \*\//)?.[1];
+  assert.ok(region, '必须能提取受限 Bridge 进行定向验证');
+  const createBridge = runInNewContext('(function () {\n' + region + '\nreturn createProbeBridge;\n})()',
+    { crypto: { randomUUID: () => 'unit-key' } });
+  const calls: any[] = [];
+  let nextRevision = 7;
+  let executeError = false;
+  const view = (revision: number) => ({ structuredContent: {
+    asset: { assetId: 'probe.interactive.panel', version: 1, digest: 'probe-digest',
+      surface: PROBE_SURFACE, format: 'html-interactive/v1' },
+    viewData: { receipt: { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, appliedRevision: revision },
+      data: { availableActionIds: ['probe.note'], count: revision } },
+    receiptId: 'receipt-' + revision, revision
+  } });
+  const app = { async callServerTool(call: any) {
+    calls.push(call);
+    if (call.name === 'ui_view') return view(call.arguments.receiptId ? 8 : nextRevision);
+    if (call.name === 'action_execute') {
+      if (executeError) throw new Error('提交结果未知');
+      nextRevision = 8;
+      return { structuredContent: { receipt: { id: 'receipt-v2', appliedRevision: 8 } } };
+    }
+    throw new Error('unexpected tool ' + call.name);
+  } };
+  const bridge = createBridge(app, null, null);
+  bridge.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
+  bridge.applyView(view(7).structuredContent);
+
+  await bridge.read();
+  const readCall = calls.find(call => call.name === 'ui_view');
+  assert.deepEqual(Object.keys(readCall.arguments).sort(), ['campaignId', 'surface', 'worldlineId'],
+    '只读刷新只能使用锁定的权威作用域，忽略资产传入参数');
+
+  await assert.rejects(() => bridge.submit('other.tool', {}), /未授权的 Action/);
+  await assert.rejects(() => bridge.submit(PROBE_ACTION, { campaignId: 'GODS', note: 'x' }), /不得覆盖权威作用域/);
+  assert.equal(calls.filter(call => call.name === 'action_execute').length, 0, '越权提交不得触达服务端');
+
+  const receipt = await bridge.submit(PROBE_ACTION, { note: '不知火舞', tag: 'MID', budget: 40 });
+  assert.equal(receipt.id, 'receipt-v2');
+  const execute = calls.find(call => call.name === 'action_execute');
+  assert.equal(execute.arguments.actionId, PROBE_ACTION);
+  assert.equal(execute.arguments.worldlineId, PROBE_WL);
+  assert.equal(execute.arguments.campaignId, PROBE_CAMPAIGN);
+  assert.equal(execute.arguments.expectedRevision, 7);
+  assert.equal(execute.arguments.idempotencyKey, 'mcp-ui-unit-key');
+  assert.deepEqual({ ...execute.arguments.params }, { note: '不知火舞', tag: 'MID', budget: 40 });
+  assert.equal(bridge.revision(), 8, '成功后按真实回执刷新权威版本');
+  assert.equal(calls.at(-1).name, 'ui_view');
+  assert.equal(calls.at(-1).arguments.receiptId, 'receipt-v2');
+
+  executeError = true;
+  nextRevision = 8;
+  await assert.rejects(() => bridge.submit(PROBE_ACTION, { note: '再次提交' }), /提交结果未知/);
+  assert.equal(bridge.revision(), undefined, '结果未知时清空 revision，禁止自动重放');
+  executeError = false;
+  await assert.rejects(() => bridge.submit(PROBE_ACTION, { note: '自动重放' }), /权威版本未确认/);
+  await bridge.read();
+  assert.equal(bridge.revision(), 8, '只读刷新恢复后可以继续操作');
+
+  bridge.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE, receiptId: 'receipt-1' });
+  await assert.rejects(() => bridge.submit(PROBE_ACTION, { note: '历史写入' }), /历史回执只读/);
 });

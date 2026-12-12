@@ -7,10 +7,14 @@
  */
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { dynamicMcpAppHtml } from './mcp-dynamic-ui.js';
+import { interactiveMcpAppHtml, INTERACTIVE_HOST_URI } from './mcp-interactive-ui.js';
 
 export const MCP_APP_SDK_VERSION = '2.0.4';
 export const MCP_APP_RESOURCE_URI = 'ui://noa/host/v1.html';
 export const MCP_APP_DYNAMIC_URI = 'ui://noa/host/v2.html';
+// REVIEW-009A opt-in probe host. Never the default: existing v30 deployments
+// keep their current resourceUri unless Sites explicitly sets the env below.
+export const MCP_APP_INTERACTIVE_URI = INTERACTIVE_HOST_URI;
 export const MCP_APP_MIME_TYPE = RESOURCE_MIME_TYPE;
 export const MCP_APP_CDN_ORIGIN = 'https://esm.sh';
 
@@ -213,11 +217,15 @@ export function listMcpAppResources(env) {
   ));
   return { resources: [MCP_APP_RESOURCE, ...experiment, descriptor(
     MCP_APP_DYNAMIC_URI, 'noa-v4-dynamic-ui', 'NOA authoritative UI asset and declared actions.', resourceMeta
+  ), descriptor(
+    MCP_APP_INTERACTIVE_URI, 'noa-v4-interactive-probe',
+    'REVIEW-009A narrow-bridge host for NOA-authored interactive HTML/CSS/JS probe assets.', resourceMeta
   )] };
 }
 
 export function readMcpAppResource(uri, env) {
   if (uri === MCP_APP_DYNAMIC_URI) return contents(uri, dynamicMcpAppHtml(appImport), resourceMeta);
+  if (uri === MCP_APP_INTERACTIVE_URI) return contents(uri, interactiveMcpAppHtml(appImport), resourceMeta);
   if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);
@@ -234,7 +242,8 @@ export function resolveMcpAppToolResourceUri(env) {
   const raw = env?.[MCP_APP_RESOURCE_URI_ENV];
   if (typeof raw !== 'string' || !raw.trim()) return MCP_APP_RESOURCE_URI;
   const uri = raw.trim();
-  const allowed = new Set([MCP_APP_RESOURCE_URI, MCP_APP_DYNAMIC_URI, ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
+  const allowed = new Set([MCP_APP_RESOURCE_URI, MCP_APP_DYNAMIC_URI, MCP_APP_INTERACTIVE_URI,
+    ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
   if (!allowed.has(uri)) return MCP_APP_RESOURCE_URI;
   // B is not registered without a real app domain; never advertise a resource
   // that resources/read would reject.

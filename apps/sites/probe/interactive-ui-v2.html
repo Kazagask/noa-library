@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>NOA 交互式 UI 探针 V2</title>
+<style>
+.panel{font-family:system-ui,sans-serif;border:1px solid #48a;border-radius:14px;padding:14px;max-width:620px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+input[type=text]{flex:1;min-width:160px;padding:8px}
+select,button{padding:7px 12px}
+.candidates{display:grid;grid-template-columns:repeat(3,minmax(110px,1fr));gap:8px;margin:10px 0}
+.card{border:1px solid #48a;border-radius:10px;padding:8px;cursor:pointer;text-align:center}
+.card.picked{outline:2px solid #e63;background:rgba(230,60,50,.10)}
+.muted{opacity:.72;font-size:12px}
+.hit{color:#a24;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+</style></head>
+<body>
+<div class="panel">
+<h3>NOA 交互式 UI 探针 · V2 · 网格候选</h3>
+<div class="row">
+<input id="q" type="text" placeholder="V2：中文名或位置搜索">
+<select id="role"><option value="ALL">全部位置</option><option value="TOP">TOP</option><option value="JGL">JGL</option><option value="MID">MID</option><option value="ADC">ADC</option><option value="SUP">SUP</option></select>
+<span id="hit" class="hit">命中 0</span>
+</div>
+<div class="row">
+<input id="budget" type="range" min="0" max="100" value="65"><span id="budget-value">65</span><span class="muted">/100 · V2 提交时按 100-滑块 计算</span>
+</div>
+<div id="candidates" class="candidates"></div>
+<div id="local" class="muted"></div>
+<div class="row"><button id="submit" type="button">V2 提交探针 Action</button><button id="read" type="button">只读刷新</button></div>
+<pre id="result"></pre>
+</div>
+<script>
+(function () {
+var heroes = [{n:'不知火舞',r:'MID'},{n:'诸葛亮',r:'MID'},{n:'孙悟空',r:'JGL'},{n:'兰陵王',r:'JGL'},{n:'伽罗',r:'ADC'},{n:'孙尚香',r:'ADC'},{n:'张飞',r:'SUP'},{n:'蔡文姬',r:'SUP'},{n:'吕布',r:'TOP'},{n:'花木兰',r:'TOP'}];
+var selected = null;
+var clicks = 0;
+function render() {
+var q = document.getElementById('q').value;
+var role = document.getElementById('role').value;
+var budget = document.getElementById('budget').value;
+document.getElementById('budget-value').textContent = budget;
+var rows = heroes.filter(function (h) { return (h.n.indexOf(q) >= 0 || h.r.indexOf(q.toUpperCase()) >= 0) && (role === 'ALL' || h.r === role); });
+document.getElementById('hit').textContent = '命中 ' + rows.length;
+var list = document.getElementById('candidates');
+list.replaceChildren();
+for (let i = 0; i < rows.length; i++) {
+var card = document.createElement('div');
+card.className = 'card' + (selected && selected.n === rows[i].n ? ' picked' : '');
+card.textContent = rows[i].n + ' · ' + rows[i].r;
+card.addEventListener('click', function () { selected = rows[i]; clicks++; render(); });
+list.append(card);
+}
+var data = noa.data();
+var projection = data && data.viewData ? data.viewData.data : null;
+document.getElementById('local').textContent = 'V2 本地状态：搜索=' + q + ' 位置=' + role + ' 滑块=' + budget + ' 点击=' + clicks + ' 选中=' + (selected ? selected.n : '无') + ' 权威计数=' + (projection ? projection.count : '—');
+if (projection && projection.last) document.getElementById('result').textContent = 'V2 权威投影：' + JSON.stringify(projection.last) + ' · ' + projection.marker;
+}
+document.getElementById('q').addEventListener('input', render);
+document.getElementById('role').addEventListener('change', render);
+document.getElementById('budget').addEventListener('input', render);
+document.getElementById('read').addEventListener('click', async function () {
+try { await noa.read(); document.getElementById('result').textContent = 'V2 只读刷新完成，未提交任何 Action'; }
+catch (error) { document.getElementById('result').textContent = 'V2 刷新失败：' + String(error.message || error); }
+});
+document.getElementById('submit').addEventListener('click', async function () {
+try {
+var note = 'V2·' + (selected ? selected.n : '');
+var budget = 100 - Number(document.getElementById('budget').value);
+var receipt = await noa.submit('probe.note', { note: note, tag: document.getElementById('role').value, budget: budget });
+document.getElementById('result').textContent = 'V2 真实回执：' + receipt.id + ' · R' + receipt.appliedRevision;
+} catch (error) { document.getElementById('result').textContent = 'V2 提交失败：' + String(error.message || error); }
+});
+render();
+})();
+</script>
+</body></html>

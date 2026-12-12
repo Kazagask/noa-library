@@ -8,6 +8,7 @@ import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
+import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
 
 // RPG-03B remediation: cognition is compared against the single viewer that was
 // resolved from authoritative state by the caller (see resolveTrustedViewer).
@@ -3438,28 +3439,44 @@ function validateUiAsset(asset) {
   if (asset.schema !== V4_UI_ASSET_SCHEMA) return { failure: fail('invalid_arguments', 'UI 资产 schema 不支持') };
   if (!v4Id(asset.assetId, 64) || !v4Version(asset.version) || !v4Id(asset.surface, 32))
     return { failure: fail('invalid_arguments', 'UI 资产标识无效') };
-  if (asset.format !== 'html-fragment') return { failure: fail('invalid_arguments', '仅支持 html-fragment 资产') };
-  if (typeof asset.html !== 'string' || asset.html.length > 20000 || /<script\b/i.test(asset.html)
-    || /\son[a-z]+\s*=/i.test(asset.html) || /javascript:/i.test(asset.html))
-    return { failure: fail('invalid_arguments', 'UI 资产必须是无脚本的有界 HTML 片段') };
-  if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
-    || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
-      || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
-    return { failure: fail('invalid_arguments', 'UI 绑定必须是至多 20 个安全投影路径') };
-  // Declarative action intents: inert metadata for a trusted host to render as
-  // business operations. They never execute code and never bypass action_execute.
-  if (asset.actions !== undefined && (!Array.isArray(asset.actions) || asset.actions.length > 20
-    || asset.actions.some(action => !v4Keys(action, ['id', 'actionId', 'label', 'params'])
-      || !v4Id(action.id, 32) || !v4Id(action.actionId, 64)
-      || (action.label !== undefined && (typeof action.label !== 'string' || action.label.length > 120))
-      || (action.params !== undefined && (!isObject(action.params)
-        || Object.keys(action.params).length > 16
-        || Object.entries(action.params).some(([key, value]) => !v4Id(key, 32)
-          || !['string', 'number', 'boolean'].includes(typeof value)
-          || (typeof value === 'string' && value.length > 256)))))))
-    return { failure: fail('invalid_arguments', 'UI 操作意图必须是至多 20 个声明式条目') };
-  if (Array.isArray(asset.actions) && new Set(asset.actions.map(action => action.id)).size !== asset.actions.length)
-    return { failure: fail('invalid_arguments', 'UI 操作意图 id 不得重复') };
+  const interactive = asset.format === INTERACTIVE_UI_ASSET_FORMAT;
+  if (asset.format !== 'html-fragment' && !interactive)
+    return { failure: fail('invalid_arguments', '仅支持 html-fragment 或 ' + INTERACTIVE_UI_ASSET_FORMAT + ' 资产') };
+  if (interactive) {
+    // REVIEW-009A: opt-in interactive probe format. Still a bounded,
+    // self-contained document; no external code, network or nested frames.
+    const htmlFailure = interactiveHtmlFailure(asset.html);
+    if (htmlFailure) return { failure: fail('invalid_arguments', htmlFailure) };
+    if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
+      || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
+        || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
+      return { failure: fail('invalid_arguments', '交互式 UI 绑定必须是至多 20 个安全投影路径') };
+    if (asset.actions !== undefined && (!Array.isArray(asset.actions) || asset.actions.length > 20
+      || asset.actions.some(action => !isObject(action) || !v4Id(action.id, 32))))
+      return { failure: fail('invalid_arguments', '交互式 UI 操作意图必须是有界声明式条目') };
+  } else {
+    if (typeof asset.html !== 'string' || asset.html.length > 20000 || /<script\b/i.test(asset.html)
+      || /\son[a-z]+\s*=/i.test(asset.html) || /javascript:/i.test(asset.html))
+      return { failure: fail('invalid_arguments', 'UI 资产必须是无脚本的有界 HTML 片段') };
+    if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
+      || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
+        || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
+      return { failure: fail('invalid_arguments', 'UI 绑定必须是至多 20 个安全投影路径') };
+    // Declarative action intents: inert metadata for a trusted host to render as
+    // business operations. They never execute code and never bypass action_execute.
+    if (asset.actions !== undefined && (!Array.isArray(asset.actions) || asset.actions.length > 20
+      || asset.actions.some(action => !v4Keys(action, ['id', 'actionId', 'label', 'params'])
+        || !v4Id(action.id, 32) || !v4Id(action.actionId, 64)
+        || (action.label !== undefined && (typeof action.label !== 'string' || action.label.length > 120))
+        || (action.params !== undefined && (!isObject(action.params)
+          || Object.keys(action.params).length > 16
+          || Object.entries(action.params).some(([key, value]) => !v4Id(key, 32)
+            || !['string', 'number', 'boolean'].includes(typeof value)
+            || (typeof value === 'string' && value.length > 256)))))))
+      return { failure: fail('invalid_arguments', 'UI 操作意图必须是至多 20 个声明式条目') };
+    if (Array.isArray(asset.actions) && new Set(asset.actions.map(action => action.id)).size !== asset.actions.length)
+      return { failure: fail('invalid_arguments', 'UI 操作意图 id 不得重复') };
+  }
   const digest = v4Digest({ ...asset, digest: undefined });
   if (asset.digest !== undefined && asset.digest !== digest) return { failure: fail('asset_digest_mismatch', 'UI 资产摘要不匹配') };
   return { asset: { ...asset, digest } };
