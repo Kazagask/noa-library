@@ -1,0 +1,62 @@
+NOA-V4-REVIEW-007A UI contract closeout gate
+============================================
+
+Branch: feature/noa-v4-isolation
+Locked candidate baseline: 62e0529 evidence(v4): archive REVIEW-007 integration gate
+Fix commit: 9cd263b70880534031169d6e0efeaf42d7d5cd56
+  fix(v4): recoverable UI refresh and asset-id action allowlist
+
+Scope (no architecture expansion)
+---------------------------------
+- Split read-only refresh from business execution in the native MCP App host.
+  Refresh requires only an authoritative scope and never calls action_execute.
+- Business execution remains gated on a confirmed safe-integer revision. Any
+  failed submission clears revision, so no possibly-submitted Action can be
+  replayed; only an authoritative re-read can restore the execution gate.
+- Distinct recovery status: explicit business rejection, unknown submission
+  result, and committed-with-refresh-failure.
+- availableActions now filters strictly by asset.actions[].id; the shared MCP
+  actionId is never used as an alias. Missing list keeps compatibility; an
+  empty array yields no buttons plus the read-only empty-state notice.
+- Final business legality remains with the Program through action_execute.
+- No new MCP tool, no host redesign, no GODS-specific logic. MAPP-07 was
+  extended in place; no new test framework.
+
+Verification
+------------
+node --test tests/noa-v4-mcp-apps.test.ts
+  tests 7, pass 7, fail 0 (MAPP-01..MAPP-07)
+
+npm test
+  tests 337, pass 337, fail 0, skipped 0, duration_ms 726253
+  (R1550 private/recovery fixtures restored from the canonical checkout;
+   MAPP-07 extended case covered rejection, unknown result, committed refresh
+   failure, read-only recovery and id-only allowlist.)
+
+node apps/sites/scripts/build.mjs
+  ok true; deterministic across two independent checkouts
+  dist/server/index.js sha256: 951f6f034f0c2ed4d476426231617676e2e7bfc284831db1b233d945872b728c
+  dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+  dist/server/index.node.js sha256: 8fed4d63f29c1d445e860d9670b0f8fd89ab95257fa703314462e92c212120ad
+
+test-gate.mjs (NOA_GATE_COMMIT=<full 9cd263b SHA>, NOA_GATE_TIMEOUT_MS=1200000)
+  ok true
+  checks: tests, skipped, worktreeClean, commitMatch, smoke, build, boundary,
+          typecheck all true
+  commit: 9cd263b70880534031169d6e0efeaf42d7d5cd56
+  tests: 337 pass / 0 fail / 0 skipped / 703770 ms
+  worktreeDirty false
+  testedTree: c9ab62833e2b5c9ab11bf426d2eb3095d88b37b4
+
+Note
+----
+A gate run launched from a Temp-path checkout hit a Windows EBUSY unlink in
+packages/local/smoke.ts and the harness's default 10-minute command timeout.
+The same commit at the canonical checkout passed the full gate; no source
+change was made for that environment issue.
+
+Release state
+-------------
+Production HOLD. No main merge, no deployment, no formal cutover, no production
+data migration. Handoff: Sites deploys INFRA-001, then NOA runs full GODS
+business acceptance.

@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "024efc1b03972f6ab15905b342e6ce6361cc590c2e77dc0dbc951b8953da63cf",
+  "rootSha256": "0c879268a8f61a6e4ca84a214b5729485da62f7afe2f65b7e0e6a710fb5770f5",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -82,8 +82,8 @@
     },
     {
       "path": "apps/sites/src/mcp-dynamic-ui.js",
-      "sha256": "98a2c75a9b61422cfb3e13f09cd7f9097a6ff7fd4c729ee6f6a687157b9e2ccb",
-      "bytes": 7505
+      "sha256": "ada7fd18899a664b204e593e519f47f979460bc8c08108042a68bb36fd009732",
+      "bytes": 8605
     },
     {
       "path": "apps/sites/src/page.js",
@@ -877,8 +877,8 @@
     },
     {
       "path": "tests/noa-v4-mcp-apps.test.ts",
-      "sha256": "4c52a057b37cc0ba99065d65756fd76fdd060f76d5f470db1f3a20075a061329",
-      "bytes": 17845
+      "sha256": "5943da0aadf5581efdbb1236ef19eefe223274859498be64969085bb102c1fb5",
+      "bytes": 22478
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",
