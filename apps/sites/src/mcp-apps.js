@@ -30,6 +30,12 @@ const resourceMeta = Object.freeze({
   }
 });
 
+// Hosted resources are self-contained like the verified private Quickstart.
+// Unbundled source loads the same SDK from the existing CSP-allowed CDN.
+const appImport = typeof NOA_BUNDLED_APP_SDK === 'string'
+  ? NOA_BUNDLED_APP_SDK.replace(/<\/script/gi, '<\\/script') + '\nconst { App } = NoaMcpAppSdk;'
+  : 'import { App } from "https://esm.sh/@modelcontextprotocol/ext-apps@2.0.4";';
+
 const HOST_HTML_SOURCE = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -52,7 +58,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(127,127,1
   <pre id="out"></pre>
 </main>
 <script type="module">
-import { App } from "https://esm.sh/@modelcontextprotocol/ext-apps@2.0.4";
+${appImport}
 
 const out = document.getElementById('out');
 const status = document.getElementById('status');
@@ -127,8 +133,8 @@ try {
 // Keep the embedded HTML byte-identical regardless of checkout line endings.
 const HOST_HTML = HOST_HTML_SOURCE.replace(/\r\n/g, '\n');
 
-// Experiment A/B body: no JavaScript, CDN, Bridge, external reference, or
-// business data. The only visible content is the required greeting.
+// A and B have identical HTML and no business behavior. The host requires
+// the SDK handshake even for a component whose visible content is static.
 const STATIC_HTML_SOURCE = `<!doctype html>
 <html>
 <head>
@@ -137,6 +143,10 @@ const STATIC_HTML_SOURCE = `<!doctype html>
 </head>
 <body>
 <p>Hello NOA</p>
+<script type="module">
+${appImport}
+await new App({ name: 'noa-static-control', version: '1.0.0' }, {}).connect();
+</script>
 </body>
 </html>`;
 const STATIC_HTML = STATIC_HTML_SOURCE.replace(/\r\n/g, '\n');

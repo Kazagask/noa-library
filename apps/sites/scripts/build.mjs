@@ -15,6 +15,14 @@ const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('h
 execFileSync(process.execPath, [join(here, 'prepare-quickjs-wasm.mjs')], { cwd: sites, stdio: 'inherit' });
 mkdirSync(dist, { recursive: true });
 
+const uiSdk = await build({
+  absWorkingDir: sites,
+  stdin: {contents: 'export { App } from "@modelcontextprotocol/ext-apps"', resolveDir: sites},
+  bundle: true, write: false, format: 'iife', globalName: 'NoaMcpAppSdk',
+  platform: 'browser', target: 'es2022', minify: true
+});
+const define = { NOA_BUNDLED_APP_SDK: JSON.stringify(uiSdk.outputFiles[0].text) };
+
 // Sites artifact: keep the REVIEW-004B static WebAssembly import intact.
 const externalWasm = {
   name: 'external-static-wasm',
@@ -29,7 +37,7 @@ await build({
   entryPoints: ['src/worker-sites-entry.js'],
   outfile: 'dist/server/index.js',
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-  external: ['node:crypto'], plugins: [externalWasm]
+  define, external: ['node:crypto'], plugins: [externalWasm]
 });
 copyFileSync(join(sites, 'src', wasmName), join(dist, wasmName));
 
@@ -39,7 +47,7 @@ await build({
   entryPoints: ['src/worker.js'],
   outfile: 'dist/server/index.node.js',
   bundle: true, format: 'esm', platform: 'node', target: 'es2022',
-  external: ['node:crypto']
+  define, external: ['node:crypto']
 });
 
 const sitesBundle = readFileSync(join(dist, 'index.js'), 'utf8');

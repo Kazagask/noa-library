@@ -158,7 +158,8 @@ test('MAPP-03 static resource and app-domain controls use independent URIs', asy
   const controlRead = await s.rpc('resources/read', { uri: CONTROL_URI }, null);
   const staticText = staticRead.result.contents[0].text;
   assert.match(staticText, /Hello NOA/);
-  assert.equal(/<script|https?:\/\/|src=|href=|@modelcontextprotocol|callServerTool/.test(staticText), false, 'A/B 不得包含脚本、外链或 Bridge');
+  assert.match(staticText, /noa-static-control[^\n]+\.connect\(\)/);
+  assert.doesNotMatch(staticText, /callServerTool|ontoolresult/, 'A/B 仅握手，不接收或调用业务工具');
   assert.equal(domainRead.result.contents[0].text, staticText, 'A 与 B 必须只有元数据不同');
   assert.equal(controlRead.result.contents[0].text, originalRead.result.contents[0].text, 'C 必须复用原 HTML');
   assert.deepEqual(staticRead.result.contents[0]._meta, originalRead.result.contents[0]._meta);
