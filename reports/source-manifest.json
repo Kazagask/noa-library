@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "4f4db509cbd15c5e9b0a4a8c23682ae95e55b7149602c520491f66282cd4c367",
+  "rootSha256": "024efc1b03972f6ab15905b342e6ce6361cc590c2e77dc0dbc951b8953da63cf",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -77,8 +77,13 @@
     },
     {
       "path": "apps/sites/src/mcp-apps.js",
-      "sha256": "f47c0431806e221bfdc9c2176bbff795f705a491c2855b22a797eab6c3343f26",
-      "bytes": 9535
+      "sha256": "68d631bc4175c51868bebf8d4a7de729e6c982f8ecab3f4c7547706bf2e97c45",
+      "bytes": 10360
+    },
+    {
+      "path": "apps/sites/src/mcp-dynamic-ui.js",
+      "sha256": "98a2c75a9b61422cfb3e13f09cd7f9097a6ff7fd4c729ee6f6a687157b9e2ccb",
+      "bytes": 7505
     },
     {
       "path": "apps/sites/src/page.js",
@@ -232,8 +237,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "d635375af25336f971407ecd54581b1f5313b6578be814c38d2f6d5b8c4a0787",
-      "bytes": 26749
+      "sha256": "f1b1977e1efb17df1ec2f5482c502094ecb94cb1843192842271060c178ac2ac",
+      "bytes": 28577
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -872,8 +877,8 @@
     },
     {
       "path": "tests/noa-v4-mcp-apps.test.ts",
-      "sha256": "971988a2afc19ada76142922eb0526ae630117115477831ae1c4ff67cfd74682",
-      "bytes": 11209
+      "sha256": "4c52a057b37cc0ba99065d65756fd76fdd060f76d5f470db1f3a20075a061329",
+      "bytes": 17845
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",

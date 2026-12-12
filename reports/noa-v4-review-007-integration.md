@@ -79,7 +79,24 @@ duration_ms 715379
 
 Sites v29 基线已验证 SDK v2 资源字节、工具契约与 owner 检查一致；W 合并后 MAPP-06 继续覆盖该不变量。MAPP-07 覆盖动态宿主合法操作过滤、参数传递与错误展示；SDK-03 覆盖失败不改状态/事务/RNG。
 
-统一 Gate、干净检出构建与产物哈希：待本节后续证据提交归档。v25 回滚包与 v29 成功基线保留，生产继续 HOLD。
+统一 Gate（基线 `682945045a4dcfedddcd8c73b90a910da0079319`）：
+
+```text
+ok true
+checks.tests / skipped / worktreeClean / commitMatch / smoke / build / boundary / typecheck 全部 true
+tests 337 pass / 0 fail / 0 skipped / 718489 ms
+worktreeDirty false
+```
+
+干净检出 `npm ci` + 构建通过；本地与干净检出产物哈希一致：
+
+```text
+dist/server/index.js sha256: b956b6b06429517e216c0e351a27675ba31e881ff6ca5e7c41be39f7283930a2
+dist/server/RELEASE_SYNC.wasm sha256: 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+Gate 基线 6829450 的 reports/source-manifest.json rootSha256: 024efc1b03972f6ab15905b342e6ce6361cc590c2e77dc0dbc951b8953da63cf
+```
+
+v25 回滚包与 v29 成功基线保留，生产继续 HOLD，未合并 main，未执行正式切流。
 
 ## 6. 发布结论
 
