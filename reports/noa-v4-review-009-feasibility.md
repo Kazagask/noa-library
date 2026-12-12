@@ -102,3 +102,31 @@ Still conditional: authenticated ChatGPT Web/iOS rendering and clicks, host CSP 
 business acceptance. These are explicitly a NOA/user handoff; no online PASS is claimed from this session.
 
 See `docs/noa-v4-review-009a-ui-probe.md` for usage, compatibility, deployment and rollback.
+
+## REVIEW-009B amendments (PASS WITH AMENDMENTS)
+
+Source baseline `4029eb6`, evidence HEAD `9ef3a71`. Five minimum amendments applied without touching the
+V3 kernel, Action SDK, MCP tool set or Worker GODS logic:
+
+1. **Bridge split** — `createProbeBridge()` is now host-internal; asset code receives only a frozen
+   `createAssetBridge()` façade (`read`, `submit`, `data`, `revision`, `allowedActions`, `scope`,
+   `historical`, `onUpdate`). `setScope`, `applyView`, `clearUpdateListeners` and `latest` are absent from
+   asset scope. All returned data/authorization values are JSON snapshots, so asset mutations cannot alter
+   host state (MAPP-12).
+2. **Trust boundary made explicit** — same-page JS shadowing, `document` Proxy and regex filtering are
+   documented and displayed in the host as **not a security sandbox**. The probe runs only trusted, locked
+   NOA-authored assets; untrusted-script isolation is out of scope and deferred to phase 2 (MAPP-14).
+3. **Fragment compatibility** — v3 remains opt-in and the v2 host stays registered. The v3 host detects
+   `html-fragment` and renders it through the existing inert whitelist DOM path with id-only action
+   filtering and read-only recovery, so a v30/GODS-UAT-001 static panel keeps working on the same deploy
+   (MAPP-14/15).
+4. **Same-version projection notification** — `noa.onUpdate(listener)` fires on every authoritative view,
+   including after a successful Action when the asset version/digest has not changed. Probe V1/V2 assets
+   subscribe and re-render from a fresh snapshot instead of relying on a version bump or remount (MAPP-13).
+5. **Historical receipt isolation** — historical `noa.read()` re-reads the original receipt, submit stays
+   refused, and applying a projection bound to another receipt is rejected. Historical pages cannot mix in
+   current authoritative state (MAPP-13).
+
+Verification: MAPP 15/15; real-Chrome engine probe V1/V2 PASS; full regression and gate archived in
+`reports/noa-v4-review-009b-gate.log`. Real authenticated ChatGPT host clicks and GODS business acceptance
+remain the NOA/user handoff; no online PASS is claimed.

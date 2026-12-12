@@ -70,6 +70,7 @@ document.getElementById('result').textContent = 'V2 真实回执：' + receipt.i
 } catch (error) { document.getElementById('result').textContent = 'V2 提交失败：' + String(error.message || error); }
 });
 render();
+if (noa.onUpdate) noa.onUpdate(function () { render(); });
 })();
 </script>
 </body></html>

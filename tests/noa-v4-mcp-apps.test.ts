@@ -550,7 +550,8 @@ test('MAPP-11 probe bridge locks scope, allowlist and recovery semantics', async
   const html = resourceRead.result.contents[0].text;
   const region = html.match(/\/\* bridge:start \*\/([\s\S]*?)\/\* bridge:end \*\//)?.[1];
   assert.ok(region, '必须能提取受限 Bridge 进行定向验证');
-  const createBridge = runInNewContext('(function () {\n' + region + '\nreturn createProbeBridge;\n})()',
+  const createBridge = runInNewContext('(function () {\n' + region
+    + '\nreturn { createProbeBridge, createAssetBridge };\n})()',
     { crypto: { randomUUID: () => 'unit-key' } });
   const calls: any[] = [];
   let nextRevision = 7;
@@ -572,9 +573,10 @@ test('MAPP-11 probe bridge locks scope, allowlist and recovery semantics', async
     }
     throw new Error('unexpected tool ' + call.name);
   } };
-  const bridge = createBridge(app, null, null);
-  bridge.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
-  bridge.applyView(view(7).structuredContent);
+  const controller = createBridge.createProbeBridge(app, null, null);
+  const bridge = createBridge.createAssetBridge(controller);
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
+  controller.applyView(view(7).structuredContent);
 
   await bridge.read();
   const readCall = calls.find(call => call.name === 'ui_view');
@@ -607,6 +609,142 @@ test('MAPP-11 probe bridge locks scope, allowlist and recovery semantics', async
   await bridge.read();
   assert.equal(bridge.revision(), 8, '只读刷新恢复后可以继续操作');
 
-  bridge.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE, receiptId: 'receipt-1' });
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE, receiptId: 'receipt-1' });
   await assert.rejects(() => bridge.submit(PROBE_ACTION, { note: '历史写入' }), /历史回执只读/);
+});
+
+test('MAPP-12 asset bridge is a frozen facade separated from host controls', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const resourceRead = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const html = resourceRead.result.contents[0].text;
+  const region = html.match(/\/\* bridge:start \*\/([\s\S]*?)\/\* bridge:end \*\//)?.[1];
+  assert.ok(region, '必须能提取受限 Bridge 进行定向验证');
+  const createBridge = runInNewContext('(function () {\n' + region
+    + '\nreturn { createProbeBridge, createAssetBridge };\n})()',
+    { crypto: { randomUUID: () => 'unit-key' } });
+  const view = () => ({ structuredContent: {
+    asset: { assetId: 'probe.interactive.panel', version: 1, digest: 'probe-digest',
+      surface: PROBE_SURFACE, format: 'html-interactive/v1' },
+    viewData: { receipt: { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, appliedRevision: 7 },
+      data: { availableActionIds: ['probe.note'], count: 7 } },
+    receiptId: 'receipt-7', revision: 7
+  } });
+  const app = { async callServerTool() { return view(); } };
+  const controller = createBridge.createProbeBridge(app, null, null);
+  const bridge = createBridge.createAssetBridge(controller);
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
+  controller.applyView(view().structuredContent);
+
+  assert.equal(Object.isFrozen(bridge), true, '资产 Bridge 必须冻结，资产不可新增或改写方法');
+  for (const key of ['setScope', 'applyView', 'clearUpdateListeners', 'latest']) {
+    assert.equal(bridge[key], undefined, '资产不得接触宿主内部控制：' + key);
+  }
+  assert.deepEqual(Object.keys(bridge).sort(),
+    ['allowedActions', 'data', 'historical', 'onUpdate', 'read', 'revision', 'scope', 'submit'],
+    '资产可见方法只能是固定白名单');
+
+  const data = bridge.data();
+  assert.notEqual(data, controller.latest(), 'data() 必须返回快照，不得把宿主状态对象交给资产');
+  data.viewData.data.availableActionIds.push('injected.tool');
+  data.viewData.receipt.campaignId = 'OTHER';
+  assert.deepEqual([...controller.allowedActions()], ['probe.note'], '资产修改快照不得改变宿主授权');
+  assert.equal(controller.scope().campaignId, PROBE_CAMPAIGN, '资产修改快照不得改变宿主作用域');
+  assert.equal(controller.revision(), 7, '资产修改快照不得改变宿主权威版本');
+});
+
+test('MAPP-13 same-version projection notification and historical receipt isolation', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const resourceRead = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const html = resourceRead.result.contents[0].text;
+  const region = html.match(/\/\* bridge:start \*\/([\s\S]*?)\/\* bridge:end \*\//)?.[1];
+  assert.ok(region, '必须能提取受限 Bridge 进行定向验证');
+  const createBridge = runInNewContext('(function () {\n' + region
+    + '\nreturn { createProbeBridge, createAssetBridge };\n})()',
+    { crypto: { randomUUID: () => 'unit-key' } });
+  const calls: any[] = [];
+  const view = (revision: number, receiptId = 'receipt-' + revision) => ({ structuredContent: {
+    asset: { assetId: 'probe.interactive.panel', version: 1, digest: 'probe-digest',
+      surface: PROBE_SURFACE, format: 'html-interactive/v1' },
+    viewData: { receipt: { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, appliedRevision: revision },
+      data: { availableActionIds: ['probe.note'], count: revision, marker: 'v1-interaction' } },
+    receiptId, revision
+  } });
+  const app = { async callServerTool(call: any) {
+    calls.push(call);
+    if (call.name === 'ui_view') {
+      const id = call.arguments.receiptId;
+      if (id === 'historical-receipt') return view(11, 'historical-receipt');
+      return view(call.arguments.receiptId ? 12 : 7);
+    }
+    return { structuredContent: { receipt: { id: 'next-receipt', appliedRevision: 12 } } };
+  } };
+  const controller = createBridge.createProbeBridge(app, null, null);
+  const bridge = createBridge.createAssetBridge(controller);
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
+
+  const updates: number[] = [];
+  bridge.onUpdate((data: any) => updates.push(data.revision));
+  controller.applyView(view(7).structuredContent);
+  assert.deepEqual(updates, [7], '初始权威投影必须通知资产');
+  // Same asset version + real submit: notify without remount/version change.
+  bridge.onUpdate((data: any) => updates.push(data.revision));
+  const receipt = await bridge.submit(PROBE_ACTION, { note: '不知火舞', tag: 'MID', budget: 40 });
+  assert.equal(receipt.appliedRevision, 12);
+  assert.deepEqual(updates, [7, 12, 12], '同版本 Action 成功后必须再次通知资产刷新自身 UI');
+  assert.equal(bridge.data().asset.version, 1, '资产版本未变化');
+
+  // Historical view: read must re-read its own receipt and reject any attempt
+  // to mix a different authoritative snapshot into the page.
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE,
+    receiptId: 'historical-receipt' });
+  controller.applyView(view(11, 'historical-receipt').structuredContent);
+  assert.equal(bridge.revision(), 11);
+  const before = calls.length;
+  const historical = await bridge.read();
+  assert.equal(historical.receiptId, 'historical-receipt', '历史只读刷新仍绑定原回执');
+  assert.equal(calls[before].arguments.receiptId, 'historical-receipt', '历史刷新不得改读当前权威投影');
+  assert.throws(() => controller.applyView(view(12, 'other-receipt').structuredContent),
+    /不得混入其他回执/, '历史页面必须拒绝其他回执的投影');
+  await assert.rejects(() => bridge.submit(PROBE_ACTION, { note: 'history' }), /历史回执只读/);
+});
+
+test('MAPP-14 interactive host keeps html-fragment compatibility and states trust boundary', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const listed = await s.rpc('resources/list', {}, null);
+  assert.ok(listed.result.resources.some((entry: any) => entry.uri === 'ui://noa/host/v2.html'),
+    '原动态宿主必须继续注册，GODS-UAT-001 静态资产保持可用');
+  const read = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const text = read.result.contents[0].text;
+  assert.match(text, /受信任资产专用探针/, '宿主必须声明只运行受信任锁定资产');
+  assert.match(text, /不是安全沙箱/, '宿主必须明确 JS 遮蔽/Proxy/正则过滤不是安全沙箱');
+  assert.match(text, /html-fragment/, '交互式宿主必须兼容既有 html-fragment 资产');
+  assert.match(text, /renderFragment\(data\)/, '静态面板必须走原有白名单渲染路径');
+  assert.match(text, /availableActions/, '静态面板操作仍按权威允许列表过滤');
+  assert.match(text, /onUpdate/, '必须提供同版本权威投影通知机制');
+});
+
+test('MAPP-15 html-fragment assets still publish, bind and read under interactive deployment', async t => {
+  const s = await setup({ NOA_MCP_APP_RESOURCE_URI: MCP_APP_INTERACTIVE_URI }, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const legacyAsset = {
+    schema: 'noa-v4-ui-asset/v1', assetId: 'probe.legacy.panel', version: 1,
+    surface: 'probe.legacy', format: 'html-fragment',
+    html: '<section data-noa-bind="count">旧面板</section>',
+    bindings: [{ id: 'count', path: 'data.count', label: '计数' }]
+  };
+  const published = await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset: legacyAsset });
+  assert.equal(published.ok, true, JSON.stringify(published));
+  const tools = await s.rpc('tools/list', {}, null);
+  const uiView = tools.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(uiView._meta.ui.resourceUri, MCP_APP_INTERACTIVE_URI,
+    '启用交互式宿主时，静态资产的 tool 元数据仍指向同一宿主');
+  const denied = await callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: 'probe.legacy' });
+  assert.equal(denied.ok, false, '未绑定 Action 的 surface 仍按既有契约拒绝');
 });

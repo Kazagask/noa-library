@@ -40,24 +40,43 @@ unchanged and remain the default.
 ## 3. Bridge contract (asset-visible)
 
 Asset scripts run in the host's sandboxed view with SDK object, generic `callServerTool`, network
-primitives and `window`/`globalThis` shadowed. Only this object is available:
+primitives and `window`/`globalThis` shadowed. Only a **frozen façade** is available; the host control
+object (scope/authorization state, view application, listener clearing) stays in the host closure and
+is never passed to asset code.
 
 ```js
 noa.read()                 // ui_view, locked campaign/worldline/surface; never writes
 noa.submit(actionId, params)
                            // action_execute with host-supplied expectedRevision and
                            // fresh idempotencyKey, then receipt-bound ui_view refresh
-noa.data()                 // latest authoritative projection (viewData.data, receipt, revision)
+noa.data()                 // JSON snapshot of the latest projection; mutations never reach host state
 noa.revision(), noa.allowedActions(), noa.scope(), noa.historical()
+noa.onUpdate(listener)     // same-version authoritative projection notification; returns unsubscribe
 ```
 
 - `actionId` must be listed in the authoritative projection's `viewData.data.availableActionIds`.
 - Params may only contain string/number/boolean values (≤16 keys). Scope/revision/idempotency keys are
   rejected. Campaign, worldline and surface come only from tool input; assets cannot override them.
+- `noa.data()`/`read()`/`submit()` return detached snapshots. `availableActions()`, `scope()` and the
+  façade itself cannot be mutated by the asset; there is no `setScope`/`applyView` in asset scope.
 - Local interactions (search, slider, selection) change only DOM state. They never call the Bridge.
+- After a successful Action the asset version/digest is unchanged, but `onUpdate` listeners are notified
+  with the fresh authoritative projection so the same asset can refresh its own UI without a remount.
 - A failed/unknown submission clears `revision`; business actions are blocked until `noa.read()` restores
-  authority. There is no automatic replay of a possibly committed Action. Historical receipts are read-only.
+  authority. There is no automatic replay of a possibly committed Action.
+- Historical receipts are read-only: submit is refused, and the read-only refresh re-reads **the same
+  receipt**. Applying a projection from a different receipt is rejected, so a historical page cannot mix
+  in current authoritative state.
 - Final legality, effects, CAS, RNG and receipts remain with the Action Program and V3 kernel.
+
+### Trust boundary (REVIEW-009B)
+
+This is a probe for **trusted, locked, NOA-authored assets only**. Same-page JavaScript shadowing, the
+`document` Proxy and regex filtering are presentation guardrails, **not a security sandbox**: they do not
+contain arbitrary untrusted code. Do not publish user-supplied or third-party scripts into
+`html-interactive/v1`. Full isolation for untrusted assets is intentionally deferred until the real host
+capability evidence exists and phase 2 is approved. The server still enforces the real authority boundary
+(scope, action allowlist, CAS, RNG, receipts) regardless of what asset JavaScript attempts.
 
 ## 4. Publishing / updating a probe asset (NOA)
 
@@ -78,8 +97,11 @@ Local reproduction: `node --test tests/noa-v4-mcp-apps.test.ts` and
 
 - Default `ui_view` resource remains `ui://noa/host/v1.html` (v30 baseline). The interactive host is
   selected only by `NOA_MCP_APP_RESOURCE_URI=ui://noa/host/v3.html`.
-- Existing `html-fragment` assets, the REVIEW-007A id-only `availableActions` filter and the read-only
-  recovery path are untouched.
+- The `ui://noa/host/v2.html` dynamic host stays registered; existing `html-fragment` assets and the
+  REVIEW-007A id-only `availableActions` filter and read-only recovery path are untouched.
+- The opt-in v3 host is dual-format: when `ui_view` returns `html-fragment`, it renders through the same
+  inert whitelisted DOM path (no asset JS evaluation, id-only action filter, read-only recovery). Selecting
+  v3 for the probe therefore cannot break GODS-UAT-001 static-panel access on the same deploy.
 - No new MCP tool; tool count and schemas are unchanged. Historical receipts remain bound to their exact
   asset version and digest.
 
@@ -104,6 +126,8 @@ The following cannot be verified from W's environment and must be observed in th
 3. Submit produces a real receipt and the panel refreshes from that receipt.
 4. Publishing V2 and re-entering the plugin shows V2 layout/logic without a Worker redeploy.
 5. Attempts to reach unauthorised tool ids or other worldlines are refused; no state/RNG change from local UI.
-6. Host CSP/permission behaviour matches the declared metadata.
+6. Same-version consecutive operations refresh the panel in place via `onUpdate`; a V1 historical view never
+   shows V2 (current) projection data.
+7. Host CSP/permission behaviour matches the declared metadata.
 
 Only after these pass should REVIEW-009 phase 2 (full interactive UI SDK) be approved.

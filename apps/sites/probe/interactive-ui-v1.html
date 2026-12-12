@@ -65,6 +65,7 @@ document.getElementById('result').textContent = '真实回执：' + receipt.id +
 } catch (error) { document.getElementById('result').textContent = '提交失败：' + String(error.message || error); }
 });
 render();
+if (noa.onUpdate) noa.onUpdate(function () { render(); });
 })();
 </script>
 </body></html>
