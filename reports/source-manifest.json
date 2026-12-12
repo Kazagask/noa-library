@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "0c879268a8f61a6e4ca84a214b5729485da62f7afe2f65b7e0e6a710fb5770f5",
+  "rootSha256": "acc06015ebb8c3421061f9061eac1d9650bc1398da66cf863b279681ba2e5245",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -77,13 +77,18 @@
     },
     {
       "path": "apps/sites/src/mcp-apps.js",
-      "sha256": "68d631bc4175c51868bebf8d4a7de729e6c982f8ecab3f4c7547706bf2e97c45",
-      "bytes": 10360
+      "sha256": "8d961ae58a01412b8a8f0f11fcc0323267ea7d3da03b32bd5fd04de2233045a2",
+      "bytes": 10982
     },
     {
       "path": "apps/sites/src/mcp-dynamic-ui.js",
       "sha256": "ada7fd18899a664b204e593e519f47f979460bc8c08108042a68bb36fd009732",
       "bytes": 8605
+    },
+    {
+      "path": "apps/sites/src/mcp-interactive-ui.js",
+      "sha256": "f82d46a05b379b5ba3451b30df3b97599556faf1f334241e9b0224ae432a3579",
+      "bytes": 9808
     },
     {
       "path": "apps/sites/src/page.js",
@@ -187,13 +192,18 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "20cbfd739c2f7a8e3de7db319c71ffad230de95b6cc8665a8ce1a6654e519a0b",
-      "bytes": 296305
+      "sha256": "42eec00cc7a0e3af004f9a6a5c03e60464f170ea38614ce41b59646f02ba2550",
+      "bytes": 297521
     },
     {
       "path": "apps/sites/src/tools.js",
       "sha256": "0673a8f04d834d2741699af516a8c8def4a6c7455f53321bac6b34001d7d6aaa",
       "bytes": 21737
+    },
+    {
+      "path": "apps/sites/src/ui-asset-format.js",
+      "sha256": "fc90a6672fa81ee30aae84d45e85d8ca707beb04e423b1f630211409983d797d",
+      "bytes": 2044
     },
     {
       "path": "apps/sites/src/upstream/domain.ts",
@@ -596,6 +606,11 @@
       "bytes": 4885
     },
     {
+      "path": "scripts/noa-v4-review-009a-browser-probe.mjs",
+      "sha256": "2f8601dc50223661a9a1f39f5603c061245131a95ae15e27b78f87561acebc5e",
+      "bytes": 5312
+    },
+    {
       "path": "scripts/persona.ts",
       "sha256": "1fb85cb8819531229985c9e8eb631db90b05ef6af900f3881da0296a7aa9609e",
       "bytes": 1616
@@ -877,8 +892,8 @@
     },
     {
       "path": "tests/noa-v4-mcp-apps.test.ts",
-      "sha256": "5943da0aadf5581efdbb1236ef19eefe223274859498be64969085bb102c1fb5",
-      "bytes": 22478
+      "sha256": "41988b9a5526ccc7852cb6e057f3afbcad5443ebca1dc769b88bf75a33846b13",
+      "bytes": 35042
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",
