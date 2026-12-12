@@ -6,9 +6,11 @@
  * the UI uses the standard `ui/*` JSON-RPC bridge instead of a local RPC clone.
  */
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { dynamicMcpAppHtml } from './mcp-dynamic-ui.js';
 
 export const MCP_APP_SDK_VERSION = '2.0.4';
 export const MCP_APP_RESOURCE_URI = 'ui://noa/host/v1.html';
+export const MCP_APP_DYNAMIC_URI = 'ui://noa/host/v2.html';
 export const MCP_APP_MIME_TYPE = RESOURCE_MIME_TYPE;
 export const MCP_APP_CDN_ORIGIN = 'https://esm.sh';
 
@@ -209,10 +211,13 @@ export function listMcpAppResources(env) {
     'REVIEW-006A URI control: original HTML and metadata on a fresh URI.',
     resourceMeta
   ));
-  return { resources: [MCP_APP_RESOURCE, ...experiment] };
+  return { resources: [MCP_APP_RESOURCE, ...experiment, descriptor(
+    MCP_APP_DYNAMIC_URI, 'noa-v4-dynamic-ui', 'NOA authoritative UI asset and declared actions.', resourceMeta
+  )] };
 }
 
 export function readMcpAppResource(uri, env) {
+  if (uri === MCP_APP_DYNAMIC_URI) return contents(uri, dynamicMcpAppHtml(appImport), resourceMeta);
   if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);
@@ -229,7 +234,7 @@ export function resolveMcpAppToolResourceUri(env) {
   const raw = env?.[MCP_APP_RESOURCE_URI_ENV];
   if (typeof raw !== 'string' || !raw.trim()) return MCP_APP_RESOURCE_URI;
   const uri = raw.trim();
-  const allowed = new Set([MCP_APP_RESOURCE_URI, ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
+  const allowed = new Set([MCP_APP_RESOURCE_URI, MCP_APP_DYNAMIC_URI, ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
   if (!allowed.has(uri)) return MCP_APP_RESOURCE_URI;
   // B is not registered without a real app domain; never advertise a resource
   // that resources/read would reject.
