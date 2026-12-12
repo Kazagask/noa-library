@@ -5,6 +5,8 @@
 
 REVIEW-006A 增量（官方 MCP Apps UI 最小可行性）已并入候选分支：提交 `4a766d3`、`2aef29b`，增加 `resources/list` / `resources/read`、`text/html;profile=mcp-app` 资源、`_meta.ui` / `openai/widgetAccessible` 声明与 `structuredContent`，工具数仍为 37。因线上 connector 对资源读取返回 `-32603 Failed to read resource`，又增加纯静态 HTML、真实 app domain 元数据与新 URI 缓存对照实验；INFRA-001 v23 实测三组新 URI 均在连接器侧返回 `-32002 Unknown resource`，Worker 未收到请求，平台未调用 `resources/list`，因此内容、domain、Bridge 与缓存仍未隔离。W 侧资源路由整改与 Sites 独立分支提交 `009ba2e` 已并入候选分支（文档与证据提交 `2a006db`）：`ui_view` 仅保留官方 `_meta.ui.resourceUri`，旧别名已移除，并修复宿主只传工具结果时的刷新 scope 恢复。本地契约与全量回归已通过，但真实 ChatGPT Web/iOS 点击复验尚未完成，Task 2/3 未实施；详见 `docs/noa-v4-review-006a-mcp-apps.md` 与 `reports/noa-v4-review-006a-static-resource-experiment.md`。
 
+REVIEW-007 增量（业务集成与发布准备）已并入候选分支：接收 Sites 分支 `noa-ui-recovery-003@b2b7ea5` 的四个已验收提交，完整纳入 MCP SDK v2 现代传输、自包含 Quickstart Apps SDK 与原生动态 UI 宿主，未重新设计宿主。W 侧补充 `availableActions` 权威合法操作过滤、操作参数传递与业务错误友好展示；工具数仍为 37，权威内核未改。GODS 完整 BP 面板与规则仍由 NOA 作为业务资产完成，W 未把英雄池/BP/战术逻辑写入 Worker。详见 `reports/noa-v4-review-007-integration.md`。
+
 ## 1. 实际功能完成情况
 
 - **确定性内核只剩一条执行路径**：`actionExecuteV3()` 统一为通用 QuickJS Action Program 执行器。已实际删除 `gods.match.resolve/v1` 专用规则类型、新版 GODS 专用引擎 `apps/sites/src/gods-engine.js`、旧版单次检定分支及其配置校验与状态投影代码。Program 沙箱、Host RNG、State Scope、Effects、revision/CAS、幂等、Event/Receipt、版本管理、Campaign/Worldline 隔离全部保留。

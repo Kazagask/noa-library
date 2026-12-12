@@ -23,6 +23,7 @@ V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004
 | `session_bootstrap` | `resume:true` | 一次读取返回 campaign/worldline/revision、场景、阶段、等待事项、可用 Action/UI 引用、最近回执提交状态、未完成事项、生效规则与详细读取引用 |
 | `event_receipt` | 可选 `lookup`，新增 `cursor`/`limit` | 精确查询与近期回执稳定分页共用同一工具；rowid 倒序 + 数值游标，跨页不重排 |
 | `action_manage` | `readAsset`/`deactivateAsset`/`readConfig`/`readProgram` op，Asset `actions` 声明式意图 | UI 与规则全生命周期统一入口；`readConfig/readProgram` 返回版本与 `active` 指针，便于查看与回退；意图元数据由 `ui_view` 返回 |
+| `ui_view` / `action_execute` | 原生 MCP App 宿主经官方 Bridge 调用，工具数不变 | `ui://noa/host/v2.html` 渲染白名单 HTML、绑定权威投影、按 `availableActions` 过滤按钮；`action_execute` 失败展示 `message` 且不刷新权威视图 |
 
 ## 保留的工具分组
 

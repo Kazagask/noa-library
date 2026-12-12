@@ -121,9 +121,12 @@ UI 资产是无脚本 HTML 片段 + 绑定 + 声明式操作意图：
 - 停用：`action_manage / deactivateAsset`（只删除 surface 指针，资产版本仍可按回执读取）。
 - 读取当前有效 UI：`action_manage / readAsset` + `{surface, active:true}`。
 - 读取某次执行的 UI：`ui_view` + `{campaignId, worldlineId, surface, receiptId?}`。返回 `asset.html`、`bindings`、`viewData` 与 `asset.actions`。
+- 动态绑定：`bindings[].path` 从 `ui_view` 的 `viewData`（含 `receipt` / `action` / `match` / `program` / `data`）取值；宿主只替换 `data-noa-bind` 节点的文本，不执行资产内脚本。`actions[].params` 由宿主传给 `action_execute.params`。
+- 合法操作：Program 可在 `projection` 中输出 `availableActions: ['<asset.actions[].id>', ...]`；`ui_view` 经 `viewData.data.availableActions` 回传，宿主只按该列表过滤按钮。未输出时保持兼容并显示全部声明操作；空数组表示当前无可执行操作。业务合法性由 Program 裁决，宿主不判断规则。
+- 错误展示：`action_execute` 失败返回 `{ok:false, code, message}`；原生宿主展示 `message`，失败后不伪造成功刷新。SDK-03 已验证失败不写状态、事务或 RNG。
 - 历史回执始终绑定发布时的 `assetId + version + digest`；后续更新不会静默替换旧回执的 UI。
 
-**交互路径的真实边界**：HTML 是惰性的，`<script>`、inline 事件和 `javascript:` 会被拒绝。`actions` 只是意图元数据，不会自己调用 MCP。真实可用路径是：宿主/NOA 读取 `ui_view` 返回的意图，向用户呈现按钮或文字，再由**已受信任的调用方**显式发起 `action_execute`（带 `expectedRevision` 和幂等键）。不要假设 ChatGPT 客户端能从任意 HTML/JS 直接调用 MCP。
+**交互路径的真实边界**：UI Asset 中的 HTML 是惰性的，`<script>`、inline 事件和 `javascript:` 会被拒绝。`actions` 只是声明式意图。已验收的原生 MCP App 资源 `ui://noa/host/v2.html` 通过官方 Bridge 在用户点击后调用 `action_execute`（带 `expectedRevision` 和幂等键），成功后才按回执调用 `ui_view` 刷新；宿主只做白名单 HTML 渲染、绑定替换、意图过滤和错误展示。不要假设任意 HTML/JS 可以直接调用 MCP。
 
 UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务；`ui_view` 失败不会影响已提交事务。
 
@@ -162,5 +165,5 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 - 生产构建复用静态 WASM import：`worker-sites-entry.js` 导入锁定 `RELEASE_SYNC.wasm`，宿主提供预编译 `WebAssembly.Module`，运行时不编译 WASM。
 - 不提供 DSL、工作流引擎、插件生命周期、IoC、通用 UI 框架或低代码平台。
 - 内置 GODS 结算路径已退役，内核只剩一条通用 Program 执行路径；GODS 规则属于 NOA 的业务资产，以 Program/Config/UI 形式承载，不再随 Worker 部署。历史版本记录仍可按回执读取，但不能作为旧执行路径被调用。
-- HTML 渲染与交互由宿主/NOA 验收。宿主只做原生 HTML 片段渲染与绑定值替换；不提供前端框架、组件系统或 JS 运行时。`actions` 是声明式业务意图，必须受信任调用方显式发起 `action_execute` 才会产生权威事务。
+- HTML 渲染与交互由宿主/NOA 验收。宿主只做原生 HTML 片段渲染、绑定值替换、基于 `availableActions` 的按钮过滤与错误文本展示；不提供前端框架、组件系统或 JS 运行时。`actions` 是声明式业务意图，必须受信任调用方显式发起 `action_execute` 才会产生权威事务。
 - 生产门禁继续 HOLD；真实业务验收由 NOA 在托管环境完成。

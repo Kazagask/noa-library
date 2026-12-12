@@ -15,6 +15,7 @@ import worker from '../apps/sites/src/worker.js';
 const SITES = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'sites');
 const OWNER = 'v4-mcp-apps-owner';
 const RESOURCE_URI = 'ui://noa/host/v1.html';
+const DYNAMIC_URI = 'ui://noa/host/v2.html';
 const STATIC_URI = 'ui://noa/experiment/static/v2.html';
 const STATIC_DOMAIN_URI = 'ui://noa/experiment/static-domain/v2.html';
 const CONTROL_URI = 'ui://noa/experiment/control/v2.html';
@@ -242,4 +243,101 @@ test('MAPP-05 refresh recovers scope when the host sends only the tool result', 
   assert.ok(click);
   await click();
   assert.equal(JSON.stringify(calls), JSON.stringify([{ name: 'ui_view', arguments: scope }]));
+});
+
+test('MAPP-07 dynamic host binds authoritative state, filters legal intents and shows business errors', async t => {
+  const s = await setup();
+  t.after(s.close);
+
+  const listed = await s.rpc('resources/list', {}, null);
+  assert.ok(listed.result.resources.some((entry: any) => entry.uri === DYNAMIC_URI));
+  const read = await s.rpc('resources/read', { uri: DYNAMIC_URI }, null);
+  const script = read.result.contents[0].text.match(/<script type="module">\n([\s\S]+?)<\/script>/)?.[1];
+  assert.ok(script);
+  assert.match(script, /availableActions/);
+  assert.match(script, /data-noa-bind/);
+
+  const scope = { campaignId: 'bp-campaign', worldlineId: 'wl-main', surface: 'gods.bp' };
+  const viewResult = { structuredContent: {
+    asset: {
+      surface: scope.surface, format: 'html-fragment',
+      html: '<section data-noa-bind="data.phase"></section>',
+      actions: [
+        { id: 'ban.legal', actionId: 'gods.bp.choose', label: '禁用可禁英雄', params: { heroId: 'legal-hero', side: 'blue' } },
+        { id: 'ban.illegal', actionId: 'gods.bp.choose', label: '禁用已禁英雄', params: { heroId: 'banned-hero', side: 'blue' } }
+      ]
+    },
+    bindings: [{ id: 'phase', path: 'data.phase', label: '阶段', found: true, value: 'BAN' }],
+    viewData: {
+      receipt: { campaignId: scope.campaignId, worldlineId: scope.worldlineId, appliedRevision: 7 },
+      data: { phase: 'BAN', availableActions: ['ban.legal'] }
+    },
+    receiptId: 'receipt-1', revision: 7
+  } };
+  const calls: any[] = [];
+  let mode: 'success' | 'failure' = 'success';
+  let appInstance: any;
+  class App {
+    ontoolinput?: (value: any) => void;
+    ontoolresult?: (value: any) => void;
+    constructor() { appInstance = this; }
+    async connect() {
+      this.ontoolinput?.({ arguments: scope });
+      this.ontoolresult?.(viewResult);
+    }
+    async callServerTool(call: any) {
+      calls.push(call);
+      if (call.name === 'ui_view') return viewResult;
+      if (call.name === 'action_execute' && mode === 'failure')
+        return { structuredContent: { ok: false, code: 'invalid_arguments', message: '目标英雄已不在候选池' } };
+      return { structuredContent: { receipt: { id: 'receipt-2', appliedRevision: 8 } } };
+    }
+  }
+  const makeElement = (tag: string): any => ({
+    tagName: tag.toUpperCase(), localName: tag, textContent: '', children: [], childNodes: [],
+    style: { getPropertyValue: () => '', setProperty: () => {} },
+    content: { childNodes: [] }, attrs: {}, type: '', disabled: false,
+    setAttribute(key: string, value: string) { this.attrs[key] = value; },
+    getAttribute(key: string) { return this.attrs[key] ?? null; },
+    append(...nodes: any[]) { this.children.push(...nodes); this.childNodes.push(...nodes); },
+    replaceChildren(...nodes: any[]) { this.children = [...nodes]; this.childNodes = [...nodes]; },
+    addEventListener(event: string, callback: () => Promise<void>) { this.handlers ??= {}; this.handlers[event] = callback; },
+    querySelectorAll(selector: string) {
+      return selector === 'button' ? this.children.filter((child: any) => child.tagName === 'BUTTON') : [];
+    }
+  });
+  const elements: Record<string, any> = {
+    panel: makeElement('div'), actions: makeElement('div'),
+    refresh: makeElement('button'), status: makeElement('p')
+  };
+  const document = {
+    getElementById: (id: string) => elements[id],
+    createElement: makeElement,
+    createDocumentFragment: () => makeElement('fragment')
+  };
+  const body = script.replace(/^import .+;\n/m, '');
+  await runInNewContext(`(async () => {${body}})()`, {
+    App, document, crypto: { randomUUID: () => 'ui-test-key' },
+    Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  });
+
+  const buttons = elements.actions.querySelectorAll('button');
+  assert.deepEqual(buttons.map((button: any) => button.textContent), ['禁用可禁英雄'], '只展示权威投影允许的操作');
+
+  mode = 'failure';
+  await buttons[0].handlers.click();
+  const execute = calls.find((call: any) => call.name === 'action_execute');
+  assert.ok(execute, '必须经官方 Bridge 调用 action_execute');
+  assert.equal(execute.arguments.actionId, 'gods.bp.choose');
+  assert.deepEqual(execute.arguments.params, { heroId: 'legal-hero', side: 'blue' });
+  assert.equal(execute.arguments.expectedRevision, 7);
+  assert.equal(execute.arguments.idempotencyKey, 'mcp-ui-ui-test-key');
+  assert.match(elements.status.textContent, /目标英雄已不在候选池/, '业务错误必须以可读文本展示');
+  assert.equal(calls.filter((call: any) => call.name === 'ui_view').length, 0, '失败后不得伪造成功刷新');
+
+  mode = 'success';
+  appInstance.ontoolresult(viewResult);
+  const retry = elements.actions.querySelectorAll('button')[0];
+  await retry.handlers.click();
+  assert.equal(calls.filter((call: any) => call.name === 'ui_view').length, 1, '成功后必须按回执刷新权威视图');
 });

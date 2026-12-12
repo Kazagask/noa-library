@@ -81,6 +81,13 @@ function render(data) {
   scope = nextScope;
   revision = data.revision;
   const bindings = new Map(data.bindings.flatMap(item => [[item.id, item], [item.path, item]]));
+  // NOA Programs may publish the legal action ids in their authoritative
+  // projection. The host only filters declared intents; it never decides the
+  // business outcome itself. Absence keeps backward compatibility.
+  const available = data.viewData?.data?.availableActions;
+  const allowedActions = Array.isArray(available)
+    ? new Set(available.filter(id => typeof id === 'string'))
+    : null;
   const source = document.createElement('template');
   source.innerHTML = data.asset.html;
   const fragment = document.createDocumentFragment();
@@ -91,12 +98,19 @@ function render(data) {
   panel.replaceChildren(fragment);
   actions.replaceChildren();
   if (!historical) {
-    for (const intent of data.asset.actions ?? []) {
+    const intents = (data.asset.actions ?? []).filter(intent =>
+      !allowedActions || allowedActions.has(intent.id) || allowedActions.has(intent.actionId));
+    for (const intent of intents) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = intent.label || intent.id;
       button.addEventListener('click', () => run(intent));
       actions.append(button);
+    }
+    if (!intents.length && allowedActions && allowedActions.size === 0) {
+      const empty = document.createElement('p');
+      empty.textContent = '当前没有可执行操作';
+      actions.append(empty);
     }
   }
   status.textContent = '权威版本 R' + revision + (historical ? ' · 历史回执，只读' : '');
