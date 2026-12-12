@@ -16,7 +16,7 @@ button{font:inherit;padding:6px 10px}
 <main>
 <div id="panel"></div>
 <div id="actions"></div>
-<div id="toolbar"><button id="refresh" disabled>刷新权威状态</button></div>
+<div id="toolbar"><button id="refresh" disabled title="仅重新读取权威状态，不会重复执行操作">刷新权威状态</button></div>
 <p id="status" role="status">正在连接 NOA…</p>
 </main>
 <script type="module">
@@ -38,8 +38,11 @@ function resultData(result) {
   const structured = result?.structuredContent;
   const text = result?.content?.find(item => item.type === 'text')?.text;
   const fallback = !structured && text ? JSON.parse(text) : null;
-  if (result?.isError || structured?.ok === false || fallback?.ok === false)
-    throw new Error(structured?.message ?? fallback?.message ?? 'NOA 调用失败');
+  if (result?.isError || structured?.ok === false || fallback?.ok === false) {
+    const error = new Error(structured?.message ?? fallback?.message ?? 'NOA 调用失败');
+    error.businessRejected = structured?.ok === false || fallback?.ok === false;
+    throw error;
+  }
   return structured ?? fallback?.data;
 }
 
@@ -98,13 +101,15 @@ function render(data) {
   panel.replaceChildren(fragment);
   actions.replaceChildren();
   if (!historical) {
+    // The projection list contains asset action ids, not MCP tool ids. Never
+    // let a shared actionId authorize a different declared action/params pair.
     const intents = (data.asset.actions ?? []).filter(intent =>
-      !allowedActions || allowedActions.has(intent.id) || allowedActions.has(intent.actionId));
+      !allowedActions || (typeof intent.id === 'string' && allowedActions.has(intent.id)));
     for (const intent of intents) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = intent.label || intent.id;
-      button.addEventListener('click', () => run(intent));
+      button.addEventListener('click', () => executeAction(intent));
       actions.append(button);
     }
     if (!intents.length && allowedActions && allowedActions.size === 0) {
@@ -118,6 +123,8 @@ function render(data) {
 }
 
 function updateControls() {
+  // Refresh is a read-only recovery path: it must not require an execution
+  // revision and never replays a business action.
   refresh.disabled = busy || !scope || historical;
   for (const button of actions.querySelectorAll('button')) button.disabled = busy || !Number.isSafeInteger(revision);
 }
@@ -127,28 +134,46 @@ async function view(receiptId) {
   return resultData(await app.callServerTool({name:'ui_view',arguments:args}));
 }
 
-async function run(intent) {
+async function refreshView() {
+  if (busy || !scope) return;
+  busy = true;
+  updateControls();
+  try {
+    render(await view());
+  } catch (error) {
+    status.textContent = '刷新失败：' + String(error?.message ?? error);
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+async function executeAction(intent) {
+  // A cleared revision means the last submission result is unknown. Business
+  // execution stays blocked, while the explicit refresh button remains usable.
   if (busy || historical || !scope || !Number.isSafeInteger(revision)) return;
   busy = true;
   updateControls();
   let committedRevision;
   try {
-    if (!intent) render(await view());
-    else {
-      const { campaignId, worldlineId } = scope;
-      const args = {campaignId, worldlineId, actionId:intent.actionId, params:intent.params ?? {},
-        expectedRevision:revision, idempotencyKey:'mcp-ui-' + crypto.randomUUID()};
-      status.textContent = '正在执行操作…';
-      const result = resultData(await app.callServerTool({name:'action_execute',arguments:args}));
-      if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
-        throw new Error('操作未返回有效的权威回执');
-      committedRevision = result.receipt.appliedRevision;
-      render(await view(result.receipt.id));
-    }
+    const { campaignId, worldlineId } = scope;
+    const args = {campaignId, worldlineId, actionId:intent.actionId, params:intent.params ?? {},
+      expectedRevision:revision, idempotencyKey:'mcp-ui-' + crypto.randomUUID()};
+    status.textContent = '正在执行操作…';
+    const result = resultData(await app.callServerTool({name:'action_execute',arguments:args}));
+    if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
+      throw new Error('操作未返回有效的权威回执');
+    committedRevision = result.receipt.appliedRevision;
+    render(await view(result.receipt.id));
   } catch (error) {
-    if (intent) revision = undefined;
-    const prefix = committedRevision === undefined ? '操作未确认' : '已提交 R' + committedRevision + '，刷新失败';
-    status.textContent = (intent ? prefix : '刷新失败') + '：' + String(error?.message ?? error);
+    const prefix = committedRevision !== undefined
+      ? '已提交 R' + committedRevision + '，刷新失败'
+      : (error?.businessRejected ? '操作被拒绝' : '操作未确认');
+    status.textContent = prefix + '：' + String(error?.message ?? error);
+    // A failed submission leaves the authoritative revision unconfirmed —
+    // including after a receipt, where a retry could duplicate the action.
+    // Block all business execution until a read-only refresh restores state.
+    revision = undefined;
   } finally {
     busy = false;
     updateControls();
@@ -166,7 +191,7 @@ app.ontoolresult = result => {
   try { render(resultData(result)); }
   catch (error) { status.textContent = String(error?.message ?? error); }
 };
-refresh.addEventListener('click', () => run());
+refresh.addEventListener('click', refreshView);
 try { await app.connect(); }
 catch (error) { status.textContent = 'NOA 连接失败：' + String(error?.message ?? error); }
 </script>

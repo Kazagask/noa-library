@@ -274,25 +274,14 @@ test('MAPP-07 dynamic host binds authoritative state, filters legal intents and 
     },
     receiptId: 'receipt-1', revision: 7
   } };
-  const calls: any[] = [];
-  let mode: 'success' | 'failure' = 'success';
-  let appInstance: any;
-  class App {
-    ontoolinput?: (value: any) => void;
-    ontoolresult?: (value: any) => void;
-    constructor() { appInstance = this; }
-    async connect() {
-      this.ontoolinput?.({ arguments: scope });
-      this.ontoolresult?.(viewResult);
-    }
-    async callServerTool(call: any) {
-      calls.push(call);
-      if (call.name === 'ui_view') return viewResult;
-      if (call.name === 'action_execute' && mode === 'failure')
-        return { structuredContent: { ok: false, code: 'invalid_arguments', message: '目标英雄已不在候选池' } };
-      return { structuredContent: { receipt: { id: 'receipt-2', appliedRevision: 8 } } };
-    }
-  }
+  const body = script.replace(/^import .+;\n/m, '');
+  const makeView = (availableActions?: string[], actions = viewResult.structuredContent.asset.actions) => {
+    const view = JSON.parse(JSON.stringify(viewResult));
+    view.structuredContent.asset.actions = JSON.parse(JSON.stringify(actions));
+    if (availableActions === undefined) delete view.structuredContent.viewData.data.availableActions;
+    else view.structuredContent.viewData.data.availableActions = availableActions;
+    return view;
+  };
   const makeElement = (tag: string): any => ({
     tagName: tag.toUpperCase(), localName: tag, textContent: '', children: [], childNodes: [],
     style: { getPropertyValue: () => '', setProperty: () => {} },
@@ -306,38 +295,116 @@ test('MAPP-07 dynamic host binds authoritative state, filters legal intents and 
       return selector === 'button' ? this.children.filter((child: any) => child.tagName === 'BUTTON') : [];
     }
   });
-  const elements: Record<string, any> = {
-    panel: makeElement('div'), actions: makeElement('div'),
-    refresh: makeElement('button'), status: makeElement('p')
-  };
-  const document = {
-    getElementById: (id: string) => elements[id],
-    createElement: makeElement,
-    createDocumentFragment: () => makeElement('fragment')
-  };
-  const body = script.replace(/^import .+;\n/m, '');
-  await runInNewContext(`(async () => {${body}})()`, {
-    App, document, crypto: { randomUUID: () => 'ui-test-key' },
-    Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+
+  async function mount(view: any, handlers: { action?: (call: any) => any; read?: (call: any) => any } = {}) {
+    const calls: any[] = [];
+    let appInstance: any;
+    class App {
+      ontoolinput?: (value: any) => void;
+      ontoolresult?: (value: any) => void;
+      constructor() { appInstance = this; }
+      async connect() {
+        this.ontoolinput?.({ arguments: scope });
+        this.ontoolresult?.(view);
+      }
+      async callServerTool(call: any) {
+        calls.push(call);
+        if (call.name === 'ui_view') return handlers.read ? handlers.read(call) : view;
+        if (call.name === 'action_execute') return handlers.action
+          ? handlers.action(call)
+          : { structuredContent: { receipt: { id: 'receipt-2', appliedRevision: 8 } } };
+        return view;
+      }
+    }
+    const elements: Record<string, any> = {
+      panel: makeElement('div'), actions: makeElement('div'),
+      refresh: makeElement('button'), status: makeElement('p')
+    };
+    const document = {
+      getElementById: (id: string) => elements[id],
+      createElement: makeElement,
+      createDocumentFragment: () => makeElement('fragment')
+    };
+    await runInNewContext(`(async () => {${body}})()`, {
+      App, document, crypto: { randomUUID: () => 'ui-test-key' },
+      Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+    });
+    return {
+      calls, elements,
+      pushResult: (next: any) => appInstance.ontoolresult(next),
+      buttons: () => elements.actions.querySelectorAll('button'),
+      refresh: () => elements.refresh.handlers.click()
+    };
+  }
+
+  // availableActions only names asset.actions[].id. A shared actionId must not
+  // authorize a second intent with different params; final legality stays with
+  // the Program via action_execute.
+  const ids = await mount(makeView(['ban.legal']));
+  assert.deepEqual(ids.buttons().map((button: any) => button.textContent), ['禁用可禁英雄'], '只展示权威投影允许的 asset action id');
+  const sharedId = await mount(makeView(['gods.bp.choose'])); // projection names the tool id, never an asset id
+  assert.equal(sharedId.buttons().length, 0, '共享 actionId 不得放行任何不同参数的 intent');
+  const compat = await mount(makeView(undefined));
+  assert.deepEqual(compat.buttons().map((button: any) => button.textContent),
+    ['禁用可禁英雄', '禁用已禁英雄'], '未提供列表时保持兼容，展示全部声明的操作');
+  const empty = await mount(makeView([]));
+  assert.equal(empty.buttons().length, 0, '空数组表示没有任何可执行操作');
+  assert.equal(empty.elements.actions.children[0]?.textContent, '当前没有可执行操作');
+
+  // Case 1: explicit business rejection — no submission was confirmed.
+  const rejected = await mount(makeView(['ban.legal']), {
+    action: () => ({ structuredContent: { ok: false, code: 'invalid_arguments', message: '目标英雄已不在候选池' } })
   });
-
-  const buttons = elements.actions.querySelectorAll('button');
-  assert.deepEqual(buttons.map((button: any) => button.textContent), ['禁用可禁英雄'], '只展示权威投影允许的操作');
-
-  mode = 'failure';
-  await buttons[0].handlers.click();
-  const execute = calls.find((call: any) => call.name === 'action_execute');
+  await rejected.buttons()[0].handlers.click();
+  const execute = rejected.calls.find((call: any) => call.name === 'action_execute');
   assert.ok(execute, '必须经官方 Bridge 调用 action_execute');
   assert.equal(execute.arguments.actionId, 'gods.bp.choose');
   assert.deepEqual(execute.arguments.params, { heroId: 'legal-hero', side: 'blue' });
   assert.equal(execute.arguments.expectedRevision, 7);
   assert.equal(execute.arguments.idempotencyKey, 'mcp-ui-ui-test-key');
-  assert.match(elements.status.textContent, /目标英雄已不在候选池/, '业务错误必须以可读文本展示');
-  assert.equal(calls.filter((call: any) => call.name === 'ui_view').length, 0, '失败后不得伪造成功刷新');
+  assert.match(rejected.elements.status.textContent, /操作被拒绝.*目标英雄已不在候选池/, '业务拒绝必须以可读文本展示');
+  assert.equal(rejected.calls.filter((call: any) => call.name === 'ui_view').length, 0, '失败后不得伪造成功刷新');
+  assert.equal(rejected.buttons()[0].disabled, true, 'revision 未确认时禁止继续执行业务操作');
+  assert.equal(rejected.elements.refresh.disabled, false, '业务失败后仍允许只读刷新');
+  await rejected.refresh();
+  assert.equal(rejected.calls.filter((call: any) => call.name === 'action_execute').length, 1, '只读刷新不得重复执行 Action');
+  assert.equal(rejected.calls.filter((call: any) => call.name === 'ui_view').length, 1, '刷新入口重新读取权威状态');
+  assert.equal(rejected.buttons()[0].disabled, false, '权威状态恢复后可再次执行');
 
-  mode = 'success';
-  appInstance.ontoolresult(viewResult);
-  const retry = elements.actions.querySelectorAll('button')[0];
-  await retry.handlers.click();
-  assert.equal(calls.filter((call: any) => call.name === 'ui_view').length, 1, '成功后必须按回执刷新权威视图');
+  // Case 2: submission result unknown — never auto-repeat a possible commit.
+  const unknown = await mount(makeView(['ban.legal']), {
+    action: () => { throw new Error('提交结果未知'); }
+  });
+  await unknown.buttons()[0].handlers.click();
+  assert.match(unknown.elements.status.textContent, /操作未确认.*提交结果未知/);
+  assert.equal(unknown.buttons()[0].disabled, true);
+  assert.equal(unknown.elements.refresh.disabled, false);
+  await unknown.refresh();
+  assert.equal(unknown.calls.filter((call: any) => call.name === 'action_execute').length, 1, '结果未知时禁止重复提交');
+  assert.equal(unknown.calls.filter((call: any) => call.name === 'ui_view').length, 1, '结果未知时允许恢复性只读刷新');
+
+  // Case 3: committed but post-submit refresh failed — receipt exists, but a
+  // retry could duplicate the business effect; only a read may recover.
+  let readFails = true;
+  const committed = await mount(makeView(['ban.legal']), {
+    read: () => { if (readFails) throw new Error('权威视图读取失败'); return makeView(['ban.legal']); }
+  });
+  await committed.buttons()[0].handlers.click();
+  assert.match(committed.elements.status.textContent, /已提交 R8，刷新失败.*权威视图读取失败/);
+  assert.equal(committed.buttons()[0].disabled, true, '已提交但刷新失败时禁止重复执行');
+  assert.equal(committed.elements.refresh.disabled, false);
+  readFails = false;
+  await committed.refresh();
+  assert.equal(committed.calls.filter((call: any) => call.name === 'action_execute').length, 1, '已提交的 Action 不得自动重复');
+  assert.equal(committed.calls.filter((call: any) => call.name === 'ui_view').length, 2, '刷新失败后可再次只读恢复');
+  assert.equal(committed.buttons()[0].disabled, false);
+
+  // Success path still adjudicates through the Program/tool, not the host.
+  const success = await mount(makeView(['ban.legal']), {
+    read: () => { const view = makeView(['ban.legal']); view.structuredContent.revision = 8; return view; }
+  });
+  await success.buttons()[0].handlers.click();
+  const refreshCall = success.calls.find((call: any) => call.name === 'ui_view');
+  assert.equal(refreshCall.arguments.receiptId, 'receipt-2', '成功后必须按回执刷新权威视图');
+  assert.match(success.elements.status.textContent, /权威版本 R8/);
 });
