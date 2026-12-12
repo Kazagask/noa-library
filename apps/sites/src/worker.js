@@ -1,4 +1,5 @@
 import './shared-hash.ts';
+import { createMcpHandler, ProtocolError, Server } from '@modelcontextprotocol/server';
 import { productionMaintenance } from './production-maintenance.js';
 import { repairSave, verifyRepair } from './repair.js';
 import { fail } from '../../../packages/core/shared.ts';
@@ -30,6 +31,36 @@ const toolResult = result => ({
   structuredContent: result.ok ? (result.data ?? null) : {ok:false,code:result.code,message:result.message},
   isError:!result.ok
 });
+const modernMcpVersion = '2026-07-28';
+const protocolVersionKey = 'io.modelcontextprotocol/protocolVersion';
+
+async function callMcpTool(env, owner, params) {
+  return toolResult(await executeTool(env, owner, params));
+}
+
+async function modernMcp(request, message, env, owner) {
+  const handler = createMcpHandler(() => {
+    const server = new Server({name:'noa-library',version:release}, {capabilities:MCP_APP_SERVER_CAPABILITIES});
+    server.setRequestHandler('tools/list', () => ({tools:decorateMcpAppTools(tools,env)}));
+    server.setRequestHandler('resources/list', () => listMcpAppResources(env));
+    server.setRequestHandler('resources/read', ({params}) => {
+      const resource = readMcpAppResource(params.uri, env);
+      if (!resource) throw new ProtocolError(-32602, '未知 MCP App 资源');
+      return resource;
+    });
+    server.setRequestHandler('tools/call', ({params}) => {
+      if (!owner) throw new ProtocolError(-32001, '需要经过 Sites 验证的调用者身份');
+      return callMcpTool(env,owner,params);
+    });
+    return server;
+  }, {responseMode:'json'});
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('Accept', 'application/json, text/event-stream');
+  const response = await handler.fetch(new Request(request, {headers:requestHeaders}), {parsedBody:message});
+  const responseHeaders = new Headers(response.headers);
+  for (const [name, value] of Object.entries(headers)) responseHeaders.set(name, value);
+  return new Response(response.body, {status:response.status, headers:responseHeaders});
+}
 
 async function payload(request) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) throw new VaultError('invalid_content_type','需要 application/json',415);
@@ -53,10 +84,12 @@ async function payload(request) {
 
 async function mcp(request,env,owner) {
   let message;
-  try { message = await payload(request); }
+  try { message = await payload(request.clone()); }
   catch(error) { return rpcError(null,-32700,error.message); }
   const {id=null,method,params} = message ?? {};
   if (message?.jsonrpc !== '2.0' || typeof method !== 'string') return rpcError(id,-32600,'无效的 JSON-RPC 请求');
+  if (request.headers.get('MCP-Protocol-Version') === modernMcpVersion || params?._meta?.[protocolVersionKey] !== undefined)
+    return modernMcp(request,message,env,owner);
   if (method==='server/discover') return rpc(id,{supportedVersions:['2026-07-28'],capabilities:MCP_APP_SERVER_CAPABILITIES});
   if (method==='initialize') return rpc(id,{protocolVersion:'2026-07-28',capabilities:MCP_APP_SERVER_CAPABILITIES,serverInfo:{name:'noa-library',version:release}});
   if (method==='notifications/initialized') return new Response(null,{status:202,headers});
@@ -69,7 +102,7 @@ async function mcp(request,env,owner) {
   }
   if (method!=='tools/call') return rpcError(id,-32601,'未知方法');
   if (!owner) return rpcError(id,-32001,'需要经过 Sites 验证的调用者身份');
-  return rpc(id,toolResult(await executeTool(env,owner,params)));
+  return rpc(id,await callMcpTool(env,owner,params));
 }
 
 /** Applying recovery owns the target D1: never let business reads initialize V2 DEMO data. */

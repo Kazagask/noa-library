@@ -30,9 +30,20 @@ async function setup(envExtras: Record<string, string> = {}) {
   await promoteV3AndActivate(db, OWNER, document, { frozen: false });
   const env = { DB: db, NOA_REPAIR_OWNER: OWNER, ...envExtras };
   let id = 0;
-  const rpc = async (method: string, params: Record<string, any> = {}, caller: string | null = OWNER) => {
+  const rpc = async (method: string, params: Record<string, any> = {}, caller: string | null = OWNER, modern = false) => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (caller) headers['oai-authenticated-user-id'] = caller;
+    if (modern) {
+      headers['mcp-protocol-version'] = '2026-07-28';
+      headers['mcp-method'] = method;
+      if (method === 'resources/read') headers['mcp-name'] = params.uri;
+      if (method === 'tools/call') headers['mcp-name'] = params.name;
+      params = { ...params, _meta: {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientInfo': { name: 'noa-test', version: '1' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      } };
+    }
     const request = new Request('https://sites.local/mcp', {
       method: 'POST', headers,
       body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params })
@@ -69,6 +80,28 @@ test('MAPP-01 official MCP Apps resource contract is advertised', async t => {
 
   const unknown = await s.rpc('resources/read', { uri: 'ui://noa/host/v0.html' }, null);
   assert.equal(unknown.error.code, -32602);
+});
+
+test('MAPP-06 SDK v2 preserves resource bytes, tool contracts and owner checks', async t => {
+  const s = await setup({ NOA_MCP_APP_RESOURCE_URI: STATIC_URI });
+  t.after(s.close);
+
+  const discovery = await s.rpc('server/discover', {}, null, true);
+  assert.ok(discovery.result.supportedVersions.includes('2026-07-28'));
+  const modern = await s.rpc('tools/list', {}, null, true);
+  const legacy = await s.rpc('tools/list', {}, null);
+  assert.deepEqual(modern.result.tools, legacy.result.tools);
+  const read = await s.rpc('resources/read', { uri: STATIC_URI }, null, true);
+  const baseline = await s.rpc('resources/read', { uri: STATIC_URI }, null);
+  assert.deepEqual(read.result.contents, baseline.result.contents);
+  assert.ok(read.result.resultType);
+  assert.ok(read.result._meta);
+  const call = { name: 'campaign_list', arguments: {} };
+  const denied = await s.rpc('tools/call', call, null, true);
+  assert.equal(denied.error.code, -32001);
+  const allowed = await s.rpc('tools/call', call, OWNER, true);
+  assert.equal(allowed.result.isError, false);
+  assert.ok(allowed.result.structuredContent.active);
 });
 
 test('MAPP-02 ui bridge metadata and structured tool results are exposed', async t => {
