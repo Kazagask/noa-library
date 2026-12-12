@@ -15,9 +15,9 @@ import worker from '../apps/sites/src/worker.js';
 const SITES = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'sites');
 const OWNER = 'v4-mcp-apps-owner';
 const RESOURCE_URI = 'ui://noa/host/v1.html';
-const STATIC_URI = 'ui://noa/experiment/static/v1.html';
-const STATIC_DOMAIN_URI = 'ui://noa/experiment/static-domain/v1.html';
-const CONTROL_URI = 'ui://noa/experiment/control/v1.html';
+const STATIC_URI = 'ui://noa/experiment/static/v2.html';
+const STATIC_DOMAIN_URI = 'ui://noa/experiment/static-domain/v2.html';
+const CONTROL_URI = 'ui://noa/experiment/control/v2.html';
 const MIME_TYPE = 'text/html;profile=mcp-app';
 const TEST_APP_DOMAIN = 'https://noa-app.example.test';
 

@@ -17,7 +17,7 @@ mkdirSync(dist, { recursive: true });
 
 const uiSdk = await build({
   absWorkingDir: sites,
-  stdin: {contents: 'export { App } from "@modelcontextprotocol/ext-apps"', resolveDir: sites},
+  stdin: {contents: 'export { App } from "noa-apps-ui"', resolveDir: sites},
   bundle: true, write: false, format: 'iife', globalName: 'NoaMcpAppSdk',
   platform: 'browser', target: 'es2022', minify: true
 });

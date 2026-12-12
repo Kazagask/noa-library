@@ -16,9 +16,9 @@ export const MCP_APP_CDN_ORIGIN = 'https://esm.sh';
 // experiment. They are registered in addition to the existing host resource;
 // no business tool or host implementation is bound to them.
 export const MCP_APP_EXPERIMENT_URIS = Object.freeze({
-  static: 'ui://noa/experiment/static/v1.html',
-  staticDomain: 'ui://noa/experiment/static-domain/v1.html',
-  control: 'ui://noa/experiment/control/v1.html'
+  static: 'ui://noa/experiment/static/v2.html',
+  staticDomain: 'ui://noa/experiment/static-domain/v2.html',
+  control: 'ui://noa/experiment/control/v2.html'
 });
 export const MCP_APP_DOMAIN_ENV = 'NOA_MCP_APP_DOMAIN';
 
