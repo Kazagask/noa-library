@@ -1,6 +1,6 @@
 // UI assets contain presentation data only. The host renders allowlisted
 // markup and converts declared intents into existing MCP tool calls.
-export function dynamicMcpAppHtml(appImport) {
+export function dynamicMcpAppHtml(appImport, timing = false) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -33,6 +33,20 @@ let scope;
 let revision;
 let busy = false;
 let historical = false;
+
+// NOA-V4-REVIEW-010B: opt-in elapsed-time markers only. No authority state,
+// business decision, tool argument or DOM binding is changed by these calls.
+const __noaTiming = ${timing ? 'true' : 'false'};
+const __noaPerf = [];
+const noaClock = () => globalThis.performance?.now?.() ?? Date.now();
+function noaMark(label, detail) {
+  if (!__noaTiming) return null;
+  const entry = { label, at: noaClock(), detail: detail ?? null };
+  __noaPerf.push(entry);
+  try { console.info('NOA_TIMING', JSON.stringify(entry)); } catch (_) {}
+  globalThis.__noaPerf = __noaPerf;
+  return entry.at;
+}
 
 function resultData(result) {
   const structured = result?.structuredContent;
@@ -109,7 +123,7 @@ function render(data) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = intent.label || intent.id;
-      button.addEventListener('click', () => executeAction(intent));
+      button.addEventListener('click', () => executeAction(intent, noaMark('ui.click', { actionId: intent.actionId })));
       actions.append(button);
     }
     if (!intents.length && allowedActions && allowedActions.size === 0) {
@@ -131,11 +145,15 @@ function updateControls() {
 
 async function view(receiptId) {
   const args = receiptId ? { ...scope, receiptId } : scope;
-  return resultData(await app.callServerTool({name:'ui_view',arguments:args}));
+  noaMark('mcp.ui_view.request', { receiptId: receiptId ?? null });
+  const result = await app.callServerTool({name:'ui_view',arguments:args});
+  noaMark('mcp.ui_view.response', { receiptId: receiptId ?? null });
+  return resultData(result);
 }
 
 async function refreshView() {
   if (busy || !scope) return;
+  const clickAt = noaMark('ui.refresh.click');
   busy = true;
   updateControls();
   try {
@@ -145,10 +163,12 @@ async function refreshView() {
   } finally {
     busy = false;
     updateControls();
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
   }
 }
 
-async function executeAction(intent) {
+async function executeAction(intent, clickAt = null) {
+  noaMark('bridge.submit', { actionId: intent.actionId });
   // A cleared revision means the last submission result is unknown. Business
   // execution stays blocked, while the explicit refresh button remains usable.
   if (busy || historical || !scope || !Number.isSafeInteger(revision)) return;
@@ -160,11 +180,15 @@ async function executeAction(intent) {
     const args = {campaignId, worldlineId, actionId:intent.actionId, params:intent.params ?? {},
       expectedRevision:revision, idempotencyKey:'mcp-ui-' + crypto.randomUUID()};
     status.textContent = '正在执行操作…';
-    const result = resultData(await app.callServerTool({name:'action_execute',arguments:args}));
+    noaMark('mcp.action_execute.request', { actionId: intent.actionId });
+    const rawResult = await app.callServerTool({name:'action_execute',arguments:args});
+    noaMark('mcp.action_execute.response', { actionId: intent.actionId });
+    const result = resultData(rawResult);
     if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
       throw new Error('操作未返回有效的权威回执');
     committedRevision = result.receipt.appliedRevision;
     render(await view(result.receipt.id));
+    noaMark('ui.render.done', { revision: committedRevision });
   } catch (error) {
     const prefix = committedRevision !== undefined
       ? '已提交 R' + committedRevision + '，刷新失败'
@@ -177,10 +201,12 @@ async function executeAction(intent) {
   } finally {
     busy = false;
     updateControls();
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
   }
 }
 
 app.ontoolinput = ({arguments: args}) => {
+  noaMark('host.tool_input');
   historical = Boolean(args?.receiptId);
   if (args?.campaignId && args?.worldlineId && args?.surface) {
     const { campaignId, worldlineId, surface } = args;
@@ -188,6 +214,7 @@ app.ontoolinput = ({arguments: args}) => {
   }
 };
 app.ontoolresult = result => {
+  noaMark('host.tool_result');
   try { render(resultData(result)); }
   catch (error) { status.textContent = String(error?.message ?? error); }
 };

@@ -233,9 +233,20 @@ async function executeTool(env,owner,params) {
       if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='action_execute') {
         // REVIEW-010A benchmark hook: an isolated harness may pass a profile
-        // sink through env. Production deployments never set this field.
-        const profileOptions = env.NOA_ACTION_PROFILE ? { profile: env.NOA_ACTION_PROFILE } : {};
-        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...profileOptions, authority: actionAuthority });
+        // sink through env. REVIEW-010B additionally allows an isolated
+        // deployment to request a fresh per-call profile in the response.
+        // Production deployments never set these fields.
+        const harnessProfile = env.NOA_ACTION_PROFILE && typeof env.NOA_ACTION_PROFILE === 'object'
+          ? env.NOA_ACTION_PROFILE : null;
+        const responseProfile = env.NOA_ACTION_PROFILE_RESPONSE === '1'
+          || env.NOA_ACTION_PROFILE_RESPONSE === 'true'
+          || env.NOA_ACTION_PROFILE_RESPONSE === true;
+        const profile = responseProfile ? {} : harnessProfile;
+        const clock = () => globalThis.performance?.now?.() ?? Date.now();
+        const started = profile ? clock() : 0;
+        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...(profile ? { profile } : {}), authority: actionAuthority });
+        if (profile) profile.workerTotal = clock() - started;
+        if (result.ok && profile) return ok(withRelease({ ...result.data, profile: { ...profile } }));
         return result.ok?ok(withRelease(result.data)):result;
       }
       if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }

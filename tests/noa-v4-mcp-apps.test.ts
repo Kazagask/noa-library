@@ -841,3 +841,49 @@ test('MAPP-16 interactive bridge requests pass real MCP tool argument validation
     surface: PROBE_SURFACE, receiptId: receipt.id });
   assert.equal(historical.data.asset.version, 1, '历史资产绑定保持可读');
 });
+
+test('MAPP-17 opt-in timing is observable without changing authority or tool contracts', async t => {
+  const s = await setup({ NOA_UI_TIMING: '1', NOA_ACTION_PROFILE_RESPONSE: '1' }, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const bundle = probeBundle();
+  for (const result of [
+    await callTool('action_manage', { op: 'publishProgram', campaignId: PROBE_CAMPAIGN, program: bundle.program }),
+    await callTool('action_manage', { op: 'activateProgram', campaignId: PROBE_CAMPAIGN, programId: bundle.program.programId, version: bundle.program.version }),
+    await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset: bundle.assetV1 }),
+    await callTool('action_manage', { op: 'activateAsset', campaignId: PROBE_CAMPAIGN, assetId: bundle.assetV1.assetId, version: bundle.assetV1.version, surface: bundle.assetV1.surface }),
+    await callTool('action_manage', { op: 'publishConfig', campaignId: PROBE_CAMPAIGN, config: bundle.configV1 }),
+    await callTool('action_manage', { op: 'activateConfig', campaignId: PROBE_CAMPAIGN, actionId: bundle.configV1.actionId, version: bundle.configV1.version })
+  ]) assert.equal(result.ok, true, JSON.stringify(result));
+
+  const before = (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.revision;
+  const executed = await callTool('action_execute', {
+    campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, actionId: PROBE_ACTION,
+    params: { note: '010B timing', tag: 'MID', budget: 40 },
+    expectedRevision: before, idempotencyKey: 'mcp-ui-010b-timing'
+  });
+  assert.equal(executed.ok, true, JSON.stringify(executed));
+  assert.equal(executed.data.receipt.appliedRevision, before + 1);
+  assert.equal((await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.revision, before + 1);
+  assert.equal((await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.state.rng.cursor, 0);
+  assert.ok(executed.data.profile, 'opt-in profile must be returned for isolated timing');
+  assert.equal(Number.isFinite(executed.data.profile.workerTotal), true);
+  for (const label of ['validation', 'authorityCheck', 'idempotencyCheck', 'configLoad', 'dependentReads',
+    'programTotal', 'effectsApply', 'projectionAndResponseBuild', 'stateDiffStage', 'd1Commit', 'responseFinalize']) {
+    assert.equal(typeof executed.data.profile[label], 'number', `${label} must be measured`);
+  }
+
+  const html = (await s.rpc('resources/read', { uri: DYNAMIC_URI }, null)).result.contents[0].text;
+  assert.match(html, /const __noaTiming = true;/);
+  assert.match(html, /NOA_TIMING/);
+  assert.match(html, /ui\.click/);
+  assert.match(html, /ui\.actionable/);
+
+  const plain = await setup();
+  t.after(plain.close);
+  const plainHtml = (await plain.rpc('resources/read', { uri: DYNAMIC_URI }, null)).result.contents[0].text;
+  assert.match(plainHtml, /const __noaTiming = false;/);
+});
