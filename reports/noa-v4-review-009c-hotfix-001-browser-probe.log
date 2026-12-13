@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "engine": "local Chrome headless (not the authenticated ChatGPT host)",
+  "assertions": [
+    {
+      "version": 1,
+      "domBytes": 34452,
+      "checks": [
+        "/交互式 UI 探针 · V1/",
+        "/本地状态：搜索=火 位置=MID 滑块=75/",
+        "/cards=1/",
+        "/选中=不知火舞/"
+      ],
+      "state": "cards=1 state=本地状态：搜索=火 位置=MID 滑块=75 点击=1 选中=不知火舞 权威计数=1 receiptScope=null"
+    },
+    {
+      "version": 2,
+      "domBytes": 35766,
+      "checks": [
+        "/V2 · 网格候选/",
+        "/命中 1/",
+        "/V2 本地状态：搜索=火 位置=MID 滑块=75/",
+        "/cards=1/"
+      ],
+      "state": "cards=1 state=V2 本地状态：搜索=火 位置=MID 滑块=75 点击=1 选中=不知火舞 权威计数=2 receiptScope=null"
+    }
+  ],
+  "note": "V1/V2 assets are published business assets delivered through ui_view structuredContent; no Worker source changed between runs."
+}

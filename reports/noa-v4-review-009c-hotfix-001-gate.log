@@ -1,0 +1,41 @@
+Branch: feature/noa-v4-isolation
+Hotfix commit: e61ce490bb860f5283d7009e14e9ae7177dd1943
+Baseline: 553ad57f5a2f8edadc4ba3ae59f21c25d3bf521b (REVIEW-009B)
+Command: NOA_GATE_COMMIT=e61ce490bb860f5283d7009e14e9ae7177dd1943 NOA_GATE_TIMEOUT_MS=1200000 node scripts/test-gate.mjs
+Result: PASS (exit 0)
+
+Checks:
+  tests          true
+  skipped        true
+  worktreeClean  true
+  commitMatch    true
+  smoke          true
+  build          true
+  boundary       true
+  typecheck      true
+
+Tests: 346 pass / 0 fail / 0 skipped (672755 ms)
+Smoke: true
+Build: true
+Boundary: true
+Typecheck: true (localErrors 0, baselineErrors 6)
+Declared commit matches tested commit: true
+
+Additional verification:
+  node --test tests/noa-v4-mcp-apps.test.ts -> MAPP-01..16 pass (16/16)
+  node scripts/noa-v4-review-009a-browser-probe.mjs -> V1 + V2 real-Chrome engine probe pass
+  node apps/sites/scripts/build.mjs deterministic build -> ok
+    apps/sites/dist/server/index.js        sha256 d419e9aeb134d950eda09a2cb9d393c4a460809491cccd3c066191281356fa63
+    apps/sites/dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+
+Hotfix verification:
+  createProbeBridge.submit() now builds action_execute arguments explicitly;
+  surface/receiptId remain confined to ui_view.
+  MAPP-16 routes Bridge-generated calls through real MCP tools/call and the
+  registry validator. Negative control re-injecting surface is rejected as
+  invalid_arguments with "$.surface: 不允许的字段"; the Bridge request passes.
+  PROBE009A historical V1/V2 assets, RNG cursor 0 and revision CAS are unchanged.
+
+Scope: no server-side schema widening, no V3 kernel change, no Action SDK refactor,
+no Bridge redesign, no production deployment. Production HOLD. Authenticated host
+clicks remain NOA/user handoff after Sites redeploys the isolated environment.
