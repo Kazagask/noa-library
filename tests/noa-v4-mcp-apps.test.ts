@@ -881,6 +881,10 @@ test('MAPP-17 opt-in timing is observable without changing authority or tool con
   assert.match(html, /NOA_TIMING/);
   assert.match(html, /ui\.click/);
   assert.match(html, /ui\.actionable/);
+  const interactiveHtml = (await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null)).result.contents[0].text;
+  assert.match(interactiveHtml, /const __noaTiming = true;/);
+  assert.match(interactiveHtml, /ui\.click/);
+  assert.match(interactiveHtml, /ui\.actionable/);
 
   const plain = await setup();
   t.after(plain.close);

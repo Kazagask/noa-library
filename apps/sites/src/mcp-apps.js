@@ -226,7 +226,7 @@ export function listMcpAppResources(env) {
 export function readMcpAppResource(uri, env) {
   const uiTiming = env?.NOA_UI_TIMING === '1' || env?.NOA_UI_TIMING === 'true' || env?.NOA_UI_TIMING === true;
   if (uri === MCP_APP_DYNAMIC_URI) return contents(uri, dynamicMcpAppHtml(appImport, uiTiming), resourceMeta);
-  if (uri === MCP_APP_INTERACTIVE_URI) return contents(uri, interactiveMcpAppHtml(appImport), resourceMeta);
+  if (uri === MCP_APP_INTERACTIVE_URI) return contents(uri, interactiveMcpAppHtml(appImport, uiTiming), resourceMeta);
   if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);

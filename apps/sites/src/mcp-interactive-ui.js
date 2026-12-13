@@ -14,7 +14,7 @@
  */
 export const INTERACTIVE_HOST_URI = 'ui://noa/host/v3.html';
 
-export function interactiveMcpAppHtml(appImport) {
+export function interactiveMcpAppHtml(appImport, timing = false) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -47,6 +47,21 @@ const fragmentRefresh = document.getElementById('fragment-refresh');
 const receiptEl = document.getElementById('probe-receipt');
 let mountedKey = null;
 
+// NOA-V4-REVIEW-010B: opt-in elapsed-time markers only. No authority state,
+// business decision, tool argument or DOM binding is changed by these calls.
+const __noaTiming = ${timing ? 'true' : 'false'};
+const __noaPerf = [];
+const noaClock = () => globalThis.performance?.now?.() ?? Date.now();
+function noaMark(label, detail) {
+  if (!__noaTiming) return null;
+  const entry = { label, at: noaClock(), detail: detail ?? null };
+  __noaPerf.push(entry);
+  try { console.info('NOA_TIMING', JSON.stringify(entry)); } catch (_) {}
+  globalThis.__noaPerf = __noaPerf;
+  return entry.at;
+}
+globalThis.noaMark = noaMark;
+
 /* bridge:start */
 function unwrap(result) {
   const structured = result?.structuredContent;
@@ -59,6 +74,9 @@ function unwrap(result) {
   }
   return structured ?? fallback?.data;
 }
+
+// Extractable bridge region must stay self-contained for contract tests.
+const markBridge = globalThis.noaMark ?? (() => null);
 
 // Authoritative values never leave the host by reference. JSON clone keeps the
 // asset unable to mutate controller state through data()/read()/submit() results.
@@ -125,7 +143,9 @@ function createProbeBridge(app, notify, showReceipt) {
     const args = historical && historicalReceiptId
       ? { ...locked, receiptId: historicalReceiptId }
       : { ...locked };
+    markBridge('mcp.ui_view.request', { historical: Boolean(args.receiptId) });
     const data = unwrap(await app.callServerTool({ name: 'ui_view', arguments: args }));
+    markBridge('mcp.ui_view.response', { historical: Boolean(args.receiptId) });
     applyView(data);
     return snapshot(data);
   }
@@ -161,14 +181,18 @@ function createProbeBridge(app, notify, showReceipt) {
     // of an Action that may already have been accepted.
     revision = undefined;
     try {
+      markBridge('mcp.action_execute.request', { actionId });
       const result = unwrap(await app.callServerTool({ name: 'action_execute', arguments: args }));
+      markBridge('mcp.action_execute.response', { actionId });
       const receipt = result?.receipt;
       if (!receipt?.id || !Number.isSafeInteger(receipt.appliedRevision))
         throw new Error('操作未返回有效的权威回执');
       if (showReceipt) showReceipt(snapshot(receipt));
+      markBridge('mcp.ui_view.request', { receiptId: receipt.id });
       const refreshed = unwrap(await app.callServerTool({
         name: 'ui_view', arguments: { ...locked, receiptId: receipt.id }
       }));
+      markBridge('mcp.ui_view.response', { receiptId: receipt.id });
       applyView(refreshed);
       return snapshot(receipt);
     } catch (error) {
@@ -280,7 +304,7 @@ function renderFragment(data) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = intent.label || intent.id;
-      button.addEventListener('click', () => executeFragment(intent));
+      button.addEventListener('click', () => executeFragment(intent, noaMark('ui.click', { actionId: intent.actionId })));
       toolbar.append(button);
     }
     if (!intents.length && allowed && allowed.size === 0) {
@@ -296,19 +320,23 @@ function renderFragment(data) {
 }
 async function refreshFragment() {
   if (fragmentBusy || !fragmentScope || fragmentHistorical) return;
+  const clickAt = noaMark('ui.refresh.click');
   fragmentBusy = true;
   fragmentRefresh.disabled = true;
   try {
+    noaMark('mcp.ui_view.request');
     renderFragment(unwrap(await app.callServerTool({ name: 'ui_view', arguments: fragmentScope })));
+    noaMark('mcp.ui_view.response');
   } catch (error) {
     setFragmentStatus({ revision: fragmentRevision ?? '?', asset: { version: '?' } });
     statusEl.textContent = '静态面板刷新失败：' + String(error?.message ?? error);
   } finally {
     fragmentBusy = false;
     fragmentRefresh.disabled = !fragmentScope || fragmentHistorical;
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
   }
 }
-async function executeFragment(intent) {
+async function executeFragment(intent, clickAt = null) {
   if (fragmentBusy || fragmentHistorical || !fragmentScope || !Number.isSafeInteger(fragmentRevision)) return;
   fragmentBusy = true;
   fragmentRefresh.disabled = true;
@@ -317,14 +345,19 @@ async function executeFragment(intent) {
     const args = { campaignId: fragmentScope.campaignId, worldlineId: fragmentScope.worldlineId,
       actionId: intent.actionId, params: intent.params ?? {}, expectedRevision: fragmentRevision,
       idempotencyKey: 'mcp-ui-' + crypto.randomUUID() };
+    noaMark('mcp.action_execute.request', { actionId: intent.actionId });
     const result = unwrap(await app.callServerTool({ name: 'action_execute', arguments: args }));
+    noaMark('mcp.action_execute.response', { actionId: intent.actionId });
     if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
       throw new Error('操作未返回有效的权威回执');
     committedRevision = result.receipt.appliedRevision;
+    noaMark('mcp.ui_view.request', { receiptId: result.receipt.id });
     const refreshed = unwrap(await app.callServerTool({
       name: 'ui_view', arguments: { ...fragmentScope, receiptId: result.receipt.id }
     }));
+    noaMark('mcp.ui_view.response', { receiptId: result.receipt.id });
     renderFragment(refreshed);
+    noaMark('ui.render.done', { revision: committedRevision });
   } catch (error) {
     const prefix = committedRevision !== undefined
       ? '已提交 R' + committedRevision + '，刷新失败'
@@ -334,6 +367,7 @@ async function executeFragment(intent) {
   } finally {
     fragmentBusy = false;
     fragmentRefresh.disabled = !fragmentScope || fragmentHistorical;
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
   }
 }
 fragmentRefresh.addEventListener('click', refreshFragment);
@@ -420,6 +454,7 @@ const controller = createProbeBridge(app, applyData, receipt => {
 });
 const assetBridge = createAssetBridge(controller);
 app.ontoolinput = ({ arguments: args }) => {
+  noaMark('host.tool_input');
   controller.setScope(args);
   if (args?.campaignId && args?.worldlineId && args?.surface) fragmentScope = {
     campaignId: args.campaignId, worldlineId: args.worldlineId, surface: args.surface
@@ -427,6 +462,7 @@ app.ontoolinput = ({ arguments: args }) => {
   fragmentHistorical = Boolean(args?.receiptId);
 };
 app.ontoolresult = result => {
+  noaMark('host.tool_result');
   try {
     const data = unwrap(result);
     if (data?.asset?.format === 'html-fragment') renderFragment(data);
