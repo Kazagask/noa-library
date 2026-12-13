@@ -1,0 +1,286 @@
+{
+  "label": "baseline",
+  "commit": "4057cbb015a8001b30cd31fb01b5c9fe07b7bb03",
+  "iterations": 24,
+  "workload": {
+    "campaign": "PERF010A",
+    "worldline": "wl-perf",
+    "light": {
+      "rngBudget": 0,
+      "maxEffects": 1,
+      "stateComponents": 191
+    },
+    "settlement": {
+      "rngBudget": 16,
+      "maxEffects": 31,
+      "stateComponents": 191
+    },
+    "note": "Synthetic isolated benchmark Programs; no GODS business asset or live save is used."
+  },
+  "finalRevision": 59,
+  "cases": {
+    "coldLight": {
+      "ms": 33.911599999999964,
+      "profile": {
+        "validation": 0.05509999999998172,
+        "authorityCheck": 0.06310000000001992,
+        "idempotencyCheck": 0.11429999999995744,
+        "configLoad": 0.13160000000004857,
+        "uiAssetLoad": 0.031899999999950523,
+        "programLoad": 0.03520000000003165,
+        "revisionRead": 0.11349999999998772,
+        "stateRebuild": 0.711400000000026,
+        "quickjsLoad": 17.626100000000008,
+        "runtimeContext": 2.4319999999999595,
+        "hostBindings": 4.52170000000001,
+        "programEvalAndExecution": 2.516399999999976,
+        "vmOutputValidation": 0.009700000000009368,
+        "vmTeardown": 0.4574000000000069,
+        "programTotal": 27.903099999999995,
+        "programOutputGuard": 0.00909999999998945,
+        "effectsApply": 0.3897000000000048,
+        "projectionAndResponseBuild": 0.4078999999999837,
+        "stateDiffStage": 0.6422000000000025,
+        "d1Commit": 2.2635999999999967,
+        "responseFinalize": 0.013700000000028467
+      },
+      "db": {
+        "prepare": 34,
+        "reads": 17,
+        "batch": 1,
+        "batchStatements": 17,
+        "sqlMs": {
+          "noa_authority_pointer": 0.08060000000006085,
+          "noa_v3_index": 0.0584999999999809,
+          "noa_v3_revision": 0.021199999999964803,
+          "noa_v3_tx": 0.03690000000000282,
+          "noa_v3_component": 0.11570000000000391,
+          "noa_v3_collection_item": 0.27120000000002165,
+          "noa_v3_head": 0.06090000000000373
+        },
+        "batchMs": 2.237700000000018,
+        "readTables": {
+          "noa_authority_pointer": 3,
+          "noa_v3_index": 4,
+          "noa_v3_revision": 1,
+          "noa_v3_tx": 2,
+          "noa_v3_component": 1,
+          "noa_v3_collection_item": 5,
+          "noa_v3_head": 1
+        },
+        "batchTables": {
+          "noa_authority_pointer": 1,
+          "noa_v3_head": 1,
+          "noa_v3_cas_guard": 2,
+          "noa_v3_index": 1,
+          "noa_v3_rng": 1,
+          "noa_v3_event": 1,
+          "noa_v3_tx": 1,
+          "noa_v3_revision": 1,
+          "noa_v3_component": 8
+        }
+      },
+      "responseBytes": 8335
+    },
+    "light": {
+      "count": 24,
+      "p50Ms": 3.7393999999999323,
+      "p95Ms": 6.246499999999969,
+      "minMs": 3.1966999999999643,
+      "maxMs": 6.479600000000005,
+      "avgResponseBytes": 8359.416666666666,
+      "first": {
+        "ms": 5.0172999999999774,
+        "profile": {
+          "validation": 0.02630000000004884,
+          "authorityCheck": 0.043299999999987904,
+          "idempotencyCheck": 0.039199999999993906,
+          "configLoad": 0.08589999999998099,
+          "uiAssetLoad": 0.03700000000003456,
+          "programLoad": 0.031999999999982265,
+          "revisionRead": 0.02569999999997208,
+          "stateRebuild": 0.5932000000000244,
+          "quickjsLoad": 0.004800000000045657,
+          "runtimeContext": 0.22449999999997772,
+          "hostBindings": 0.09669999999999845,
+          "programEvalAndExecution": 0.25729999999998654,
+          "vmOutputValidation": 0.006799999999998363,
+          "vmTeardown": 0.10599999999999454,
+          "programTotal": 0.8018000000000143,
+          "programOutputGuard": 0.004599999999982174,
+          "effectsApply": 0.1472999999999729,
+          "projectionAndResponseBuild": 0.21630000000004657,
+          "stateDiffStage": 0.4937999999999647,
+          "d1Commit": 1.9315000000000282,
+          "responseFinalize": 0.007799999999974716
+        },
+        "db": {
+          "prepare": 34,
+          "reads": 17,
+          "batch": 1,
+          "batchStatements": 17,
+          "sqlMs": {
+            "noa_authority_pointer": 0.06609999999994898,
+            "noa_v3_index": 0.05450000000007549,
+            "noa_v3_revision": 0.013800000000003365,
+            "noa_v3_tx": 0.024400000000014188,
+            "noa_v3_component": 0.10750000000001592,
+            "noa_v3_collection_item": 0.16190000000005966,
+            "noa_v3_head": 0.03260000000000218
+          },
+          "batchMs": 1.9140999999999622,
+          "readTables": {
+            "noa_authority_pointer": 3,
+            "noa_v3_index": 4,
+            "noa_v3_revision": 1,
+            "noa_v3_tx": 2,
+            "noa_v3_component": 1,
+            "noa_v3_collection_item": 5,
+            "noa_v3_head": 1
+          },
+          "batchTables": {
+            "noa_authority_pointer": 1,
+            "noa_v3_head": 1,
+            "noa_v3_cas_guard": 2,
+            "noa_v3_index": 1,
+            "noa_v3_rng": 1,
+            "noa_v3_event": 1,
+            "noa_v3_tx": 1,
+            "noa_v3_revision": 1,
+            "noa_v3_component": 8
+          }
+        }
+      },
+      "avgProfileMs": {
+        "validation": 0.00575000000002035,
+        "authorityCheck": 0.02824166666666154,
+        "idempotencyCheck": 0.036254166666663444,
+        "configLoad": 0.07834583333332053,
+        "uiAssetLoad": 0.03068333333334768,
+        "programLoad": 0.04090833333332474,
+        "revisionRead": 0.024812499999998277,
+        "stateRebuild": 0.6759041666666784,
+        "quickjsLoad": 0.0022208333333348187,
+        "runtimeContext": 0.2012999999999868,
+        "hostBindings": 0.06731250000002358,
+        "programEvalAndExecution": 0.2094499999999826,
+        "vmOutputValidation": 0.0047583333333302376,
+        "vmTeardown": 0.08565416666667384,
+        "programTotal": 0.6062583333333222,
+        "programOutputGuard": 0.003079166666670593,
+        "effectsApply": 0.15067083333333167,
+        "projectionAndResponseBuild": 0.13071250000000845,
+        "stateDiffStage": 0.5150708333333256,
+        "d1Commit": 1.4181708333333394,
+        "responseFinalize": 0.007929166666661066
+      },
+      "avgDb": {
+        "prepare": 34.00000000000001,
+        "reads": 17.000000000000004,
+        "batch": 0.9999999999999996,
+        "batchStatements": 17.000000000000004,
+        "batchMs": 1.4042708333333305
+      }
+    },
+    "settlement": {
+      "count": 24,
+      "p50Ms": 4.571699999999964,
+      "p95Ms": 5.262699999999995,
+      "minMs": 4.3105999999999085,
+      "maxMs": 6.7029999999999745,
+      "avgResponseBytes": 27781.833333333332,
+      "first": {
+        "ms": 5.262699999999995,
+        "profile": {
+          "validation": 0.0027000000000043656,
+          "authorityCheck": 0.021299999999996544,
+          "idempotencyCheck": 0.026300000000105683,
+          "configLoad": 0.062399999999911415,
+          "uiAssetLoad": 0.022699999999986176,
+          "programLoad": 0.02400000000000091,
+          "revisionRead": 0.021900000000073305,
+          "stateRebuild": 0.5331999999999653,
+          "quickjsLoad": 0.002000000000066393,
+          "runtimeContext": 0.14709999999990941,
+          "hostBindings": 0.04450000000008458,
+          "programEvalAndExecution": 1.465599999999995,
+          "vmOutputValidation": 0.01639999999997599,
+          "vmTeardown": 0.08229999999991833,
+          "programTotal": 1.7813999999999623,
+          "programOutputGuard": 0.005200000000058935,
+          "effectsApply": 0.22550000000001091,
+          "projectionAndResponseBuild": 0.25940000000002783,
+          "stateDiffStage": 0.5747000000000071,
+          "d1Commit": 1.1446999999999434,
+          "responseFinalize": 0.011799999999993815
+        },
+        "db": {
+          "prepare": 35,
+          "reads": 17,
+          "batch": 1,
+          "batchStatements": 18,
+          "sqlMs": {
+            "noa_authority_pointer": 0.05489999999997508,
+            "noa_v3_index": 0.04530000000022483,
+            "noa_v3_revision": 0.012799999999970169,
+            "noa_v3_tx": 0.01859999999987849,
+            "noa_v3_component": 0.1349999999999909,
+            "noa_v3_collection_item": 0.143399999999815,
+            "noa_v3_head": 0.03499999999996817
+          },
+          "batchMs": 1.1314000000000988,
+          "readTables": {
+            "noa_authority_pointer": 3,
+            "noa_v3_index": 4,
+            "noa_v3_revision": 1,
+            "noa_v3_tx": 2,
+            "noa_v3_component": 1,
+            "noa_v3_collection_item": 5,
+            "noa_v3_head": 1
+          },
+          "batchTables": {
+            "noa_authority_pointer": 1,
+            "noa_v3_head": 1,
+            "noa_v3_cas_guard": 2,
+            "noa_v3_index": 1,
+            "noa_v3_rng": 1,
+            "noa_v3_event": 1,
+            "noa_v3_tx": 1,
+            "noa_v3_revision": 1,
+            "noa_v3_component": 9
+          }
+        }
+      },
+      "avgProfileMs": {
+        "validation": 0.0028499999999998713,
+        "authorityCheck": 0.02156249999999223,
+        "idempotencyCheck": 0.02776250000002752,
+        "configLoad": 0.07127916666665139,
+        "uiAssetLoad": 0.028074999999996447,
+        "programLoad": 0.02580000000000382,
+        "revisionRead": 0.020329166666670062,
+        "stateRebuild": 0.5413333333333222,
+        "quickjsLoad": 0.0015374999999930121,
+        "runtimeContext": 0.14527083333333243,
+        "hostBindings": 0.05234583333332902,
+        "programEvalAndExecution": 0.9917458333333542,
+        "vmOutputValidation": 0.01937499999998238,
+        "vmTeardown": 0.08077499999999797,
+        "programTotal": 1.3153000000000123,
+        "programOutputGuard": 0.0032874999999847887,
+        "effectsApply": 0.19647500000000187,
+        "projectionAndResponseBuild": 0.21536666666667278,
+        "stateDiffStage": 0.506316666666668,
+        "d1Commit": 1.2182624999999945,
+        "responseFinalize": 0.006875000000003221
+      },
+      "avgDb": {
+        "prepare": 34.99999999999999,
+        "reads": 17.000000000000004,
+        "batch": 0.9999999999999996,
+        "batchStatements": 18,
+        "batchMs": 1.2052083333333599
+      }
+    }
+  }
+}

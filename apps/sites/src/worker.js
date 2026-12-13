@@ -12,7 +12,7 @@ import { verifyDemo } from './diagnostics.js';
 import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats } from './storage-v2.js';
 import { isQaId, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, uiViewV3, worldlineManageToolV3 } from './storage-v3.js';
+import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -186,7 +186,12 @@ async function executeTool(env,owner,params) {
     }
     // V2.2：常规 event_commit / event_receipt / session_recover / bootstrap 使用增量内核，
     // 不再 inflate/flatten 整个 Vault。
-    if (await hasV3(env.DB,vaultOwner)) {
+    // action_execute needs the authority snapshot for its atomic fence anyway;
+    // reuse the same value for the Worker gate instead of reading the pointer
+    // twice more. Other tools keep the original hasV3 fallback semantics.
+    const actionAuthority = name==='action_execute' ? await readAuthoritySnapshot(env.DB,vaultOwner) : null;
+    const v3Active = actionAuthority ? actionAuthority.target === 'v3' : await hasV3(env.DB,vaultOwner);
+    if (v3Active) {
       // Generic matrix-driven default deny: unlisted/rejected tools, admin scope
       // and every authority write are gated here, not by a tool-name blacklist.
       const matrix = AUTHORITY_MATRIX[name];
@@ -196,7 +201,9 @@ async function executeTool(env,owner,params) {
       // Persona is a global domain, not a Campaign/Worldline resource; its own
       // personaId/expectedRevision contract is validated by the adapter.
       if (matrix.access === 'write' && name !== 'persona_update' && name !== 'action_manage' && name !== 'worldline_manage' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
-      const frozen = await authorityFrozen(env.DB,vaultOwner);
+      const frozen = actionAuthority
+        ? actionAuthority.target === 'v3' && Number(actionAuthority.frozen) === 1
+        : await authorityFrozen(env.DB,vaultOwner);
       if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
       // write and must be explicitly authorized while frozen.
@@ -224,7 +231,13 @@ async function executeTool(env,owner,params) {
       if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='action_execute') { const result=await actionExecuteV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='action_execute') {
+        // REVIEW-010A benchmark hook: an isolated harness may pass a profile
+        // sink through env. Production deployments never set this field.
+        const profileOptions = env.NOA_ACTION_PROFILE ? { profile: env.NOA_ACTION_PROFILE } : {};
+        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...profileOptions, authority: actionAuthority });
+        return result.ok?ok(withRelease(result.data)):result;
+      }
       if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='worldline_manage') { const result=await worldlineManageToolV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }

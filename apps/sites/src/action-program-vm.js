@@ -9,6 +9,16 @@ const DEFAULT_VM_LIMITS = Object.freeze({
   maxSingleValueBytes: 16 * 1024
 });
 
+// Opt-in benchmark hooks. Normal action_execute calls pass no profile object,
+// so the hot path does not pay for performance instrumentation.
+const profileClock = () => globalThis.performance?.now?.() ?? Date.now();
+function markProfile(profile, label, started) {
+  if (!profile) return started;
+  const at = profileClock();
+  profile[label] = (profile[label] ?? 0) + at - started;
+  return at;
+}
+
 let quickjsPromise;
 
 const nodeHost = () => typeof process !== 'undefined' && Boolean(process.versions?.node)
@@ -37,10 +47,13 @@ async function loadQuickJS() {
   return quickjsPromise;
 }
 
-function drawAt(seed, cursor) {
-  const rng = mulberry32(seed);
-  for (let i = 0; i < cursor; i++) rng();
-  return Math.floor(rng() * 100) + 1;
+// A single deterministic generator advances once per draw. The old helper
+// replayed mulberry32 from seed for every draw, making RNG cost grow with the
+// cursor. Advancing to the starting cursor once preserves the exact sequence.
+function drawGenerator(seed, startCursor) {
+  const next = mulberry32(seed);
+  for (let i = 0; i < startCursor; i++) next();
+  return () => Math.floor(next() * 100) + 1;
 }
 
 const jsonHandle = (context, value) => context.unwrapResult(
@@ -65,16 +78,20 @@ function evalProgram(context, code) {
  * The program receives only a bounded JSON view, host-owned RNG and an emit
  * function. It never sees the database, network, environment or host globals.
  */
-export async function runActionProgram({ source, params, stateView, rngSeed, rngCursor, rngBudget, now, limits = {} }) {
+export async function runActionProgram({ source, params, stateView, rngSeed, rngCursor, rngBudget, now, limits = {}, profile = null }) {
   const effective = { ...DEFAULT_VM_LIMITS, ...limits };
+  let mark = profile ? profileClock() : 0;
   const vm = await loadQuickJS();
+  mark = markProfile(profile, 'quickjsLoad', mark);
   const runtime = vm.newRuntime();
   runtime.setMemoryLimit(effective.memoryBytes);
   runtime.setMaxStackSize(effective.stackBytes);
   let cycles = 0;
   runtime.setInterruptHandler(() => ++cycles > effective.maxCycles);
   const context = runtime.newContext();
+  mark = markProfile(profile, 'runtimeContext', mark);
   const draws = [];
+  const nextDrawValue = drawGenerator(rngSeed, rngCursor);
   const effects = [];
   let ctx;
   let rng;
@@ -92,7 +109,7 @@ export async function runActionProgram({ source, params, stateView, rngSeed, rng
     draw = context.newFunction('draw', () => {
       if (draws.length >= rngBudget) throw new Error('rng_budget_exceeded');
       const cursor = rngCursor + draws.length;
-      const value = drawAt(rngSeed, cursor);
+      const value = nextDrawValue();
       draws.push({ cursor, value });
       return context.newNumber(value);
     });
@@ -100,6 +117,7 @@ export async function runActionProgram({ source, params, stateView, rngSeed, rng
     context.setProp(ctx, 'rng', rng);
     context.setProp(ctx, 'emit', emit);
     context.setProp(context.global, 'ctx', ctx);
+    mark = markProfile(profile, 'hostBindings', mark);
 
     const prelude = [
       'try { delete globalThis.Date; } catch (e) {}',
@@ -117,6 +135,7 @@ export async function runActionProgram({ source, params, stateView, rngSeed, rng
       'globalThis.noaAction.run(ctx)'
     ].join('\n');
     const output = evalProgram(context, code);
+    mark = markProfile(profile, 'programEvalAndExecution', mark);
     const outputBytes = JSON.stringify(output ?? null).length;
     if (outputBytes > effective.maxOutputBytes) throw new Error('program_output_too_large');
     if (!isObject(output)) throw new Error('program_output_must_be_object');
@@ -124,13 +143,16 @@ export async function runActionProgram({ source, params, stateView, rngSeed, rng
     for (const effect of effects) {
       if (JSON.stringify(effect ?? null).length > effective.maxSingleValueBytes) throw new Error('effect_value_too_large');
     }
+    mark = markProfile(profile, 'vmOutputValidation', mark);
     return { output, effects, draws, nextCursor: rngCursor + draws.length, cycles };
   } finally {
+    const disposeStart = profile ? profileClock() : 0;
     draw?.dispose();
     emit?.dispose();
     rng?.dispose();
     ctx?.dispose();
     context.dispose();
     runtime.dispose();
+    markProfile(profile, 'vmTeardown', disposeStart);
   }
 }

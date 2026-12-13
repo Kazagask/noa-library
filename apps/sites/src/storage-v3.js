@@ -15,6 +15,16 @@ import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-
 // There is no caller-supplied identity map any more.
 const cognitionAllows = (knownBy, viewer) => knownByAllows(knownBy, viewer);
 
+// Opt-in timing for NOA-V4-REVIEW-010A. actionExecuteV3 only receives a profile
+// object from the dedicated benchmark harness; ordinary tool calls skip it.
+const profileClock = () => globalThis.performance?.now?.() ?? Date.now();
+function markProfile(profile, label, started) {
+  if (!profile) return started;
+  const at = profileClock();
+  profile[label] = (profile[label] ?? 0) + at - started;
+  return at;
+}
+
 /**
  * V2.2 增量存储内核。
  * 常规 event_commit 只读取 revision、state/working、约束关系、幂等/事件回执索引；
@@ -565,6 +575,11 @@ export async function authorityFrozen(db, owner) {
   return pointer?.target === 'v3' && Number(pointer.frozen) === 1;
 }
 
+/** One authority snapshot can serve the Worker gate and the storage fence. */
+export async function readAuthoritySnapshot(db, owner) {
+  return q(db, 'SELECT target,frozen,v3_generation,updated_at FROM noa_authority_pointer WHERE owner_id=?', owner).first();
+}
+
 /** Atomic authority-domain fence for ordinary business writes. */
 const authorityFenceStatement = (db, owner, authority) => q(db, `INSERT INTO noa_v3_cas_guard SELECT
   (SELECT count(*) FROM noa_authority_pointer
@@ -581,8 +596,8 @@ const authorityChanged = async (db, owner, expected) => {
 };
 
 /** Storage-level authority guard: direct adapter calls cannot bypass the Worker. */
-async function writableAuthority(db, owner) {
-  const pointer = await q(db, 'SELECT target,frozen,v3_generation,updated_at FROM noa_authority_pointer WHERE owner_id=?', owner).first();
+async function writableAuthority(db, owner, snapshot = null) {
+  const pointer = snapshot ?? await q(db, 'SELECT target,frozen,v3_generation,updated_at FROM noa_authority_pointer WHERE owner_id=?', owner).first();
   if (!pointer || pointer.target !== 'v3') return { failure: fail('authority_not_v3', '当前不在 V3 权威，禁止权威写入') };
   if (Number(pointer.frozen) === 1) return { failure: fail('authority_frozen', 'V3 权威已冻结，禁止权威写入') };
   return { pointer, statement: authorityFenceStatement(db, owner, pointer) };
@@ -3512,9 +3527,33 @@ async function readUiAssetForManage(db, owner, campaignId, input) {
   return ok({ asset, active, activeKey, campaignId, readOnly: true });
 }
 
+// Published program/asset versions are immutable and always digest-verified.
+// A small LRU avoids repeating those point reads on hot action_execute calls.
+// The digest is part of the key, so a republished version can never collide.
+const V4_IMMUTABLE_REF_CACHE_LIMIT = 64;
+const v4ImmutableRefCache = new Map();
+async function cachedImmutableRef(key, load) {
+  const hit = v4ImmutableRefCache.get(key);
+  if (hit) {
+    v4ImmutableRefCache.delete(key);
+    v4ImmutableRefCache.set(key, hit);
+    return hit;
+  }
+  const value = await load();
+  if (!value?.failure) {
+    v4ImmutableRefCache.set(key, value);
+    while (v4ImmutableRefCache.size > V4_IMMUTABLE_REF_CACHE_LIMIT)
+      v4ImmutableRefCache.delete(v4ImmutableRefCache.keys().next().value);
+  }
+  return value;
+}
+
 /** An Action definition may only reference an immutable asset in the same Campaign scope. */
 async function resolveActionUiAsset(db, owner, campaignId, config) {
   const { assetId, assetVersion, surface, assetDigest } = config.ui;
+  return cachedImmutableRef(
+    `asset|${owner}|${campaignId}|${assetId}|${assetVersion}|${surface}|${assetDigest}`,
+    async () => {
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
     owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, assetId, assetVersion)).first();
   if (!row) return { failure: fail('ui_asset_ref_missing', 'Action 引用的 UI 资产版本不存在') };
@@ -3525,12 +3564,17 @@ async function resolveActionUiAsset(db, owner, campaignId, config) {
   if (asset.digest !== assetDigest)
     return { failure: fail('ui_asset_digest_mismatch', 'Action 引用的 UI 资产摘要不一致') };
   return { asset };
+    }
+  );
 }
 
 /** A program-based Action may only reference an immutable program in the same Campaign scope. */
 async function resolveActionProgram(db, owner, campaignId, config) {
   if (config.rule?.kind !== V4_ACTION_PROGRAM_KIND) return { program: null };
   const { programId, version, digest } = config.rule.program;
+  return cachedImmutableRef(
+    `program|${owner}|${campaignId}|${programId}|${version}|${digest}`,
+    async () => {
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
     owner, V4_INDEX.actionProgram, v4IndexKey(campaignId, programId, version)).first();
   if (!row) return { failure: fail('action_program_missing', 'Action 引用的 Program 版本不存在') };
@@ -3539,6 +3583,8 @@ async function resolveActionProgram(db, owner, campaignId, config) {
   if (program.programId !== programId || program.version !== version || program.digest !== digest)
     return { failure: fail('action_program_mismatch', 'Action 引用的 Program 身份或摘要不一致') };
   return { program };
+    }
+  );
 }
 
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
@@ -3752,7 +3798,9 @@ async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
  * split: RNG cursor, state delta, event, receipt and UI binding are committed
  * in the same D1 batch under the V3 authority fence and scope CAS.
  */
-export async function actionExecuteV3(db, owner, input) {
+export async function actionExecuteV3(db, owner, input, options = {}) {
+  const profile = options.profile ?? null;
+  let mark = profile ? profileClock() : 0;
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
   const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
@@ -3764,9 +3812,11 @@ export async function actionExecuteV3(db, owner, input) {
   if (input.actorId !== undefined && !v4Id(input.actorId, 64))
     return fail('invalid_arguments', 'actorId 无效');
   if (!isObject(input.params)) return fail('invalid_arguments', 'params 必须是对象');
+  mark = markProfile(profile, 'validation', mark);
 
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, options.authority ?? null);
   if (authority.failure) return authority.failure;
+  mark = markProfile(profile, 'authorityCheck', mark);
   const { campaignId, worldlineId, actionId, idempotencyKey, params } = input;
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
@@ -3778,23 +3828,36 @@ export async function actionExecuteV3(db, owner, input) {
     if (conflict) return conflict;
     return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
   }
+  mark = markProfile(profile, 'idempotencyCheck', mark);
 
   const resolved = await resolveActiveActionConfig(db, owner, campaignId, actionId);
   if (resolved.failure) return resolved.failure;
   const config = resolved.config;
-  const reference = await resolveActionUiAsset(db, owner, campaignId, config);
+  mark = markProfile(profile, 'configLoad', mark);
+  // These reads have no data dependency on one another. On D1 they can overlap;
+  // error precedence is still applied in the original order below.
+  const timedRead = async (label, load) => {
+    const started = profile ? profileClock() : 0;
+    const value = await load();
+    markProfile(profile, label, started);
+    return value;
+  };
+  const [reference, programReference, revisionRow, state] = await Promise.all([
+    timedRead('uiAssetLoad', () => resolveActionUiAsset(db, owner, campaignId, config)),
+    timedRead('programLoad', () => resolveActionProgram(db, owner, campaignId, config)),
+    timedRead('revisionRead', () => q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()),
+    timedRead('stateRebuild', () => stateFromComponents(db, owner, { campaignId, worldlineId }))
+  ]);
+  mark = markProfile(profile, 'dependentReads', mark);
   if (reference.failure) return reference.failure;
-  const programReference = await resolveActionProgram(db, owner, campaignId, config);
   if (programReference.failure) return programReference.failure;
   if (config.rule.kind !== V4_ACTION_PROGRAM_KIND)
     return fail('unsupported_rule_kind', '历史内置规则已退役，请迁移为 Action Program');
   const paramsFailure = validateProgramInput(params, config.rule.params);
   if (paramsFailure) return paramsFailure;
-  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
   if (!revisionRow) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (revisionRow.revision !== input.expectedRevision)
     return fail('revision_conflict', 'revision 不匹配', { actual: revisionRow.revision });
-  const state = await stateFromComponents(db, owner, { campaignId, worldlineId });
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
   // owner is only the authenticated storage owner. The acting RPG character is
@@ -3804,21 +3867,27 @@ export async function actionExecuteV3(db, owner, input) {
   const matchId = null; // kept in receipt/projection shape for historical readers
   const limits = { ...(config.rule.limits ?? {}) };
   if (limits.maxEffects === undefined) limits.maxEffects = 32;
+  // The Program receives a detached projection. applyProgramEffects clones the
+  // authoritative state, so the same snapshot is also the exact "before" side
+  // of the receipt delta; recomputing it was pure duplicate work.
+  const stateView = v4ProjectState(state, config.rule.stateScope.reads);
   let vm;
   try {
     vm = await runActionProgram({
       source: programReference.program.source,
       params,
-      stateView: v4ProjectState(state, config.rule.stateScope.reads),
+      stateView,
       rngSeed: state.rng.seed,
       rngCursor: state.rng.cursor,
       rngBudget: limits.rngBudget ?? 0,
       now: new Date().toISOString(),
-      limits
+      limits,
+      profile
     });
   } catch (error) {
     return fail('program_execution_failed', String(error?.message ?? error));
   }
+  mark = markProfile(profile, 'programTotal', mark);
   const output = vm.output;
   if (!isObject(output)) return fail('invalid_arguments', 'Action Program 输出无效');
   const extrasKeys = ['receipt', 'projection', 'event', 'result'];
@@ -3826,15 +3895,17 @@ export async function actionExecuteV3(db, owner, input) {
     if (output[key] !== undefined && (!isObject(output[key]) || JSON.stringify(output[key]).length > 16 * 1024))
       return fail('invalid_arguments', `Action Program ${key} 输出必须是 bounded object`);
   }
+  mark = markProfile(profile, 'programOutputGuard', mark);
   const applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
   if (applied.failure) return applied.failure;
+  mark = markProfile(profile, 'effectsApply', mark);
   const nextState = applied.nextState;
   nextState.rng.cursor = vm.nextCursor;
   nextState.revision = state.revision + 1;
   nextState.updatedAt = new Date().toISOString();
   const firstRoll = vm.draws[0];
   const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
-  const previousMatch = v4ProjectState(state, config.rule.stateScope.reads);
+  const previousMatch = stateView;
   const program = { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest };
   const nextMatch = { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes), program, result: output.projection ?? null };
   const outcome = typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED';
@@ -3880,6 +3951,7 @@ export async function actionExecuteV3(db, owner, input) {
     ...eventExtras
   };
   const result = { event, roll, outcome, projection, revision: nextState.revision, ...resultExtras };
+  mark = markProfile(profile, 'projectionAndResponseBuild', mark);
   const txBody = { receipt, result, fingerprint };
   const statements = [
     authority.statement,
@@ -3899,6 +3971,7 @@ export async function actionExecuteV3(db, owner, input) {
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }),
     batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);
+  mark = markProfile(profile, 'stateDiffStage', mark);
   try { await db.batch(statements); }
   catch (error) {
     if (String(error?.message ?? '').includes('CHECK constraint failed: success=1')) {
@@ -3915,7 +3988,10 @@ export async function actionExecuteV3(db, owner, input) {
     }
     throw error;
   }
-  return ok({ ...result, receipt });
+  mark = markProfile(profile, 'd1Commit', mark);
+  const response = ok({ ...result, receipt });
+  markProfile(profile, 'responseFinalize', mark);
+  return response;
 }
 
 /** Read-only UI projection. First cut is GM/owner scoped; it never writes state or RNG. */
