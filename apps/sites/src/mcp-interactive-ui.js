@@ -146,7 +146,17 @@ function createProbeBridge(app, notify, showReceipt) {
       clean[key] = value;
     }
     const idempotencyKey = 'mcp-ui-' + crypto.randomUUID();
-    const args = { ...locked, actionId, params: clean, expectedRevision: revision, idempotencyKey };
+    // action_execute and ui_view have different schemas. Only ui_view accepts
+    // surface/receiptId; passing the full locked scope here is rejected by the
+    // real MCP tool validator. Build this request explicitly from action fields.
+    const args = {
+      campaignId: locked.campaignId,
+      worldlineId: locked.worldlineId,
+      actionId,
+      params: clean,
+      expectedRevision: revision,
+      idempotencyKey
+    };
     // A failed or unconfirmed submission clears revision: no automatic replay
     // of an Action that may already have been accepted.
     revision = undefined;

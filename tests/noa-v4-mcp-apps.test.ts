@@ -748,3 +748,96 @@ test('MAPP-15 html-fragment assets still publish, bind and read under interactiv
   const denied = await callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: 'probe.legacy' });
   assert.equal(denied.ok, false, '未绑定 Action 的 surface 仍按既有契约拒绝');
 });
+
+test('MAPP-16 interactive bridge requests pass real MCP tool argument validation', async t => {
+  const s = await setup({}, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const publish = async (config: any, asset: any, program: any) => {
+    for (const result of [
+      await callTool('action_manage', { op: 'publishProgram', campaignId: PROBE_CAMPAIGN, program }),
+      await callTool('action_manage', { op: 'activateProgram', campaignId: PROBE_CAMPAIGN, programId: program.programId, version: program.version }),
+      await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset }),
+      await callTool('action_manage', { op: 'activateAsset', campaignId: PROBE_CAMPAIGN, assetId: asset.assetId, version: asset.version, surface: asset.surface }),
+      await callTool('action_manage', { op: 'publishConfig', campaignId: PROBE_CAMPAIGN, config }),
+      await callTool('action_manage', { op: 'activateConfig', campaignId: PROBE_CAMPAIGN, actionId: config.actionId, version: config.version })
+    ]) assert.equal(result.ok, true, JSON.stringify(result));
+  };
+  const bundle = probeBundle();
+  // Keep both historical asset versions present in the isolated probe data.
+  await publish(bundle.configV1, bundle.assetV1, bundle.program);
+  const publishV2 = await callTool('action_manage', {
+    op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset: bundle.assetV2
+  });
+  assert.equal(publishV2.ok, true, JSON.stringify(publishV2));
+  // ui_view only binds after a committed Action. Seed one through the real
+  // tool so the Bridge starts from the same projection the host would receive.
+  const seedRevision = (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.revision;
+  const seed = await callTool('action_execute', {
+    campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, actionId: PROBE_ACTION,
+    params: { note: '真人验收基线', tag: 'MID', budget: 40 },
+    expectedRevision: seedRevision, idempotencyKey: 'mcp-ui-seed'
+  });
+  assert.equal(seed.ok, true, JSON.stringify(seed));
+  const revision = seed.data.receipt.appliedRevision;
+
+  const resourceRead = await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null);
+  const html = resourceRead.result.contents[0].text;
+  const region = html.match(/\/\* bridge:start \*\/([\s\S]*?)\/\* bridge:end \*\//)?.[1];
+  assert.ok(region, '必须能提取真实宿主 Bridge 进行端到端契约验证');
+  const createBridge = runInNewContext('(function () {\n' + region
+    + '\nreturn { createProbeBridge, createAssetBridge };\n})()',
+    { crypto: { randomUUID: () => 'unit-key' } });
+
+  // The Bridge must not be tested only against a permissive mock: every call
+  // goes through the real MCP tools/call handler and its registry validator.
+  const calls: any[] = [];
+  const realApp = { async callServerTool(call: any) {
+    calls.push(call);
+    const response = await s.rpc('tools/call', { name: call.name, arguments: call.arguments });
+    if (response.error) throw new Error(JSON.stringify(response.error));
+    return response.result;
+  } };
+  const controller = createBridge.createProbeBridge(realApp, null, null);
+  const bridge = createBridge.createAssetBridge(controller);
+  controller.setScope({ campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE });
+
+  const initial = await bridge.read();
+  assert.equal(initial.asset.version, 1, '真实 ui_view 必须保留历史 V1 资产投影');
+
+  // Negative control: the exact regression reported by INFRA-001 v31 must be
+  // rejected by the unchanged server validator, not silently accepted.
+  const rejected = await s.rpc('tools/call', { name: 'action_execute', arguments: {
+    campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, actionId: PROBE_ACTION,
+    params: { note: '回归探针', tag: 'MID', budget: 40 }, expectedRevision: revision,
+    idempotencyKey: 'mcp-ui-negative-surface', surface: PROBE_SURFACE
+  } });
+  assert.equal(rejected.result.isError, true);
+  assert.equal(rejected.result.structuredContent.code, 'invalid_arguments');
+  const rejectedPayload = JSON.parse(rejected.result.content[0].text);
+  assert.match(rejectedPayload.details.join(' '), /\$\.surface: 不允许的字段/);
+  assert.equal((await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data.revision, revision,
+    '被拒绝的参数不得产生业务提交');
+
+  const receipt = await bridge.submit(PROBE_ACTION, { note: '真人验收恢复', tag: 'MID', budget: 40 });
+  const execute = calls.find(call => call.name === 'action_execute');
+  assert.deepEqual(Object.keys(execute.arguments).sort(),
+    ['actionId', 'campaignId', 'expectedRevision', 'idempotencyKey', 'params', 'worldlineId'],
+    'action_execute 只能使用工具 schema 允许的字段');
+  assert.equal(execute.arguments.surface, undefined);
+  const views = calls.filter(call => call.name === 'ui_view');
+  assert.deepEqual({ ...views[0].arguments },
+    { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE },
+    'surface 仍属于 ui_view 的权威作用域');
+  assert.equal(views.at(-1).arguments.receiptId, receipt.id, '提交后按真实回执刷新');
+
+  const state = await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL });
+  assert.equal(state.data.revision, revision + 1);
+  assert.equal(state.data.state.rng.cursor, 0, '热修不得推进 RNG cursor');
+  const historical = await callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL,
+    surface: PROBE_SURFACE, receiptId: receipt.id });
+  assert.equal(historical.data.asset.version, 1, '历史资产绑定保持可读');
+});
