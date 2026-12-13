@@ -1,0 +1,40 @@
+Branch: feature/noa-v4-isolation
+Baseline source commit: e61ce490bb860f5283d7009e14e9ae7177dd1943
+Optimized commit: f80c84e42f05b258158a83ec4ced000329654c0c
+Command: NOA_GATE_COMMIT=f80c84e42f05b258158a83ec4ced000329654c0c NOA_GATE_TIMEOUT_MS=1200000 node scripts/test-gate.mjs
+Result: PASS (exit 0)
+
+Checks:
+  tests          true
+  skipped        true
+  worktreeClean  true
+  commitMatch    true
+  smoke          true
+  build          true
+  boundary       true
+  typecheck      true
+
+Tests: 346 pass / 0 fail / 0 skipped (672495 ms)
+Smoke: true
+Build: true
+Boundary: true
+Typecheck: true (localErrors 0, baselineErrors 6)
+Declared commit matches tested commit: true
+
+Additional verification:
+  node --test tests/noa-v4-action-first-cut.test.ts tests/noa-v4-mcp-apps.test.ts -> 31/31 pass
+  node scripts/noa-v4-review-010a-action-perf.mjs --label baseline   -> P95 light 6.25ms / settlement 5.26ms
+  node scripts/noa-v4-review-010a-action-perf.mjs --label optimized -> P95 light 5.63ms / settlement 5.19ms
+  Reads per action_execute 17 -> 13; authority pointer reads 3 -> 1; index reads 4 -> 2.
+  Deterministic build hashes unchanged:
+    apps/sites/dist/server/index.js        sha256 d419e9aeb134d950eda09a2cb9d393c4a460809491cccd3c066191281356fa63
+    apps/sites/dist/server/RELEASE_SYNC.wasm sha256 105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232
+
+Constraints verified:
+  Authority fence, revision CAS, idempotency and RNG cursor semantics unchanged by tests.
+  Campaign/worldline isolation, config activation and asset digest/version binding unchanged.
+  Historical receipt reads and MCP Apps / UI Bridge contract unchanged (MAPP-01..16).
+  No GODS business asset, live save, V3 kernel redesign or Action SDK refactor.
+
+Scope: performance attribution and hot-path reduction only. Production HOLD; authenticated
+host clicks and GODS business acceptance remain NOA/user handoff after Sites isolated deploy.
