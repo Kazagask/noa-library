@@ -151,19 +151,47 @@ async function view(receiptId) {
   return resultData(result);
 }
 
+/**
+ * A committed action already carries the digest-bound asset and authoritative
+ * projection. Accept it for rendering only when it is strictly bound to this
+ * receipt/scope/revision; otherwise fall back to a fresh ui_view read.
+ */
+function embeddedUiView(result, receipt) {
+  const bundle = result?.uiView;
+  if (!bundle?.asset || !Number.isSafeInteger(bundle.revision)
+    || bundle.revision !== receipt.appliedRevision || bundle.receiptId !== receipt.id) return null;
+  if (bundle.asset.format !== 'html-fragment' || bundle.asset.surface !== scope?.surface) return null;
+  if (!bundle.asset.assetId || !Number.isSafeInteger(bundle.asset.version)
+    || typeof bundle.asset.html !== 'string' || !bundle.asset.digest) return null;
+  const projection = bundle.projection;
+  if (projection?.surface !== scope.surface || projection.assetId !== bundle.asset.assetId
+    || projection.assetVersion !== bundle.asset.version || projection.assetDigest !== bundle.asset.digest
+    || projection.configVersion !== receipt.configVersion || projection.configDigest !== receipt.configDigest
+    || projection.revision !== receipt.appliedRevision) return null;
+  const storedReceipt = bundle.viewData?.receipt;
+  if (storedReceipt?.id !== receipt.id || storedReceipt.campaignId !== receipt.campaignId
+    || storedReceipt.worldlineId !== receipt.worldlineId) return null;
+  return bundle;
+}
+
 async function refreshView() {
-  if (busy || !scope) return;
   const clickAt = noaMark('ui.refresh.click');
+  if (busy || !scope) {
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome: 'rejected' });
+    return;
+  }
+  let outcome = 'failed';
   busy = true;
   updateControls();
   try {
     render(await view());
+    outcome = 'applied';
   } catch (error) {
     status.textContent = '刷新失败：' + String(error?.message ?? error);
   } finally {
     busy = false;
     updateControls();
-    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome });
   }
 }
 
@@ -171,7 +199,11 @@ async function executeAction(intent, clickAt = null) {
   noaMark('bridge.submit', { actionId: intent.actionId });
   // A cleared revision means the last submission result is unknown. Business
   // execution stays blocked, while the explicit refresh button remains usable.
-  if (busy || historical || !scope || !Number.isSafeInteger(revision)) return;
+  if (busy || historical || !scope || !Number.isSafeInteger(revision)) {
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome: 'rejected' });
+    return;
+  }
+  let outcome = 'failed';
   busy = true;
   updateControls();
   let committedRevision;
@@ -187,9 +219,17 @@ async function executeAction(intent, clickAt = null) {
     if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
       throw new Error('操作未返回有效的权威回执');
     committedRevision = result.receipt.appliedRevision;
-    render(await view(result.receipt.id));
-    noaMark('ui.render.done', { revision: committedRevision });
+    const embedded = embeddedUiView(result, result.receipt);
+    if (embedded) {
+      render(embedded);
+      noaMark('ui.render.done', { revision: committedRevision, embedded: true });
+    } else {
+      render(await view(result.receipt.id));
+      noaMark('ui.render.done', { revision: committedRevision, embedded: false });
+    }
+    outcome = 'applied';
   } catch (error) {
+    outcome = error?.businessRejected ? 'businessRejected' : committedRevision !== undefined ? 'refreshFailed' : 'failed';
     const prefix = committedRevision !== undefined
       ? '已提交 R' + committedRevision + '，刷新失败'
       : (error?.businessRejected ? '操作被拒绝' : '操作未确认');
@@ -201,7 +241,7 @@ async function executeAction(intent, clickAt = null) {
   } finally {
     busy = false;
     updateControls();
-    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome });
   }
 }
 

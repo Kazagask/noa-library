@@ -1160,7 +1160,11 @@ export async function eventReceiptV3(db, owner, lookup, worldlineId, campaignId,
     const stored = decode(row.body);
     const receipt = stored?.receipt;
     if (!receipt || receipt.campaignId !== campaignId || receipt.worldlineId !== worldlineId) continue;
-    return finalizeBudget(stored, {
+    // The committed UI bundle is for action_execute/UI hosts only. It carries
+    // the full asset HTML and must not inflate the bounded receipt tool result.
+    const { uiView: _uiView, ...resultWithoutUi } = stored.result ?? {};
+    const payload = stored.result ? { ...stored, result: resultWithoutUi } : stored;
+    return finalizeBudget(payload, {
       tool: 'receipt', maxBytes,
       includeBudget: options.maxBytes !== undefined,
       mandatory: { receipt: { id: receipt.id, campaignId, worldlineId } },
@@ -3939,7 +3943,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const eventExtras = { program, effects: vm.effects, rngDraws: vm.draws,
     ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) };
   const resultExtras = { program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
-    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision']) };
+    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView']) };
   const deltaKey = `v4.action.program.${config.rule.program.programId}`;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
@@ -3972,7 +3976,11 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     projection,
     ...eventExtras
   };
-  const result = { event, roll, outcome, projection, revision: nextState.revision, ...resultExtras };
+  // REVIEW-010C-A: the committed Action result carries its own authoritative
+  // UI bundle. A host may render this directly instead of paying another full
+  // MCP ui_view round trip; the same bundle is stored for idempotent replay.
+  const uiView = buildUiViewBundle({ asset: reference.asset, projection, receipt, event, receiptId });
+  const result = { event, roll, outcome, projection, revision: nextState.revision, uiView, ...resultExtras };
   mark = markProfile(profile, 'projectionAndResponseBuild', mark);
   const txBody = { receipt, result, fingerprint };
   const statements = [
@@ -4016,6 +4024,33 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   return response;
 }
 
+/**
+ * Pure UI bundle builder shared by receipt reads and committed Action results.
+ * It never reads or infers authority: every field comes from the already
+ * digest-bound asset and the committed projection/receipt.
+ */
+function buildUiViewBundle({ asset, projection, receipt, event, receiptId }) {
+  const viewData = {
+    receipt,
+    action: event ?? null,
+    match: structuredClone(projection.match),
+    program: projection.program ? structuredClone(projection.program) : null,
+    data: projection.data !== undefined ? structuredClone(projection.data) : null
+  };
+  const bindings = asset.bindings.map(binding => {
+    const segments = parseProjectPath(binding.path);
+    const read = segments ? readProjectPath(viewData, segments) : null;
+    return { id: binding.id, path: binding.path, label: binding.label ?? null,
+      found: Boolean(read?.found), value: read?.found ? read.value : null };
+  });
+  return {
+    asset: { assetId: asset.assetId, version: asset.version, surface: asset.surface, format: asset.format,
+      html: asset.html, digest: asset.digest, actions: Array.isArray(asset.actions) ? structuredClone(asset.actions) : [] },
+    bindings, projection, viewData,
+    receiptId, revision: receipt?.appliedRevision ?? null
+  };
+}
+
 /** Read-only UI projection. First cut is GM/owner scoped; it never writes state or RNG. */
 export async function uiViewV3(db, owner, input) {
   const invalid = requireExplicitScope(input);
@@ -4050,24 +4085,9 @@ export async function uiViewV3(db, owner, input) {
     return fail('ui_projection_integrity', '回执缺少自洽的历史 match 快照');
   // Historical projections are bound to their receipt snapshot. Never read
   // current state here: a later revision would silently mix two snapshots.
-  const viewData = {
-    receipt: stored.receipt,
-    action: stored.result?.event ?? null,
-    match: structuredClone(projection.match),
-    program: projection.program ? structuredClone(projection.program) : null,
-    data: projection.data !== undefined ? structuredClone(projection.data) : null
-  };
-  const bindings = asset.bindings.map(binding => {
-    const segments = parseProjectPath(binding.path);
-    const read = segments ? readProjectPath(viewData, segments) : null;
-    return { id: binding.id, path: binding.path, label: binding.label ?? null, found: Boolean(read?.found), value: read?.found ? read.value : null };
-  });
-  return ok({
-    asset: { assetId: asset.assetId, version: asset.version, surface: asset.surface, format: asset.format,
-      html: asset.html, digest: asset.digest, actions: Array.isArray(asset.actions) ? structuredClone(asset.actions) : [] },
-    bindings, projection, viewData,
-    receiptId, revision: stored.receipt?.appliedRevision ?? null
-  });
+  return ok(buildUiViewBundle({
+    asset, projection, receipt: stored.receipt, event: stored.result?.event, receiptId
+  }));
 }
 /* UI management ops (publishAsset/activateAsset/deactivateAsset/listAssets/readAsset)
  * are unified under action_manage. See readUiAssetForManage() above. */

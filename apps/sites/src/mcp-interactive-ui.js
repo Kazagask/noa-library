@@ -78,6 +78,31 @@ function unwrap(result) {
 // Extractable bridge region must stay self-contained for contract tests.
 const markBridge = globalThis.noaMark ?? (() => null);
 
+/**
+ * A committed action carries its own digest-bound asset and authoritative
+ * projection. Only render it directly when every binding below matches the
+ * receipt and the current host scope; otherwise callers fall back to ui_view.
+ */
+function committedUiView(result, receipt, expectedScope, expectedFormat) {
+  const bundle = result?.uiView;
+  if (!bundle?.asset || !Number.isSafeInteger(bundle.revision)
+    || bundle.revision !== receipt.appliedRevision || bundle.receiptId !== receipt.id) return null;
+  if (bundle.asset.format !== expectedFormat || bundle.asset.surface !== expectedScope?.surface) return null;
+  if (!bundle.asset.assetId || !Number.isSafeInteger(bundle.asset.version)
+    || typeof bundle.asset.html !== 'string' || !bundle.asset.digest) return null;
+  const projection = bundle.projection;
+  if (projection?.surface !== expectedScope.surface || projection.assetId !== bundle.asset.assetId
+    || projection.assetVersion !== bundle.asset.version || projection.assetDigest !== bundle.asset.digest
+    || projection.configVersion !== receipt.configVersion || projection.configDigest !== receipt.configDigest
+    || projection.revision !== receipt.appliedRevision) return null;
+  const storedReceipt = bundle.viewData?.receipt;
+  if (storedReceipt?.id !== receipt.id || storedReceipt.campaignId !== receipt.campaignId
+    || storedReceipt.worldlineId !== receipt.worldlineId
+    || storedReceipt.campaignId !== expectedScope.campaignId
+    || storedReceipt.worldlineId !== expectedScope.worldlineId) return null;
+  return bundle;
+}
+
 // Authoritative values never leave the host by reference. JSON clone keeps the
 // asset unable to mutate controller state through data()/read()/submit() results.
 function snapshot(value) {
@@ -180,6 +205,7 @@ function createProbeBridge(app, notify, showReceipt) {
     // A failed or unconfirmed submission clears revision: no automatic replay
     // of an Action that may already have been accepted.
     revision = undefined;
+    let outcome = 'failed';
     try {
       markBridge('mcp.action_execute.request', { actionId });
       const result = unwrap(await app.callServerTool({ name: 'action_execute', arguments: args }));
@@ -188,16 +214,25 @@ function createProbeBridge(app, notify, showReceipt) {
       if (!receipt?.id || !Number.isSafeInteger(receipt.appliedRevision))
         throw new Error('操作未返回有效的权威回执');
       if (showReceipt) showReceipt(snapshot(receipt));
-      markBridge('mcp.ui_view.request', { receiptId: receipt.id });
-      const refreshed = unwrap(await app.callServerTool({
-        name: 'ui_view', arguments: { ...locked, receiptId: receipt.id }
-      }));
-      markBridge('mcp.ui_view.response', { receiptId: receipt.id });
-      applyView(refreshed);
+      const embedded = committedUiView(result, receipt, locked, FORMAT);
+      if (embedded) {
+        applyView(embedded);
+      } else {
+        markBridge('mcp.ui_view.request', { receiptId: receipt.id, fallback: true });
+        const refreshed = unwrap(await app.callServerTool({
+          name: 'ui_view', arguments: { ...locked, receiptId: receipt.id }
+        }));
+        markBridge('mcp.ui_view.response', { receiptId: receipt.id, fallback: true });
+        applyView(refreshed);
+      }
+      outcome = 'applied';
       return snapshot(receipt);
     } catch (error) {
       revision = undefined;
+      outcome = error?.businessRejected ? 'businessRejected' : 'failed';
       throw error;
+    } finally {
+      markBridge('ui.actionable', { outcome });
     }
   }
   function onUpdate(listener) {
@@ -319,25 +354,34 @@ function renderFragment(data) {
   setFragmentStatus(data);
 }
 async function refreshFragment() {
-  if (fragmentBusy || !fragmentScope || fragmentHistorical) return;
   const clickAt = noaMark('ui.refresh.click');
+  if (fragmentBusy || !fragmentScope || fragmentHistorical) {
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome: 'rejected' });
+    return;
+  }
+  let outcome = 'failed';
   fragmentBusy = true;
   fragmentRefresh.disabled = true;
   try {
     noaMark('mcp.ui_view.request');
     renderFragment(unwrap(await app.callServerTool({ name: 'ui_view', arguments: fragmentScope })));
     noaMark('mcp.ui_view.response');
+    outcome = 'applied';
   } catch (error) {
     setFragmentStatus({ revision: fragmentRevision ?? '?', asset: { version: '?' } });
     statusEl.textContent = '静态面板刷新失败：' + String(error?.message ?? error);
   } finally {
     fragmentBusy = false;
     fragmentRefresh.disabled = !fragmentScope || fragmentHistorical;
-    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
+    noaMark('ui.refresh.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome });
   }
 }
 async function executeFragment(intent, clickAt = null) {
-  if (fragmentBusy || fragmentHistorical || !fragmentScope || !Number.isSafeInteger(fragmentRevision)) return;
+  if (fragmentBusy || fragmentHistorical || !fragmentScope || !Number.isSafeInteger(fragmentRevision)) {
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome: 'rejected' });
+    return;
+  }
+  let outcome = 'failed';
   fragmentBusy = true;
   fragmentRefresh.disabled = true;
   let committedRevision;
@@ -351,14 +395,22 @@ async function executeFragment(intent, clickAt = null) {
     if (!result?.receipt?.id || !Number.isSafeInteger(result.receipt.appliedRevision))
       throw new Error('操作未返回有效的权威回执');
     committedRevision = result.receipt.appliedRevision;
-    noaMark('mcp.ui_view.request', { receiptId: result.receipt.id });
-    const refreshed = unwrap(await app.callServerTool({
-      name: 'ui_view', arguments: { ...fragmentScope, receiptId: result.receipt.id }
-    }));
-    noaMark('mcp.ui_view.response', { receiptId: result.receipt.id });
-    renderFragment(refreshed);
-    noaMark('ui.render.done', { revision: committedRevision });
+    const embedded = committedUiView(result, result.receipt, fragmentScope, 'html-fragment');
+    if (embedded) {
+      renderFragment(embedded);
+      noaMark('ui.render.done', { revision: committedRevision, embedded: true });
+    } else {
+      noaMark('mcp.ui_view.request', { receiptId: result.receipt.id, fallback: true });
+      const refreshed = unwrap(await app.callServerTool({
+        name: 'ui_view', arguments: { ...fragmentScope, receiptId: result.receipt.id }
+      }));
+      noaMark('mcp.ui_view.response', { receiptId: result.receipt.id, fallback: true });
+      renderFragment(refreshed);
+      noaMark('ui.render.done', { revision: committedRevision, embedded: false });
+    }
+    outcome = 'applied';
   } catch (error) {
+    outcome = error?.businessRejected ? 'businessRejected' : committedRevision !== undefined ? 'refreshFailed' : 'failed';
     const prefix = committedRevision !== undefined
       ? '已提交 R' + committedRevision + '，刷新失败'
       : (error?.businessRejected ? '操作被拒绝' : '操作未确认');
@@ -367,7 +419,7 @@ async function executeFragment(intent, clickAt = null) {
   } finally {
     fragmentBusy = false;
     fragmentRefresh.disabled = !fragmentScope || fragmentHistorical;
-    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt });
+    noaMark('ui.actionable', clickAt === null ? null : { elapsedMs: noaClock() - clickAt, outcome });
   }
 }
 fragmentRefresh.addEventListener('click', refreshFragment);

@@ -832,7 +832,8 @@ test('MAPP-16 interactive bridge requests pass real MCP tool argument validation
   assert.deepEqual({ ...views[0].arguments },
     { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, surface: PROBE_SURFACE },
     'surface 仍属于 ui_view 的权威作用域');
-  assert.equal(views.at(-1).arguments.receiptId, receipt.id, '提交后按真实回执刷新');
+  assert.equal(views.filter(call => call.arguments.receiptId).length, 0,
+    '已提交 Action 自带权威投影时不得再发起 ui_view 往返');
 
   const state = await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL });
   assert.equal(state.data.revision, revision + 1);
@@ -840,6 +841,55 @@ test('MAPP-16 interactive bridge requests pass real MCP tool argument validation
   const historical = await callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL,
     surface: PROBE_SURFACE, receiptId: receipt.id });
   assert.equal(historical.data.asset.version, 1, '历史资产绑定保持可读');
+});
+
+test('MAPP-18 committed action carries a receipt-bound authoritative UI bundle', async t => {
+  const s = await setup({}, prepareProbeCampaign);
+  t.after(s.close);
+  const callTool = async (name: string, args: Record<string, any>) => {
+    const json = await s.rpc('tools/call', { name, arguments: args });
+    return json.result?.content ? JSON.parse(json.result.content[0].text) : json;
+  };
+  const bundle = probeBundle();
+  for (const result of [
+    await callTool('action_manage', { op: 'publishProgram', campaignId: PROBE_CAMPAIGN, program: bundle.program }),
+    await callTool('action_manage', { op: 'activateProgram', campaignId: PROBE_CAMPAIGN, programId: bundle.program.programId, version: bundle.program.version }),
+    await callTool('action_manage', { op: 'publishAsset', campaignId: PROBE_CAMPAIGN, asset: bundle.assetV1 }),
+    await callTool('action_manage', { op: 'activateAsset', campaignId: PROBE_CAMPAIGN, assetId: bundle.assetV1.assetId, version: bundle.assetV1.version, surface: bundle.assetV1.surface }),
+    await callTool('action_manage', { op: 'publishConfig', campaignId: PROBE_CAMPAIGN, config: bundle.configV1 }),
+    await callTool('action_manage', { op: 'activateConfig', campaignId: PROBE_CAMPAIGN, actionId: bundle.configV1.actionId, version: bundle.configV1.version })
+  ]) assert.equal(result.ok, true, JSON.stringify(result));
+
+  const before = (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data;
+  const args = { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL, actionId: PROBE_ACTION,
+    params: { note: '010C embedded projection', tag: 'MID', budget: 40 },
+    expectedRevision: before.revision, idempotencyKey: 'mcp-ui-010c-embedded' };
+  const executed = await callTool('action_execute', args);
+  assert.equal(executed.ok, true, JSON.stringify(executed));
+  const receipt = executed.data.receipt;
+  const embedded = executed.data.uiView;
+  assert.ok(embedded, 'action_execute 必须返回已提交权威 UI 投影');
+  assert.equal(embedded.receiptId, receipt.id);
+  assert.equal(embedded.revision, receipt.appliedRevision);
+  assert.equal(embedded.asset.digest, receipt.uiAssetDigest);
+  assert.equal(embedded.projection.configDigest, receipt.configDigest);
+  assert.equal(embedded.viewData.receipt.id, receipt.id);
+  assert.equal(typeof embedded.asset.html, 'string');
+
+  const reread = await callTool('ui_view', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL,
+    surface: PROBE_SURFACE, receiptId: receipt.id });
+  assert.equal(reread.ok, true, JSON.stringify(reread));
+  const { release: _release, ...rereadData } = reread.data;
+  assert.deepEqual({ ...embedded }, { ...rereadData },
+    '内嵌投影必须与按回执回读的权威投影完全一致（release 为 Worker 包装字段）');
+
+  const replay = await callTool('action_execute', args);
+  assert.equal(replay.ok, true, JSON.stringify(replay));
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual({ ...replay.data.uiView }, { ...embedded }, '幂等重放必须返回同一权威投影');
+  const after = (await callTool('state_read', { campaignId: PROBE_CAMPAIGN, worldlineId: PROBE_WL })).data;
+  assert.equal(after.revision, before.revision + 1);
+  assert.equal(after.state.rng.cursor, before.state.rng.cursor, 'RNG cursor 不因投影优化改变');
 });
 
 test('MAPP-17 opt-in timing is observable without changing authority or tool contracts', async t => {
@@ -882,10 +932,12 @@ test('MAPP-17 opt-in timing is observable without changing authority or tool con
   assert.match(html, /NOA_TIMING/);
   assert.match(html, /ui\.click/);
   assert.match(html, /ui\.actionable/);
+  assert.match(html, /outcome: 'rejected'/, 'guard-rejected clicks still emit the terminal marker');
   const interactiveHtml = (await s.rpc('resources/read', { uri: MCP_APP_INTERACTIVE_URI }, null)).result.contents[0].text;
   assert.match(interactiveHtml, /const __noaTiming = true;/);
   assert.match(interactiveHtml, /ui\.click/);
   assert.match(interactiveHtml, /ui\.actionable/);
+  assert.match(interactiveHtml, /outcome: 'rejected'/, 'guard-rejected clicks still emit the terminal marker');
 
   const plain = await setup();
   t.after(plain.close);
