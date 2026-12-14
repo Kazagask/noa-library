@@ -154,10 +154,18 @@ async function executeTool(env,owner,params) {
       if (active) return fail('recovery_in_progress',`恢复会话 ${active} 正在执行，业务接口暂不可用`);
     }
     const vaultOwner=isQA?effectiveOwner+'/qa/'+args.campaignId:effectiveOwner;
+    // One request-level authority snapshot serves the Worker gate, the frozen
+    // check and every V3 write fence. The atomic fence is still revalidated
+    // inside the commit batch; only the redundant pointer reads are removed.
+    const authoritySnapshot=await readAuthoritySnapshot(env.DB,vaultOwner);
+    const v3Active=authoritySnapshot ? authoritySnapshot.target==='v3' : await hasV3(env.DB,vaultOwner);
+    const v3Frozen=authoritySnapshot
+      ? authoritySnapshot.target==='v3' && Number(authoritySnapshot.frozen)===1
+      : await authorityFrozen(env.DB,vaultOwner);
     if (isQA && (args.worldlineId!==undefined && args.worldlineId!=='wl-qa')) {
       throw new VaultError('invalid_qa_scope','QA 仅支持 wl-qa');
     }
-    if (name==='persona_update' && !(await hasV3(env.DB,vaultOwner))) {
+    if (name==='persona_update' && !v3Active) {
       return fail('v3_governance_not_adapted','persona_update 仅支持 V3 权威');
     }
     const section=name==='state_read'?args.section:null;
@@ -168,29 +176,26 @@ async function executeTool(env,owner,params) {
     if (name==='campaign_create') {
       if (!allowGM) return fail('permission_denied','该操作需要所有者权限');
       if (isQA || args.worldlineId==='wl-qa') return fail('invalid_arguments','campaign_create 不支持 QA 隔离作用域');
-      if (!(await hasV3(env.DB,vaultOwner))) return fail('v3_governance_not_adapted','campaign_create 仅支持 V3 权威');
+      if (!v3Active) return fail('v3_governance_not_adapted','campaign_create 仅支持 V3 权威');
     }
     const privileged=qaCompat || ['vault_stats','archive_export','archive_import','save_restore'].includes(name)
       || section==='storage-stats' || section==='manifest' || section?.startsWith('archive_export.');
     if (privileged && !allowGM) throw new VaultError('forbidden','此操作需要所有者权限',403);
     if (name==='vault_stats' || section==='storage-stats') {
-      const v2=await storageStats(env.DB,vaultOwner);
-      const v3=await hasV3(env.DB,vaultOwner)?await statsV3(env.DB,vaultOwner):null;
+      const [v2,v3]=await Promise.all([
+        storageStats(env.DB,vaultOwner),
+        v3Active?statsV3(env.DB,vaultOwner):Promise.resolve(null)
+      ]);
       return ok(withRelease({...v2,v3}));
     }
-    if (name==='archive_import' && !(await hasV3(env.DB,vaultOwner))) {
+    if (name==='archive_import' && !v3Active) {
       if ((await storageStats(env.DB,vaultOwner)).schemaVersion===2)
         return fail('production_maintenance_required','V2 已存在，禁止经普通归档入口激活 V3');
-      const result=await archiveImportV3(env.DB,vaultOwner,args);
+      const result=await archiveImportV3(env.DB,vaultOwner,args,authoritySnapshot);
       return result.ok?ok(withRelease(result.data)):result;
     }
     // V2.2：常规 event_commit / event_receipt / session_recover / bootstrap 使用增量内核，
     // 不再 inflate/flatten 整个 Vault。
-    // action_execute needs the authority snapshot for its atomic fence anyway;
-    // reuse the same value for the Worker gate instead of reading the pointer
-    // twice more. Other tools keep the original hasV3 fallback semantics.
-    const actionAuthority = name==='action_execute' ? await readAuthoritySnapshot(env.DB,vaultOwner) : null;
-    const v3Active = actionAuthority ? actionAuthority.target === 'v3' : await hasV3(env.DB,vaultOwner);
     if (v3Active) {
       // Generic matrix-driven default deny: unlisted/rejected tools, admin scope
       // and every authority write are gated here, not by a tool-name blacklist.
@@ -201,36 +206,33 @@ async function executeTool(env,owner,params) {
       // Persona is a global domain, not a Campaign/Worldline resource; its own
       // personaId/expectedRevision contract is validated by the adapter.
       if (matrix.access === 'write' && name !== 'persona_update' && name !== 'action_manage' && name !== 'worldline_manage' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
-      const frozen = actionAuthority
-        ? actionAuthority.target === 'v3' && Number(actionAuthority.frozen) === 1
-        : await authorityFrozen(env.DB,vaultOwner);
-      if (frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
+      if (v3Frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
       // write and must be explicitly authorized while frozen.
-      if (frozen && name === 'archive_export' && args.materialize !== false) return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
+      if (v3Frozen && name === 'archive_export' && args.materialize !== false) return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
       if (name==='archive_export') { const result=await archiveExportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='archive_import') { const result=await archiveImportV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='archive_import') { const result=await archiveImportV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='persona_load') { const result=await personaLoadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='persona_update') { const result=await personaUpdateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='persona_update') { const result=await personaUpdateV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='campaign_list') { const result=await campaignListV3(env.DB,vaultOwner); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='campaign_create') { const result=await campaignCreateV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_record') { const result=await memoryRecordV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_revise') { const result=await memoryReviseV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='memory_summarize') { const result=await memorySummarizeV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='todo_status') { const result=await todoStatusV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='runtime_init') { const result=await runtimeInitV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='campaign_create') { const result=await campaignCreateV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_record') { const result=await memoryRecordV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_revise') { const result=await memoryReviseV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='memory_summarize') { const result=await memorySummarizeV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='todo_status') { const result=await todoStatusV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='runtime_init') { const result=await runtimeInitV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_layers') { const result=await memoryLayersV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes}); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='state_read') { const result=await stateReadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='extension_refresh') { const result=await extensionRefreshV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='event_commit') { const result=await commitEventV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='event_commit') { const result=await commitEventV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='event_receipt') { const result=await eventReceiptV3(env.DB,vaultOwner,args.lookup,args.worldlineId,args.campaignId,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA}); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='action_execute') {
         // REVIEW-010A benchmark hook: an isolated harness may pass a profile
         // sink through env. REVIEW-010B additionally allows an isolated
@@ -244,15 +246,15 @@ async function executeTool(env,owner,params) {
         const profile = responseProfile ? {} : harnessProfile;
         const clock = () => globalThis.performance?.now?.() ?? Date.now();
         const started = profile ? clock() : 0;
-        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...(profile ? { profile } : {}), authority: actionAuthority });
+        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...(profile ? { profile } : {}), authority: authoritySnapshot });
         if (profile) profile.workerTotal = clock() - started;
         if (result.ok && profile) return ok(withRelease({ ...result.data, profile: { ...profile } }));
         return result.ok?ok(withRelease(result.data)):result;
       }
       if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='worldline_manage') { const result=await worldlineManageToolV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId}); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='worldline_manage') { const result=await worldlineManageToolV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
     }
     if (legacyRoll) return fail('invalid_arguments','runtime_execute 必须提供 expectedRevision');
     const storage=privileged || isQA?await storageStats(env.DB,vaultOwner):null;

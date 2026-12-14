@@ -243,7 +243,10 @@ export async function readStateCollectionPage(db, owner, scope, collection, limi
 /** 从组件与集合重建权威 state；逐页读取，不设 100000 行一次性读取。 */
 export async function stateFromComponents(db, owner, scope, options = {}) {
   const pageSize = Math.max(1, Math.min(Number(options.pageSize ?? STATE_PAGE_SIZE) || STATE_PAGE_SIZE, STATE_PAGE_SIZE));
+  const profile = options.profile ?? null;
+  const clock = () => globalThis.performance?.now?.() ?? Date.now();
   const state = {};
+  let started = clock();
   let afterKey = '';
   for (;;) {
     const rows = await readStateComponentPage(db, owner, scope, pageSize, afterKey);
@@ -251,7 +254,12 @@ export async function stateFromComponents(db, owner, scope, options = {}) {
     if (rows.length < pageSize) break;
     afterKey = rows[rows.length - 1].key;
   }
-  for (const field of STATE_COLLECTION_FIELDS) {
+  if (profile) profile.stateComponentsMs = (profile.stateComponentsMs ?? 0) + clock() - started;
+  started = clock();
+  // Collection fields are independent keyset streams. Reading them in one
+  // ordered batch preserves the exact assembled state while removing four
+  // sequential D1 waits from every full authoritative rebuild.
+  const loaded = await Promise.all(STATE_COLLECTION_FIELDS.map(async field => {
     const shape = state[`${field}@shape`];
     delete state[`${field}@shape`];
     const isArray = shape === 'array';
@@ -264,13 +272,14 @@ export async function stateFromComponents(db, owner, scope, options = {}) {
       if (page.length < pageSize) break;
       cursor = page[page.length - 1].key;
     }
-    if (!items.length) { state[field] = isArray ? [] : {}; continue; }
-    if (isArray) state[field] = items.map(i => i.value);
-    else {
-      state[field] = {};
-      for (const item of items) state[field][item.key] = item.value;
-    }
-  }
+    if (!items.length) return [field, isArray ? [] : {}];
+    if (isArray) return [field, items.map(i => i.value)];
+    const map = {};
+    for (const item of items) map[item.key] = item.value;
+    return [field, map];
+  }));
+  for (const [field, value] of loaded) state[field] = value;
+  if (profile) profile.stateCollectionsMs = (profile.stateCollectionsMs ?? 0) + clock() - started;
   return state;
 }
 

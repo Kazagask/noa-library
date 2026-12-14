@@ -943,19 +943,28 @@ export async function promoteV3AndActivate(db, owner, document, opts = {}) {
 /**
  * 增量 event_commit：有界索引查询 + 局部文档构造 + CAS 原子提交。
  */
-export async function commitEventV3(db, owner, input) {
+export async function commitEventV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const { campaignId, worldlineId, eventId, idempotencyKey, expectedRevision, actor } = input;
   const eventKey = [campaignId, worldlineId, idempotencyKey].join(':');
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   try {
-    const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+    // Independent preflight reads overlap on D1; checks below keep the original
+    // precedence (head → idempotent replay → event_exists → revision conflict).
+    const [head, prior, existingEvent, revisionRow] = await Promise.all([
+      q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first(),
+      priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId }),
+      q(db, `SELECT 1 AS ok FROM noa_v3_tx
+        WHERE owner_id=? AND event_id=? AND worldline_id=?
+          AND (json_extract(body,'$.receipt.campaignId') IS NULL OR json_extract(body,'$.receipt.campaignId')=?)`,
+        owner, eventId, worldlineId, campaignId).first(),
+      q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()
+    ]);
     if (!head) return { ok: false, code: 'v3_not_initialized', message: 'V3 增量内核未初始化' };
 
-    const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
     if (prior?.error) return prior.error;
     if (prior) {
       const stored = decode(prior.body);
@@ -964,15 +973,7 @@ export async function commitEventV3(db, owner, input) {
       if (conflict) return conflict;
       return { ok: true, data: { ...stored.result, receipt: { ...stored.receipt, duplicate: true } } };
     }
-    // Event IDs are unique per Campaign/Worldline, not per owner/Worldline:
-    // two Campaigns may legitimately use the same human-readable event id.
-    const existingEvent = await q(db, `SELECT 1 AS ok FROM noa_v3_tx
-      WHERE owner_id=? AND event_id=? AND worldline_id=?
-        AND (json_extract(body,'$.receipt.campaignId') IS NULL OR json_extract(body,'$.receipt.campaignId')=?)`,
-      owner, eventId, worldlineId, campaignId).first();
     if (existingEvent) return { ok: false, code: 'event_exists', message: '事件 ID 已存在' };
-
-    const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
     if (!revisionRow) return { ok: false, code: 'worldline_not_found', message: '世界线不存在' };
     if (revisionRow.revision !== expectedRevision) return { ok: false, code: 'revision_conflict', message: `revision 不匹配，当前 ${revisionRow.revision}` };
 
@@ -984,17 +985,25 @@ export async function commitEventV3(db, owner, input) {
     if (!state || !working || !manifest) return { ok: false, code: 'state_missing', message: '局部状态分片缺失' };
     const snapshot = { state, working, manifest, entities: [], relations: [], episodes: [] };
 
-    // 只读取本次涉及的业务对象与一致性约束关系。
+    // 只读取本次涉及的业务对象与一致性约束关系。Promise.all 仅改变等待方式，
+    // 结果仍按原始 id/family 顺序写入 snapshot。
     const incoming = [...(input.entities ?? []), ...(input.relations ?? []), ...(input.episodes ?? [])];
-    for (const id of new Set(incoming.map(r => r.id))) {
-      for (const family of ['entity', 'relation', 'episode']) {
-        const row = await readDoc(db, owner, wfamily(family, campaignId, worldlineId), id);
-        if (row) snapshot[`${family}s`].push(row);
+    const incomingIds = [...new Set(incoming.map(r => r.id))];
+    const incomingRows = await Promise.all(incomingIds.flatMap(id =>
+      ['entity', 'relation', 'episode'].map(family =>
+        readDoc(db, owner, wfamily(family, campaignId, worldlineId), id))));
+    for (let i = 0; i < incomingIds.length; i++) {
+      for (let j = 0; j < 3; j++) {
+        const row = incomingRows[i * 3 + j];
+        if (row) snapshot[`${['entity', 'relation', 'episode'][j]}s`].push(row);
       }
     }
-    for (const rule of manifest.consistencyRules ?? []) {
+    const constraintRows = await Promise.all((manifest.consistencyRules ?? []).map(async rule => {
       let rel = await readDoc(db, owner, wfamily('relation', campaignId, worldlineId), rule.relationId);
       if (!rel) rel = await readIndex(db, owner, 'constraint', rule.relationId);
+      return rel;
+    }));
+    for (const rel of constraintRows) {
       if (rel && !snapshot.relations.some(r => r.id === rel.id)) snapshot.relations.push(rel);
     }
 
@@ -1017,11 +1026,11 @@ export async function commitEventV3(db, owner, input) {
     if (!captured) return { ok: false, code: 'commit_failed', message: '未捕获增量状态' };
 
     const nextVersion = head.version + 1;
-    const orderSeq = {};
-    for (const kind of ['entity', 'relation', 'episode']) {
-      const row = await q(db, 'SELECT coalesce(max(seq),-1) AS maxSeq FROM noa_v3_memory_order WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND kind=?', owner, campaignId, worldlineId, kind).first();
-      orderSeq[kind] = (row?.maxSeq ?? -1) + 1;
-    }
+    const orderRows = await q(db, `SELECT kind,max(seq) AS maxSeq FROM noa_v3_memory_order
+      WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND kind IN ('entity','relation','episode')
+      GROUP BY kind`, owner, campaignId, worldlineId).all();
+    const maxSeq = Object.fromEntries(orderRows.results.map(row => [row.kind, row.maxSeq ?? -1]));
+    const orderSeq = Object.fromEntries(['entity', 'relation', 'episode'].map(kind => [kind, (maxSeq[kind] ?? -1) + 1]));
     const receipt = result.value.data.receipt;
     const fingerprint = requestFingerprint(input);
     const txBody = { receipt, result: result.value.data, fingerprint };
@@ -1167,7 +1176,7 @@ export async function recoveryV3(db, owner, limit = 8, input = {}) {
   if (!scope) return fail('recovery_unavailable', '没有可恢复的世界线');
   const maxBytes = resolveMaxBytes('recover', input.maxBytes);
   const { campaignId, worldlineId } = scope;
-  const revision = await q(db, 'SELECT * FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+  const revision = scope.revisionRow;
   if (!revision) return fail('recovery_unavailable', '没有可恢复的世界线');
   // Bounded lookup: prefer scoped keys; legacy receipts are accepted only when
   // their stored receipt explicitly belongs to this campaign.
@@ -1197,12 +1206,19 @@ export async function resolveV3Scope(db, owner, args = {}) {
   // worldline alphabetically. That is an implicit cross-scope guess, so it now
   // fails closed. Omitting both still resolves the owner's active scope.
   if ((args.campaignId && !args.worldlineId) || (args.worldlineId && !args.campaignId)) return null;
-  const active = await readDoc(db, owner, 'active');
+  const explicit = Boolean(args.campaignId && args.worldlineId);
+  const active = explicit ? null : await readDoc(db, owner, 'active');
   const campaignId = args.campaignId ?? active?.campaignId;
   const worldlineId = args.worldlineId ?? active?.worldlineId;
   if (!campaignId || !worldlineId) return null;
-  const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
-  return revision ? { campaignId, worldlineId } : null;
+  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+  if (!revisionRow) return null;
+  const scope = { campaignId, worldlineId };
+  // Non-enumerable: callers that spread a scope into hashed config objects
+  // keep exactly the previous observable shape, while adapters can reuse the
+  // already-read revision row instead of issuing an identical second query.
+  Object.defineProperty(scope, 'revisionRow', { value: revisionRow, enumerable: false });
+  return scope;
 }
 
 /**
@@ -1303,12 +1319,12 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   if (args.asOf && !Number.isFinite(Date.parse(args.asOf))) return fail('invalid_arguments', 'asOf 必须为有效时间');
   const { campaignId, worldlineId } = scope;
-  const [state, working, effective, revisionRow] = await Promise.all([
+  const [state, working, effective] = await Promise.all([
     stateFromComponents(db, owner, scope),
     readDoc(db, owner, wfamily('working', campaignId, worldlineId)),
-    resolveEffectivePersona(db, owner, { campaignId }, { campaignId, includeBinding: true }),
-    q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()
+    resolveEffectivePersona(db, owner, { campaignId }, { campaignId, includeBinding: true })
   ]);
+  const revisionRow = scope.revisionRow;
   if (effective.error) return effective.error;
   if (!state?.revision || !working) return fail('bootstrap_unavailable', '局部状态缺失');
   const maxBytes = resolveMaxBytes('bootstrap', args.maxBytes ?? args.maxChars);
@@ -1355,10 +1371,10 @@ export async function bootstrapV3(db, owner, args = {}, policy = {}) {
 }
 
 /** V3 checkpoint：首份为基准，后续只存变化的一级分片。 */
-export async function checkpointV3(db, owner, opts = {}) {
+export async function checkpointV3(db, owner, opts = {}, authoritySnapshot = null) {
   const invalid = requireExplicitScope(opts);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, opts);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
@@ -1378,11 +1394,11 @@ export async function checkpointV3(db, owner, opts = {}) {
   }
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
-  const [state, workingBase, revisionRow] = await Promise.all([
+  const [state, workingBase] = await Promise.all([
     stateFromComponents(db, owner, scope),
-    readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId)),
-    q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first()
+    readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId))
   ]);
+  const revisionRow = scope.revisionRow;
   if (!state || !workingBase || !revisionRow) return fail('checkpoint_unavailable', '状态或作用域 revision 分片缺失');
   const capturedRevision = Number(revisionRow.revision);
   const capturedMemoryRevision = Number(revisionRow.memory_revision ?? 0);
@@ -1460,14 +1476,16 @@ export async function checkpointV3(db, owner, opts = {}) {
 }
 
 /** 回放 checkpoint 链并校验完整状态/记忆哈希，成功后原子写回。 */
-export async function restoreCheckpointV3(db, owner, id, input = {}) {
+export async function restoreCheckpointV3(db, owner, id, input = {}, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
-  const row = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, id).first();
+  const [row, meta] = await Promise.all([
+    q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, id).first(),
+    q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first()
+  ]);
   if (!row) return fail('checkpoint_not_found', 'checkpoint 不存在');
-  const meta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, id).first();
   if (!meta) return fail('scope_mismatch', 'checkpoint 缺少作用域元数据，拒绝恢复');
   if ((input.campaignId && input.campaignId !== meta.campaign_id) || (input.worldlineId && input.worldlineId !== meta.worldline_id)) {
     return fail('scope_mismatch', '恢复作用域与 checkpoint 不一致');
@@ -1494,9 +1512,11 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   while ((!state || !working) && cursor) {
     if (seen.has(cursor)) return fail('checkpoint_cycle', 'checkpoint 链成环');
     seen.add(cursor);
-    const parent = await q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, cursor).first();
+    const [parent, parentMeta] = await Promise.all([
+      q(db, 'SELECT * FROM noa_v3_checkpoint WHERE owner_id=? AND id=?', owner, cursor).first(),
+      q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, cursor).first()
+    ]);
     if (!parent) return fail('checkpoint_parent_missing', 'checkpoint 父节点不存在');
-    const parentMeta = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_checkpoint_meta WHERE owner_id=? AND id=?', owner, cursor).first();
     if (!parentMeta) return fail('scope_mismatch', 'checkpoint 父节点缺少作用域元数据，拒绝恢复');
     if (parentMeta.campaign_id !== scope.campaignId || parentMeta.worldline_id !== scope.worldlineId) return fail('scope_mismatch', 'checkpoint 父节点属于其他作用域');
     let part;
@@ -1510,12 +1530,14 @@ export async function restoreCheckpointV3(db, owner, id, input = {}) {
   if (hashText(encode(state)) !== row.state_hash || hashText(encode(working)) !== row.memory_hash) {
     return fail('checkpoint_hash_mismatch', '状态或记忆哈希不一致');
   }
-  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  const [head, revisionRow, current, currentWorking] = await Promise.all([
+    q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first(),
+    q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first(),
+    stateFromComponents(db, owner, scope),
+    readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId))
+  ]);
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
   const version = head.version + 1;
-  const revisionRow = await q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, scope.campaignId, scope.worldlineId).first();
-  const current = await stateFromComponents(db, owner, scope);
-  const currentWorking = await readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId));
   const nextRevision = Math.max(revisionRow?.revision ?? 0, current?.revision ?? 0) + 1;
   const nextMemoryRevision = Math.max(revisionRow?.memory_revision ?? 0, currentWorking?.memoryRevision ?? 0) + 1;
   const restored = structuredClone(state);
@@ -1590,10 +1612,10 @@ export async function createWorldlineV3(db, owner, opts) {
 }
 
 /** V3 确定性检定：幂等、推进 RNG cursor，并生成可被 event_commit 消费的回执。 */
-export async function runtimeExecuteV3(db, owner, input, { allowServerRevision = false } = {}) {
+export async function runtimeExecuteV3(db, owner, input, { allowServerRevision = false } = {}, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const legacyRevision = allowServerRevision && !Object.hasOwn(input, 'expectedRevision');
   if (!legacyRevision && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0))
@@ -1750,12 +1772,12 @@ export async function stateReadV3(db, owner, args = {}) {
         : null;
     return finish(data, targetKey, data.itemKey);
   }
-  const [state, working, manifest, revisionRow] = await Promise.all([
+  const [state, working, manifest] = await Promise.all([
     stateFromComponents(db, owner, scope),
     readDoc(db, owner, wfamily('working', campaignId, worldlineId)),
-    readDoc(db, owner, wfamily('manifest', campaignId, worldlineId)),
-    q(db, 'SELECT memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()
+    readDoc(db, owner, wfamily('manifest', campaignId, worldlineId))
   ]);
+  const revisionRow = scope.revisionRow;
   if (!state || !working || !manifest) return fail('state_missing', 'V3 权威状态缺失');
   return finish({ campaignId, worldlineId, revision: state.revision, state, working, workingSummary: { memoryRevision: revisionRow?.memory_revision ?? working.memoryRevision ?? 0, scene: working.scene ?? null }, manifest }, 'state');
 }
@@ -2643,8 +2665,8 @@ export async function personaLoadV3(db, owner, args = {}) {
 }
 
 /** Persona write: independent revision, CAS, fingerprint and idempotency namespace. */
-export async function personaUpdateV3(db, owner, input = {}) {
-  const authority = await writableAuthority(db, owner);
+export async function personaUpdateV3(db, owner, input = {}, authoritySnapshot = null) {
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   if (!input.personaId) return fail('invalid_arguments', 'persona_update 必须提供 personaId');
   const expectedRevision = Number(input.expectedRevision);
@@ -2742,7 +2764,7 @@ export async function campaignListV3(db, owner) {
  * - 复用 noa_v3_tx 幂等回执与 noa_v3_cas_guard/CAS 版本递增；
  * - 目标 scope 或同 Campaign 任意世界线已存在时拒绝，绝不覆盖。
  */
-export async function campaignCreateV3(db, owner, input = {}) {
+export async function campaignCreateV3(db, owner, input = {}, authoritySnapshot = null) {
   const campaignId = input.campaignId;
   const worldlineId = input.worldlineId;
   if (typeof campaignId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(campaignId)) return fail('invalid_arguments', 'campaignId 格式不合法');
@@ -2754,7 +2776,7 @@ export async function campaignCreateV3(db, owner, input = {}) {
     ? campaignId
     : (typeof input.worldId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(input.worldId) ? input.worldId : null);
   if (!worldId) return fail('invalid_arguments', 'worldId 格式不合法');
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   if (!(await hasV3(db, owner))) return fail('v3_governance_not_adapted', 'campaign_create 仅支持 V3 权威');
 
@@ -2957,7 +2979,7 @@ export async function archiveExportV3(db, owner, args = {}) {
 }
 
 /** 归档重新导入：只接受完整归档 JSON，校验总哈希后走 V3 全量迁移。 */
-export async function archiveImportV3(db, owner, archive) {
+export async function archiveImportV3(db, owner, archive, authoritySnapshot = null) {
   if (!archive || archive.format !== 'noa-archive-v3' || !archive.document) return fail('invalid_archive', '归档格式无效');
   const idem = archive.idempotencyKey ?? archive.sha256 ?? 'archive-import';
   const campaignId = archive.campaignId ?? archive.document.active?.campaignId ?? 'global';
@@ -2982,10 +3004,10 @@ export async function archiveImportV3(db, owner, archive) {
 }
 
 /** V3 记忆写入适配器：只写组件/文档/索引与回执，不加载历史，也不改 V2。 */
-async function memoryWriteV3(db, owner, input) {
+async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
@@ -3056,11 +3078,11 @@ async function memoryWriteV3(db, owner, input) {
   return ok(result);
 }
 
-export async function memoryRecordV3(db, owner, input) {
-  return memoryWriteV3(db, owner, { ...input, op: 'record' });
+export async function memoryRecordV3(db, owner, input, authoritySnapshot = null) {
+  return memoryWriteV3(db, owner, { ...input, op: 'record' }, authoritySnapshot);
 }
 
-export async function memorySummarizeV3(db, owner, input) {
+export async function memorySummarizeV3(db, owner, input, authoritySnapshot = null) {
   const summary = [input.keyCausality, input.characterChanges, input.resourceChanges, input.decisions, input.unresolved]
     .flat().filter(Boolean).map(x => typeof x === 'string' ? x : JSON.stringify(x)).join('；');
   return memoryWriteV3(db, owner, {
@@ -3071,13 +3093,13 @@ export async function memorySummarizeV3(db, owner, input) {
       summary, entities: input.entities ?? [], relationIds: input.relationIds ?? [], knownBy: input.knownBy ?? ['*'],
       sourceEventId: input.sourceEventIds?.[0] ?? `summary-${input.instanceId}`, tags: ['summary'], confidence: 1
     }
-  });
+  }, authoritySnapshot);
 }
 
-export async function memoryReviseV3(db, owner, input) {
+export async function memoryReviseV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
@@ -3157,10 +3179,10 @@ export async function memoryReviseV3(db, owner, input) {
   return ok({ kind: input.kind, id: next.id, [input.kind]: next, memoryRevision: nextMemoryRevision });
 }
 
-export async function runtimeInitV3(db, owner, input) {
+export async function runtimeInitV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
@@ -3204,10 +3226,10 @@ export async function runtimeInitV3(db, owner, input) {
   return ok({ rng: next.rng, revision: next.revision });
 }
 
-export async function todoStatusV3(db, owner, input) {
+export async function todoStatusV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
@@ -3588,7 +3610,7 @@ async function resolveActionProgram(db, owner, campaignId, config) {
 }
 
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
-export async function actionManageV3(db, owner, input) {
+export async function actionManageV3(db, owner, input, authoritySnapshot = null) {
   const scopeFailure = v4ScopeFailure(input?.campaignId);
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
@@ -3633,7 +3655,7 @@ export async function actionManageV3(db, owner, input) {
     }) });
   }
 
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
   const at = new Date().toISOString();
   try {
@@ -3846,7 +3868,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     timedRead('uiAssetLoad', () => resolveActionUiAsset(db, owner, campaignId, config)),
     timedRead('programLoad', () => resolveActionProgram(db, owner, campaignId, config)),
     timedRead('revisionRead', () => q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()),
-    timedRead('stateRebuild', () => stateFromComponents(db, owner, { campaignId, worldlineId }))
+    timedRead('stateRebuild', () => stateFromComponents(db, owner, { campaignId, worldlineId }, profile ? { profile } : {}))
   ]);
   mark = markProfile(profile, 'dependentReads', mark);
   if (reference.failure) return reference.failure;
@@ -4221,7 +4243,7 @@ async function verifyWorldlineTemplateRefs(db, owner, template) {
 }
 
 /** Author/owner only. Library documents and templates are immutable at a version. */
-export async function worldlineManageV3(db, owner, input = {}) {
+export async function worldlineManageV3(db, owner, input = {}, authoritySnapshot = null) {
   const campaignId = input?.campaignId;
   const scopeFailure = v4ScopeFailure(campaignId);
   if (scopeFailure) return scopeFailure;
@@ -4234,7 +4256,7 @@ export async function worldlineManageV3(db, owner, input = {}) {
       owner, V4_WORLDLINE_INDEX.template, fromKey, toKey).all();
     return ok({ items: rows.results.map(row => decode(row.value)) });
   }
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
 
   let kind, key, value;
@@ -4375,7 +4397,7 @@ function worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, t
  * Target scope absence, head version, authority state and template integrity are
  * asserted inside the batch; failed creation leaves no visible half-line.
  */
-export async function worldlineRestartV3(db, owner, input = {}) {
+export async function worldlineRestartV3(db, owner, input = {}, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
   const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
@@ -4386,7 +4408,7 @@ export async function worldlineRestartV3(db, owner, input = {}) {
   if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
   if (input.rngSeed !== undefined && (!Number.isSafeInteger(input.rngSeed) || input.rngSeed < 0))
     return fail('invalid_arguments', 'rngSeed 必须是非负安全整数');
-  const authority = await writableAuthority(db, owner);
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
   if (authority.failure) return authority.failure;
 
   const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
@@ -4563,16 +4585,16 @@ export async function worldlineRestartV3(db, owner, input = {}) {
 }
 
 /** Minimum MCP-facing business entry for author-managed restart and setting reads. */
-export async function worldlineManageToolV3(db, owner, input = {}) {
+export async function worldlineManageToolV3(db, owner, input = {}, authoritySnapshot = null) {
   const campaignId = input?.campaignId;
   const op = input.op;
   const scopeFailure = v4ScopeFailure(campaignId);
   if (scopeFailure) return scopeFailure;
   const operations = new Set(['publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 worldline_manage 操作');
-  if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId });
+  if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId }, authoritySnapshot);
   if (op === 'readSetting') return worldlineSettingViewV3(db, owner, { ...input, campaignId });
-  return worldlineManageV3(db, owner, { ...input, campaignId });
+  return worldlineManageV3(db, owner, { ...input, campaignId }, authoritySnapshot);
 }
 
 export { readDoc, wfamily };

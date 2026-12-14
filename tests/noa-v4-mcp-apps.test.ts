@@ -872,7 +872,8 @@ test('MAPP-17 opt-in timing is observable without changing authority or tool con
   assert.ok(executed.data.profile, 'opt-in profile must be returned for isolated timing');
   assert.equal(Number.isFinite(executed.data.profile.workerTotal), true);
   for (const label of ['validation', 'authorityCheck', 'idempotencyCheck', 'configLoad', 'dependentReads',
-    'programTotal', 'effectsApply', 'projectionAndResponseBuild', 'stateDiffStage', 'd1Commit', 'responseFinalize']) {
+    'stateComponentsMs', 'stateCollectionsMs', 'programTotal', 'effectsApply',
+    'projectionAndResponseBuild', 'stateDiffStage', 'd1Commit', 'responseFinalize']) {
     assert.equal(typeof executed.data.profile[label], 'number', `${label} must be measured`);
   }
 
