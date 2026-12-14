@@ -223,10 +223,26 @@ export function listMcpAppResources(env) {
   )] };
 }
 
+// Host documents are pure functions of (uri, NOA_UI_TIMING). Cache the two
+// boolean variants per URI so repeated resources/read calls do not rebuild and
+// re-serialize the same 10–15 KB document.
+const hostHtmlCache = new Map();
+function cachedHostHtml(uri, uiTiming, build) {
+  const key = `${uri}|${uiTiming ? '1' : '0'}`;
+  let html = hostHtmlCache.get(key);
+  if (html === undefined) {
+    html = build();
+    hostHtmlCache.set(key, html);
+  }
+  return html;
+}
+
 export function readMcpAppResource(uri, env) {
   const uiTiming = env?.NOA_UI_TIMING === '1' || env?.NOA_UI_TIMING === 'true' || env?.NOA_UI_TIMING === true;
-  if (uri === MCP_APP_DYNAMIC_URI) return contents(uri, dynamicMcpAppHtml(appImport, uiTiming), resourceMeta);
-  if (uri === MCP_APP_INTERACTIVE_URI) return contents(uri, interactiveMcpAppHtml(appImport, uiTiming), resourceMeta);
+  if (uri === MCP_APP_DYNAMIC_URI)
+    return contents(uri, cachedHostHtml(uri, uiTiming, () => dynamicMcpAppHtml(appImport, uiTiming)), resourceMeta);
+  if (uri === MCP_APP_INTERACTIVE_URI)
+    return contents(uri, cachedHostHtml(uri, uiTiming, () => interactiveMcpAppHtml(appImport, uiTiming)), resourceMeta);
   if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);
@@ -252,9 +268,19 @@ export function resolveMcpAppToolResourceUri(env) {
   return uri;
 }
 
+const NO_ENV_META_KEY = Object.freeze({});
+const appToolMetaCache = new WeakMap();
 function appToolMeta(env) {
+  const cacheKey = env && typeof env === 'object' ? env : NO_ENV_META_KEY;
   const resourceUri = resolveMcpAppToolResourceUri(env);
-  return {
+  let byUri = appToolMetaCache.get(cacheKey);
+  if (!byUri) {
+    byUri = new Map();
+    appToolMetaCache.set(cacheKey, byUri);
+  }
+  const cached = byUri.get(resourceUri);
+  if (cached) return cached;
+  const meta = {
     ui_view: {
       ui: { resourceUri, visibility: ['model', 'app'] },
       'openai/widgetAccessible': true
@@ -264,6 +290,8 @@ function appToolMeta(env) {
       'openai/widgetAccessible': true
     }
   };
+  byUri.set(resourceUri, meta);
+  return meta;
 }
 
 export function decorateMcpAppTools(list, env) {

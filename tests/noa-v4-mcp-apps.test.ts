@@ -892,6 +892,28 @@ test('MAPP-18 committed action carries a receipt-bound authoritative UI bundle',
   assert.equal(after.state.rng.cursor, before.state.rng.cursor, 'RNG cursor 不因投影优化改变');
 });
 
+test('MAPP-19 cached host resources and metadata stay byte-identical and env-isolated', async t => {
+  const timed = await setup({ NOA_UI_TIMING: '1', NOA_MCP_APP_RESOURCE_URI: DYNAMIC_URI });
+  t.after(timed.close);
+  const first = await timed.rpc('resources/read', { uri: DYNAMIC_URI });
+  const second = await timed.rpc('resources/read', { uri: DYNAMIC_URI });
+  assert.equal(first.result.contents[0].text, second.result.contents[0].text,
+    '重复 resources/read 必须返回同一份宿主字节');
+  const timedList = await timed.rpc('tools/list');
+  const timedView: any = timedList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(timedView._meta.ui.resourceUri, DYNAMIC_URI);
+  assert.deepEqual({ ...timedView._meta.ui }, { resourceUri: DYNAMIC_URI, visibility: ['model', 'app'] });
+
+  const plain = await setup();
+  t.after(plain.close);
+  const plainList = await plain.rpc('tools/list');
+  const plainView: any = plainList.result.tools.find((tool: any) => tool.name === 'ui_view');
+  assert.equal(plainView._meta.ui.resourceUri, RESOURCE_URI, '缓存不得跨部署 env 泄漏');
+  const plainRead = await plain.rpc('resources/read', { uri: DYNAMIC_URI });
+  assert.match(plainRead.result.contents[0].text, /const __noaTiming = false;/);
+  assert.notEqual(plainRead.result.contents[0].text, first.result.contents[0].text);
+});
+
 test('MAPP-17 opt-in timing is observable without changing authority or tool contracts', async t => {
   const s = await setup({ NOA_UI_TIMING: '1', NOA_ACTION_PROFILE_RESPONSE: '1' }, prepareProbeCampaign);
   t.after(s.close);

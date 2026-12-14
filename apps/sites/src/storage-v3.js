@@ -3566,7 +3566,7 @@ async function cachedImmutableRef(key, load) {
     return hit;
   }
   const value = await load();
-  if (!value?.failure) {
+  if (!value?.failure && value?.ok !== false) {
     v4ImmutableRefCache.set(key, value);
     while (v4ImmutableRefCache.size > V4_IMMUTABLE_REF_CACHE_LIMIT)
       v4ImmutableRefCache.delete(v4ImmutableRefCache.keys().next().value);
@@ -4073,12 +4073,18 @@ export async function uiViewV3(db, owner, input) {
   const stored = decode(tx.body);
   const projection = stored.result?.projection;
   if (!projection || projection.surface !== surface) return fail('ui_binding_mismatch', '回执与投影 surface 不一致');
-  const assetRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, projection.assetId, projection.assetVersion)).first();
-  if (!assetRow) return fail('ui_asset_not_found', '回执引用的 UI 资产版本不存在');
-  const asset = decode(assetRow.value);
-  if (projection.assetDigest && asset.digest !== projection.assetDigest)
-    return fail('ui_asset_digest_mismatch', '回执引用的 UI 资产摘要与资产不一致');
+  const asset = await cachedImmutableRef(
+    `asset|${owner}|${campaignId}|${projection.assetId}|${projection.assetVersion}|${projection.assetDigest}`,
+    async () => {
+      const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+        owner, V4_INDEX.uiAsset, v4IndexKey(campaignId, projection.assetId, projection.assetVersion)).first();
+      if (!row) return fail('ui_asset_not_found', '回执引用的 UI 资产版本不存在');
+      const value = decode(row.value);
+      if (projection.assetDigest && value.digest !== projection.assetDigest)
+        return fail('ui_asset_digest_mismatch', '回执引用的 UI 资产摘要与资产不一致');
+      return value;
+    });
+  if (asset?.ok === false || asset?.failure) return asset.failure ?? asset;
   if (!Number.isSafeInteger(projection.revision) || projection.revision !== stored.receipt?.appliedRevision)
     return fail('ui_projection_revision_mismatch', '回执投影与提交 revision 不一致');
   if (!isObject(projection.match) || projection.match.matchId !== projection.matchId)
