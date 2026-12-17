@@ -46,10 +46,14 @@ globalThis.noaAction = {
 
 1. `action_manage` / `publishProgram` → 发布不可变源码。
 2. `action_manage` / `activateProgram`（可选，Config 使用锁定版本，指针只用于发现）。
-3. `action_manage` / `publishConfig` → 声明参数、stateScope、limits、UI 引用、Program 版本+摘要。
+3. `action_manage` / `publishConfig` → 声明参数、stateScope、limits、可选的 UI 引用、Program 版本+摘要。
 4. `action_manage` / `activateConfig` → 切换当前生效版本。
 5. `action_execute` → `{campaignId, worldlineId, actionId, expectedRevision, idempotencyKey, params}`。
-6. `ui_view` → 读取执行结果绑定的 UI 快照。
+6. 仅带 UI 的配置使用 `ui_view` 读取绑定的 UI 快照。
+
+### 无界面 Action（Headless）
+
+纯业务配置直接省略整个 `ui` 字段，无需发布或激活 HTML Asset。传入 `null`、空对象或无效资产引用仍会被拒绝。执行后 GPT 可以用 `projection.data`、`outcome` 和 `revision` 渲染交互内容，以 `receipt.id` 独立核对事务。返回值不含 `uiView`，不会替换任何已挂载面板的最近回执。切换展示模式请发布新的 Config 版本。
 
 Config 示例：
 

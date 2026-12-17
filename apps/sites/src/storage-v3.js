@@ -3464,9 +3464,9 @@ function validateActionConfig(config) {
   const limitsFailure = validateActionLimits(rule.limits);
   if (limitsFailure) return { failure: limitsFailure };
   const ui = config.ui;
-  if (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
+  if (Object.hasOwn(config, 'ui') && (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
     || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
-    || !v4Sha(ui.assetDigest))
+    || !v4Sha(ui.assetDigest)))
     return { failure: fail('invalid_arguments', 'ui 引用无效') };
   const digest = v4Digest({ ...config, digest: undefined });
   if (config.digest !== undefined && config.digest !== digest)
@@ -3576,6 +3576,13 @@ async function cachedImmutableRef(key, load) {
 
 /** An Action definition may only reference an immutable asset in the same Campaign scope. */
 async function resolveActionUiAsset(db, owner, campaignId, config) {
+  // Only an omitted field opts out. A stripped UI reference must not bypass the pinned digest.
+  if (!Object.hasOwn(config, 'ui')) {
+    if (config.digest !== v4Digest({ ...config, digest: undefined }))
+      return { failure: fail('action_config_integrity', 'Action 配置摘要不一致') };
+    return {};
+  }
+  if (!isObject(config.ui)) return { failure: fail('invalid_arguments', 'ui 引用无效') };
   const { assetId, assetVersion, surface, assetDigest } = config.ui;
   return cachedImmutableRef(
     `asset|${owner}|${campaignId}|${assetId}|${assetVersion}|${surface}|${assetDigest}`,
@@ -3759,7 +3766,7 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
         advanceHeadStatement(db, owner),
         q(db, 'DELETE FROM noa_v3_cas_guard'),
         q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionActive, activeKey,
-          encode({ actionId: input.actionId, surface: config.ui.surface, version: input.version, digest: config.digest, at }))
+          encode({ actionId: input.actionId, surface: config.ui?.surface, version: input.version, digest: config.digest, at }))
       ]);
       return ok({ actionId: input.actionId, version: input.version, digest: config.digest, duplicate: false, at });
     }
@@ -3955,14 +3962,15 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const receipt = {
     id: receiptId, op: 'action_execute', status: 'applied', actor: owner, actorId, at: nextState.updatedAt,
     campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
-    configDigest: config.digest, uiAssetDigest: config.ui.assetDigest,
+    configDigest: config.digest, ...(config.ui ? { uiAssetDigest: config.ui.assetDigest } : {}),
     appliedRevision: nextState.revision, outcome, rollValue: roll.value,
     rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint })),
     ...receiptExtras
   };
   const projection = {
-    surface: config.ui.surface, assetId: config.ui.assetId, assetVersion: config.ui.assetVersion,
-    assetDigest: config.ui.assetDigest, matchId, actorId, score: nextMatch.score, turn: nextMatch.turn,
+    ...(config.ui ? { surface: config.ui.surface, assetId: config.ui.assetId,
+      assetVersion: config.ui.assetVersion, assetDigest: config.ui.assetDigest } : {}),
+    matchId, actorId, score: nextMatch.score, turn: nextMatch.turn,
     outcome, scoreDelta, configVersion: config.version, configDigest: config.digest,
     revision: nextState.revision, match: structuredClone(nextMatch),
     ...projectionExtras
@@ -3979,8 +3987,9 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   // REVIEW-010C-A: the committed Action result carries its own authoritative
   // UI bundle. A host may render this directly instead of paying another full
   // MCP ui_view round trip; the same bundle is stored for idempotent replay.
-  const uiView = buildUiViewBundle({ asset: reference.asset, projection, receipt, event, receiptId });
-  const result = { event, roll, outcome, projection, revision: nextState.revision, uiView, ...resultExtras };
+  const result = { event, roll, outcome, projection, revision: nextState.revision,
+    ...(config.ui ? { uiView: buildUiViewBundle({ asset: reference.asset, projection, receipt, event, receiptId }) } : {}),
+    ...resultExtras };
   mark = markProfile(profile, 'projectionAndResponseBuild', mark);
   const txBody = { receipt, result, fingerprint };
   const statements = [
@@ -3993,11 +4002,13 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId, worldlineId, revisionRow.revision, fingerprint, encode(txBody)),
     q(db, `UPDATE noa_v3_revision SET revision=?,rng_cursor=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?`,
       nextState.revision, nextState.rng.cursor, hashText(encode(nextState)), owner, campaignId, worldlineId),
+  ];
+  if (config.ui) statements.push(
     q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionLast,
       v4IndexKey(campaignId, worldlineId, projection.surface),
       encode({ receiptId, eventId, revision: nextState.revision, assetId: projection.assetId,
         assetVersion: projection.assetVersion, surface: projection.surface, at: receipt.at }))
-  ];
+  );
   const collector = { prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }),
     batch: async collected => { statements.push(...collected); return []; } };
   await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, state, nextState, version);

@@ -650,3 +650,50 @@ test('SDK-04 hosted loader consumes a statically imported WASM module without ru
   assert.match(entry, /import wasmModule from '\.\/RELEASE_SYNC\.wasm'/);
   assert.match(entry, /globalThis\.__NOA_QUICKJS_WASM_MODULE__ = wasmModule/);
 });
+
+test('headless config commits once without an asset and rejects explicit invalid UI', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const manage = (op: string, args: any) => s.call('action_manage', { campaignId: GODS, op, ...args });
+  const { ui, ...config } = CONFIG_V1;
+  assert.ok((await manage('publishProgram', { program: PROGRAM_V1 })).ok);
+  for (const bad of [null, {}, false, '']) {
+    assert.equal((await manage('publishConfig', { config: { ...config, ui: bad } })).code, 'invalid_arguments');
+  }
+  assert.equal((await manage('publishConfig', { config: { ...config, ui: { ...ui, assetId: 'never.published' } } })).code, 'ui_asset_ref_missing');
+  assert.ok((await manage('publishConfig', { config })).ok);
+  assert.ok((await manage('activateConfig', { actionId: ACTION, version: 1 })).ok);
+  const args = executeArgs(REVISION, 'headless-1', 'headless');
+  assert.equal((await s.callAs('player', 'action_execute', args)).code, 'permission_denied');
+  const run = await s.call('action_execute', args);
+  assert.ok(run.ok, JSON.stringify(run));
+  const { data } = run;
+  assert.equal(data.projection.data.total, 5 + data.roll.value);
+  assert.equal('uiView' in data, false);
+  assert.equal('uiAssetDigest' in data.receipt, false);
+  for (const key of Object.keys(ui)) assert.equal(key in data.projection, false);
+  const replay = await s.call('action_execute', args);
+  assert.equal(replay.data.duplicate, true);
+  assert.equal(replay.data.receipt.id, data.receipt.id);
+  assert.equal((await s.call('action_execute', { ...args, idempotencyKey: 'headless-stale' })).code, 'revision_conflict');
+  assert.equal((await s.revision()).rng_cursor, CURSOR + 1);
+  assert.equal((await s.revision()).revision, REVISION + 1);
+  assert.equal(await s.count("SELECT count(*) n FROM noa_v3_index WHERE kind IN ('v4.ui.asset','v4.action.last')"), 0);
+  assert.equal((await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: SURFACE })).code, 'ui_binding_not_found');
+});
+
+test('headless execution leaves the previous UI snapshot intact', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await publishAndActivate(s);
+  const first = await s.call('action_execute', executeArgs(REVISION, 'with-ui', 'visible'));
+  const { ui, ...config } = CONFIG_V1;
+  const manage = (op: string, args: any) => s.call('action_manage', { campaignId: GODS, op, ...args });
+  assert.ok((await manage('publishConfig', { config: { ...config, version: 2 } })).ok);
+  assert.ok((await manage('activateConfig', { actionId: ACTION, version: 2 })).ok);
+  const second = await s.call('action_execute', executeArgs(first.data.revision, 'without-ui', 'silent'));
+  assert.ok(second.ok);
+  const view = await s.call('ui_view', { campaignId: GODS, worldlineId: WL, surface: ui.surface });
+  assert.deepEqual(view.data.bindings, first.data.uiView.bindings);
+  assert.equal(view.data.viewData.receipt.id, first.data.receipt.id);
+});
