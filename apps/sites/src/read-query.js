@@ -599,6 +599,7 @@ async function runQuery(ctx, spec, params, limits) {
   if (decoded.failure) return decoded;
 
   const physical = () => delta(ctx.stats, beforeSnapshot);
+  const offsetCursor = decoded.cursor?.o ?? 0;
 
   if (source.type === 'object') {
     const rows = source.found ? [{ key: source.key ?? null, value: source.value }] : [];
@@ -606,15 +607,17 @@ async function runQuery(ctx, spec, params, limits) {
     const meta = { source: spec.source, physical: physical(), scanned: rows.length, returned: filtered.length, trimmed: filtered.length < rows.length };
     if (spec.aggregate) {
       const grouped = sortRows(aggregateRows(filtered, spec), spec.orderBy);
-      const page = { limit: pageLimit, returned: Math.min(grouped.length, pageLimit), scanned: rows.length, nextCursor: null, truncated: grouped.length > pageLimit, complete: true };
-      return ok(queryResponse({ ...meta, returned: page.returned }, { kind: 'aggregate', rows: grouped.slice(0, pageLimit) }, page));
+      const groups = grouped.slice(offsetCursor, offsetCursor + pageLimit);
+      const more = offsetCursor + groups.length < grouped.length;
+      const nextCursor = more ? encodeOffsetCursor(offsetCursor + groups.length) : null;
+      const page = { limit: pageLimit, returned: groups.length, scanned: rows.length, nextCursor, truncated: more, complete: !more };
+      return ok(queryResponse({ ...meta, returned: groups.length, trimmed: more, complete: !more }, { kind: 'aggregate', rows: groups }, page));
     }
     const value = filtered.length ? projectRow(filtered[0], select) : null;
     return ok(queryResponse(meta, { kind: 'object', found: filtered.length > 0, data: value }));
   }
 
   // List sources -----------------------------------------------------------
-  const offsetCursor = decoded.cursor?.o ?? 0;
 
   if (source.paged && !wantsFullScan) {
     // Early-stop keyset pagination: read only until enough matches exist.
@@ -664,16 +667,23 @@ async function runQuery(ctx, spec, params, limits) {
   let scanned = 0;
   if (source.paged) {
     let startKey = null;
+    let exhausted = false;
     while (scanned < maxScan) {
       const batchSize = Math.min(200, maxScan - scanned);
       const batch = await source.readBatch(startKey, batchSize);
-      if (!batch.length) break;
+      if (!batch.length) { exhausted = true; break; }
       for (const row of batch) { rawRows.push(row); scanned++; }
-      if (batch.length < batchSize) break;
+      if (batch.length < batchSize) { exhausted = true; break; }
       startKey = source.nextKey(batch.at(-1).key);
-      if (rawRows.length >= maxScan) { sourceComplete = false; break; }
     }
-    if (scanned >= maxScan) sourceComplete = false;
+    // At the scan limit one lookahead read decides whether the source ended
+    // exactly there (complete) or has more rows (truncated). The probe row is
+    // physically read but never scanned, filtered or aggregated.
+    if (!exhausted && scanned >= maxScan) {
+      const probe = await source.readBatch(startKey, 1);
+      exhausted = probe.length === 0;
+    }
+    sourceComplete = exhausted;
   } else {
     rawRows = source.rows.slice(0, maxScan);
     scanned = rawRows.length;
@@ -683,9 +693,12 @@ async function runQuery(ctx, spec, params, limits) {
 
   if (spec.aggregate) {
     const grouped = sortRows(aggregateRows(filtered, spec), spec.orderBy);
-    const groups = grouped.slice(0, limits.maxRows);
-    const page = { limit: limits.maxRows, returned: groups.length, scanned, nextCursor: null, truncated: !sourceComplete || grouped.length > groups.length, complete: sourceComplete };
-    const meta = { source: spec.source, physical: physical(), scanned, returned: groups.length, filtered: scanned - filtered.length, trimmed: !sourceComplete || grouped.length > groups.length, complete: sourceComplete };
+    const groups = grouped.slice(offsetCursor, offsetCursor + pageLimit);
+    const more = offsetCursor + groups.length < grouped.length;
+    const nextCursor = more ? encodeOffsetCursor(offsetCursor + groups.length) : null;
+    const complete = sourceComplete && !nextCursor;
+    const page = { limit: pageLimit, returned: groups.length, scanned, nextCursor, truncated: !complete, complete };
+    const meta = { source: spec.source, physical: physical(), scanned, returned: groups.length, filtered: scanned - filtered.length, trimmed: !complete, complete };
     return ok(queryResponse(meta, { kind: 'aggregate', rows: groups }, page));
   }
 
@@ -724,6 +737,10 @@ export async function executeReadQuery({ db, owner, scope, config, params }) {
     ? rule.queries
     : [{ ...rule.query, id: rule.query.id ?? 'result' }];
   const ctx = { db, owner, scope, stats: newStats() };
+  // Captured once by resolveV3Scope before any query read; used for both the
+  // reported revision and the post-read consistency proof.
+  const captured = scope.revisionRow ?? null;
+  if (!captured) return fail('scope_not_found', '作用域 revision 缺失，无法建立只读一致性边界');
   const projection = {};
   let anyTrimmed = false;
   let totalReturned = 0;
@@ -735,15 +752,35 @@ export async function executeReadQuery({ db, owner, scope, config, params }) {
     if (Array.isArray(result.data.rows)) totalReturned += result.data.rows.length;
     else if (result.data.kind === 'object' && result.data.found) totalReturned += 1;
   }
-  const revisionRow = scope.revisionRow ?? null;
+  // Consistency proof for multi-component reads. No explicit read transaction is
+  // held, so every read happens between the initial capture and this single PK
+  // point-read of noa_v3_revision. If revision, memory_revision or rng_cursor
+  // changed in that window, fail closed: never return a projection that could
+  // mix revisions while still reporting the captured one.
+  const expected = {
+    revision: Number(captured.revision ?? 0),
+    memoryRevision: Number(captured.memory_revision ?? 0),
+    rngCursor: captured.rng_cursor ?? null
+  };
+  const latest = await db.prepare('SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
+    .bind(owner, scope.campaignId, scope.worldlineId).first();
+  if (!latest) return fail('scope_not_found', '作用域 revision 在只读查询期间消失');
+  const actual = {
+    revision: Number(latest.revision ?? 0),
+    memoryRevision: Number(latest.memory_revision ?? 0),
+    rngCursor: latest.rng_cursor ?? null
+  };
+  if (actual.revision !== expected.revision || actual.memoryRevision !== expected.memoryRevision || actual.rngCursor !== expected.rngCursor) {
+    return fail('revision_conflict', '只读查询期间世界线状态发生变化，拒绝返回可能混合 revision 的投影', { expected, actual });
+  }
   const payload = {
     mode: 'read',
     readOnly: true,
     committed: false,
     campaignId: scope.campaignId,
     worldlineId: scope.worldlineId,
-    revision: revisionRow?.revision ?? null,
-    memoryRevision: revisionRow?.memory_revision ?? 0,
+    revision: expected.revision,
+    memoryRevision: expected.memoryRevision,
     configVersion: config.version,
     configDigest: config.digest,
     program: { ...READ_QUERY_PROGRAM },
@@ -754,7 +791,12 @@ export async function executeReadQuery({ db, owner, scope, config, params }) {
       physical: { ...ctx.stats },
       returned: { queries: specs.length, rows: totalReturned, bytes: 0 },
       trimmed: anyTrimmed,
-      complete: !anyTrimmed
+      complete: !anyTrimmed,
+      consistency: {
+        revisionChecked: true,
+        columns: ['revision', 'memory_revision', 'rng_cursor'],
+        ...expected
+      }
     }
   };
   let bytes;

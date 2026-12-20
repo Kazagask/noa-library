@@ -219,9 +219,11 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 - `where`：至多 8 条 AND 条件，`op` 支持 `eq/ne/gt/gte/lt/lte/in/contains/exists`；`value` 可用 `{param:'name'}` 引用已声明的 string 参数。
 - `aggregate`：至多 8 项，`op` 支持 `count/sum/min/max/avg`；可配 `groupBy`（1–4 个路径）。
 - `orderBy`：对投影/聚合后的字段排序；`direction` 为 `asc/desc`。
-- `page`：`limit` 1–100（同时受 `limits.maxRows` 限制）；`cursorParam` 引用已声明的 string 参数，首次传空字符串。集合/文档列表使用键集游标；数组/排序/聚合使用偏移游标。
+- `page`：`limit` 1–100（同时受 `limits.maxRows` 限制）；`cursorParam` 引用已声明的 string 参数，首次传空字符串。集合/文档列表使用键集游标；数组/排序/聚合使用偏移游标。聚合分组结果同样受 `page.limit` 约束（未声明 `page` 时默认 25 组），仍有后续分组时返回偏移 `nextCursor`。
 - `queries` 可声明 1–8 个命名查询；每个查询独立读取与投影，结果汇总在 `projection.<id>`。
 - 运行时限制：`limits.maxRows` 1–200（默认 100）、`maxScan` 1–2000（默认 1000）、`maxOutputBytes` 1024–65536（默认 32768）。超过 `maxOutputBytes` 返回 `response_too_large`。
+- 一致性语义：`action_query` 不持有显式读事务。服务在开始读取前取得 `noa_v3_revision` 的 `revision/memory_revision/rng_cursor`，在全部命名查询完成后用一次主键点读复核；任一列在查询期间发生变化即返回 `revision_conflict`（`details.expected` / `details.actual`），不返回可能混合 revision 的投影。成功响应的 `meta.consistency` 记录已复核的列与值。
+- 聚合截断边界：聚合基于有界扫描（`maxScan`）。扫描达到上限时会额外做一次 1 行前瞻探测，用来区分"数据恰好在此结束"（`complete:true`）与"仍有后续行被截断"（`complete:false` / `truncated:true`，此时聚合值只代表已扫描窗口，不是全局总数）。分组结果超过 `page.limit` 时 `truncated:true` 且给出 `nextCursor`，可继续翻页。
 
 **返回结构**
 
@@ -237,7 +239,8 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
   "meta": {
     "physical": { "componentReads": 1, "collectionReads": 0, "collectionRows": 0, "docReads": 0, "docRows": 0, "bytesRead": 812 },
     "returned": { "queries": 1, "rows": 1, "bytes": 900 },
-    "trimmed": false, "complete": true
+    "trimmed": false, "complete": true,
+    "consistency": { "revisionChecked": true, "columns": ["revision", "memory_revision", "rng_cursor"], "revision": 42, "memoryRevision": 11, "rngCursor": 7 }
   }
 }
 ```
@@ -247,4 +250,4 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 - `action_query` 与 `action_execute` 一样是 owner-only；`AUTHORITY_MATRIX` 中 `access: read`，因此冻结权威下仍可读，而写 Action 仍被 `authority_frozen` 拒绝。
 - 配置校验拒绝 `writes`/`stateScope`/`program`/`effects` 等写字段；`__proto__`/`prototype`/`constructor` 路径在 source/select/where/orderBy 中被拒绝；客户端额外字段被 `additionalProperties:false` 拒绝。
 - `action_query` 只接受 `rule.kind = noa-v4-read-query/v1` 的已激活配置；对 Program 写 Action 调用返回 `action_not_read_query`。
-- `meta.physical` 是实际读取量，`meta.returned` 是裁剪后的返回量；`trimmed=true` 表示过滤/分页/扫描上限导致返回少于读取，二者不可混同。
+- `meta.physical` 是实际读取量，`meta.returned` 是裁剪后的返回量；`trimmed=true` 表示过滤/分页/扫描上限导致返回少于读取，二者不可混同。一致性复核对 `noa_v3_revision` 的一次主键点读不计入 `meta.physical`（该字段只统计状态数据读取），其结果见 `meta.consistency`；复核不通过时整个调用返回 `revision_conflict`。

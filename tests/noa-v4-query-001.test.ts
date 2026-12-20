@@ -565,3 +565,178 @@ test('QUERY-10 component source, collection pagination and filter operators', as
   const omitted = await s.call('action_query', { campaignId: CAMPAIGN, worldlineId: WL, actionId: 'query.component' });
   assert.equal(omitted.ok, true, 'empty params may be omitted');
 });
+
+/** Wrap the D1 adapter so a test can interleave a write after a real read. */
+function instrumentedDb(db, onRead) {
+  const wrapBound = (sql, bound) => {
+    const wrap = exec => async () => {
+      const value = await exec();
+      onRead(sql);
+      return value;
+    };
+    return {
+      all: wrap(() => bound.all()),
+      first: wrap(() => bound.first()),
+      run: wrap(() => bound.run())
+    };
+  };
+  const wrapStmt = (sql, stmt) => ({
+    bind(...params) { return wrapBound(sql, stmt.bind(...params)); },
+    all() { return wrapBound(sql, stmt).all(); },
+    first() { return wrapBound(sql, stmt).first(); },
+    run() { return wrapBound(sql, stmt).run(); }
+  });
+  return {
+    prepare(sql) { return wrapStmt(sql, db.prepare(sql)); },
+    batch(statements) { return db.batch(statements); },
+    close() { return db.close(); }
+  };
+}
+
+test('QUERY-11 multi-component reads fail closed when the worldline changes mid-query', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await publish(s, readConfig('query.multi', 1, {
+    params: {},
+    queries: [
+      { id: 'person', source: { kind: 'collection', collection: 'actors', itemKey: 'person.hero' }, select: { id: 'id', name: 'name' } },
+      { id: 'maps', source: { kind: 'path', path: 'extension.business.maps' }, orderBy: { path: 'tiles', direction: 'desc' } },
+      { id: 'accounts', source: { kind: 'path', path: 'extension.business.accounts' }, groupBy: 'region', aggregate: [{ as: 'count', op: 'count' }, { as: 'total', op: 'sum', path: 'balance' }], orderBy: { path: 'region', direction: 'asc' } }
+    ]
+  }));
+  const clean = await query(s, 'query.multi', {});
+  assert.equal(clean.ok, true, JSON.stringify(clean));
+  assert.equal(clean.data.revision, REVISION);
+  assert.deepEqual(clean.data.meta.consistency, {
+    revisionChecked: true,
+    columns: ['revision', 'memory_revision', 'rng_cursor'],
+    revision: REVISION,
+    memoryRevision: 11,
+    rngCursor: 7
+  });
+  assert.equal(clean.data.projection.person.data.name, '萧炎');
+  assert.equal(clean.data.projection.maps.rows[0].value.id, 'map.east');
+  assert.equal(clean.data.projection.accounts.rows.length, 2);
+
+  const bump = async (sql, expected, actual) => {
+    let fired = false;
+    const original = s.env.DB;
+    s.env.DB = instrumentedDb(original, statement => {
+      if (fired || !/FROM\s+noa_v3_(component|collection_item)\b/.test(statement)) return;
+      fired = true;
+      s.db.db.prepare(sql).run(OWNER, CAMPAIGN, WL);
+    });
+    let response;
+    try { response = await query(s, 'query.multi', {}); }
+    finally { s.env.DB = original; }
+    assert.equal(fired, true, 'concurrent write hook must fire during the read');
+    assert.equal(response.ok, false, 'mixed-revision projection must not be returned');
+    assert.equal(response.code, 'revision_conflict');
+    assert.deepEqual(response.details.expected, expected);
+    assert.deepEqual(response.details.actual, actual);
+  };
+
+  await bump('UPDATE noa_v3_revision SET revision = revision + 1 WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+    { revision: REVISION, memoryRevision: 11, rngCursor: 7 },
+    { revision: REVISION + 1, memoryRevision: 11, rngCursor: 7 });
+  await bump('UPDATE noa_v3_revision SET memory_revision = memory_revision + 1 WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+    { revision: REVISION + 1, memoryRevision: 11, rngCursor: 7 },
+    { revision: REVISION + 1, memoryRevision: 12, rngCursor: 7 });
+
+  const afterBumps = await query(s, 'query.multi', {});
+  assert.equal(afterBumps.ok, true, JSON.stringify(afterBumps));
+  assert.equal(afterBumps.data.revision, REVISION + 1);
+  assert.equal(afterBumps.data.memoryRevision, 12);
+});
+
+test('QUERY-12 aggregate group paging and scan truncation boundaries are explicit', async t => {
+  const s = await setup();
+  t.after(s.close);
+  await publish(s, readConfig('query.accounts.paged', 1, {
+    params: { cursor: 'string' },
+    query: {
+      id: 'accounts',
+      source: { kind: 'path', path: 'extension.business.accounts' },
+      groupBy: 'region',
+      aggregate: [{ as: 'count', op: 'count' }, { as: 'total', op: 'sum', path: 'balance' }],
+      orderBy: { path: 'region', direction: 'asc' },
+      page: { limit: 1, cursorParam: 'cursor' }
+    }
+  }));
+  const page1 = await query(s, 'query.accounts.paged', { cursor: '' });
+  assert.equal(page1.ok, true, JSON.stringify(page1));
+  const first = page1.data.projection.accounts;
+  assert.deepEqual(first.rows.map(row => row.value), [{ region: 'east', count: 2, total: 1650 }]);
+  assert.equal(first.page.limit, 1, 'page.limit governs aggregate group paging');
+  assert.equal(first.page.nextCursor !== null, true);
+  assert.equal(first.page.truncated, true);
+  assert.equal(first.page.complete, false);
+  assert.equal(page1.data.meta.complete, false);
+  const page2 = await query(s, 'query.accounts.paged', { cursor: first.page.nextCursor });
+  assert.equal(page2.ok, true, JSON.stringify(page2));
+  const second = page2.data.projection.accounts;
+  assert.deepEqual(second.rows.map(row => row.value), [{ region: 'west', count: 1, total: 800 }]);
+  assert.equal(second.page.nextCursor, null);
+  assert.equal(second.page.truncated, false);
+  assert.equal(second.page.complete, true);
+  assert.equal(page2.data.meta.complete, true);
+
+  await publish(s, readConfig('query.accounts.bounded', 1, {
+    params: {},
+    limits: { maxScan: 2 },
+    query: {
+      id: 'accounts',
+      source: { kind: 'path', path: 'extension.business.accounts' },
+      aggregate: [{ as: 'count', op: 'count' }, { as: 'total', op: 'sum', path: 'balance' }]
+    }
+  }));
+  const bounded = await query(s, 'query.accounts.bounded', {});
+  assert.equal(bounded.ok, true, JSON.stringify(bounded));
+  const boundedBody = bounded.data.projection.accounts;
+  assert.equal(boundedBody.page.scanned, 2);
+  assert.equal(boundedBody.page.truncated, true);
+  assert.equal(boundedBody.page.complete, false);
+  assert.equal(bounded.data.meta.complete, false);
+  assert.equal(bounded.data.meta.trimmed, true);
+  assert.deepEqual(boundedBody.rows.map(row => row.value), [{ count: 2, total: 2000 }], 'aggregate covers only the scanned window');
+
+  await publish(s, readConfig('query.accounts.exact', 1, {
+    params: {},
+    limits: { maxScan: 3 },
+    query: {
+      id: 'accounts',
+      source: { kind: 'path', path: 'extension.business.accounts' },
+      aggregate: [{ as: 'count', op: 'count' }, { as: 'total', op: 'sum', path: 'balance' }]
+    }
+  }));
+  const exact = await query(s, 'query.accounts.exact', {});
+  assert.equal(exact.ok, true, JSON.stringify(exact));
+  assert.equal(exact.data.projection.accounts.page.scanned, 3);
+  assert.equal(exact.data.projection.accounts.page.complete, true);
+  assert.equal(exact.data.meta.complete, true);
+  assert.deepEqual(exact.data.projection.accounts.rows.map(row => row.value), [{ count: 3, total: 2450 }]);
+
+  await publish(s, readConfig('query.actors.exact', 1, {
+    params: {},
+    limits: { maxScan: 3 },
+    query: { id: 'actors', source: { kind: 'collection', collection: 'actors' }, aggregate: [{ as: 'count', op: 'count' }] }
+  }));
+  const actorsExact = await query(s, 'query.actors.exact', {});
+  assert.equal(actorsExact.ok, true, JSON.stringify(actorsExact));
+  assert.equal(actorsExact.data.projection.actors.page.scanned, 3);
+  assert.equal(actorsExact.data.projection.actors.page.complete, true);
+  assert.equal(actorsExact.data.meta.complete, true);
+
+  await publish(s, readConfig('query.actors.truncated', 1, {
+    params: {},
+    limits: { maxScan: 2 },
+    query: { id: 'actors', source: { kind: 'collection', collection: 'actors' }, aggregate: [{ as: 'count', op: 'count' }] }
+  }));
+  const actorsTrunc = await query(s, 'query.actors.truncated', {});
+  assert.equal(actorsTrunc.ok, true, JSON.stringify(actorsTrunc));
+  assert.equal(actorsTrunc.data.projection.actors.page.scanned, 2);
+  assert.equal(actorsTrunc.data.projection.actors.page.complete, false);
+  assert.equal(actorsTrunc.data.projection.actors.page.truncated, true);
+  assert.equal(actorsTrunc.data.meta.complete, false);
+  assert.deepEqual(actorsTrunc.data.projection.actors.rows.map(row => row.value), [{ count: 2 }]);
+});

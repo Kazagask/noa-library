@@ -225,6 +225,26 @@ await publish(config('query.history', 1, {
   params: {},
   query: { id: 'countries', source: { kind: 'docs', family: 'entity' }, where: [{ path: 'type', op: 'eq', value: 'country' }], select: { id: 'id', name: 'name' }, orderBy: { path: 'name', direction: 'asc' } }
 }));
+await publish(config('query.accounts.page', 1, {
+  params: { cursor: 'string' },
+  query: {
+    id: 'accounts',
+    source: { kind: 'path', path: 'extension.business.accounts' },
+    groupBy: 'region',
+    aggregate: [{ as: 'count', op: 'count' }, { as: 'totalBalance', op: 'sum', path: 'balance' }],
+    orderBy: { path: 'region', direction: 'asc' },
+    page: { limit: 1, cursorParam: 'cursor' }
+  }
+}));
+await publish(config('query.accounts.bounded', 1, {
+  params: {},
+  limits: { maxScan: 2 },
+  query: {
+    id: 'accounts',
+    source: { kind: 'path', path: 'extension.business.accounts' },
+    aggregate: [{ as: 'count', op: 'count' }, { as: 'totalBalance', op: 'sum', path: 'balance' }]
+  }
+}));
 
 // 3. MCP acceptance calls + independent side-effect audit
 const before = await snapshot();
@@ -240,6 +260,40 @@ check('mcp.multi_component', multi.payload.ok
   && multi.payload.data.projection.accounts.rows.length === 2
   && multi.payload.data.projection.actors.kind === 'list',
   { queries: Object.keys(multi.payload.data?.projection ?? {}) });
+check('mcp.multi_consistency_proof', multi.payload.ok
+  && multi.payload.data.meta?.consistency?.revisionChecked === true
+  && JSON.stringify(multi.payload.data.meta?.consistency?.columns) === JSON.stringify(['revision', 'memory_revision', 'rng_cursor'])
+  && multi.payload.data.meta.consistency.revision === REVISION
+  && multi.payload.data.meta.consistency.memoryRevision === 11
+  && multi.payload.data.meta.consistency.rngCursor === 7,
+  { consistency: multi.payload.data?.meta?.consistency });
+const aggPage1 = await actionQuery('query.accounts.page', { cursor: '' });
+check('mcp.aggregate_paging_page1', aggPage1.payload.ok
+  && aggPage1.payload.data.projection.accounts.rows.length === 1
+  && aggPage1.payload.data.projection.accounts.rows[0].value.region === 'east'
+  && aggPage1.payload.data.projection.accounts.page.limit === 1
+  && aggPage1.payload.data.projection.accounts.page.truncated === true
+  && aggPage1.payload.data.projection.accounts.page.complete === false
+  && typeof aggPage1.payload.data.projection.accounts.page.nextCursor === 'string',
+  { page: aggPage1.payload.data?.projection?.accounts?.page, rows: aggPage1.payload.data?.projection?.accounts?.rows });
+const aggPage2 = await actionQuery('query.accounts.page', { cursor: aggPage1.payload.data.projection.accounts.page.nextCursor });
+check('mcp.aggregate_paging_page2', aggPage2.payload.ok
+  && aggPage2.payload.data.projection.accounts.rows.length === 1
+  && aggPage2.payload.data.projection.accounts.rows[0].value.region === 'west'
+  && aggPage2.payload.data.projection.accounts.page.nextCursor === null
+  && aggPage2.payload.data.projection.accounts.page.truncated === false
+  && aggPage2.payload.data.projection.accounts.page.complete === true
+  && aggPage2.payload.data.meta.complete === true,
+  { page: aggPage2.payload.data?.projection?.accounts?.page, rows: aggPage2.payload.data?.projection?.accounts?.rows });
+const aggBounded = await actionQuery('query.accounts.bounded', {});
+check('mcp.aggregate_scan_boundary', aggBounded.payload.ok
+  && aggBounded.payload.data.projection.accounts.page.scanned === 2
+  && aggBounded.payload.data.projection.accounts.page.truncated === true
+  && aggBounded.payload.data.projection.accounts.page.complete === false
+  && aggBounded.payload.data.meta.complete === false
+  && aggBounded.payload.data.projection.accounts.rows[0].value.count === 2
+  && aggBounded.payload.data.projection.accounts.rows[0].value.totalBalance === 2000,
+  { page: aggBounded.payload.data?.projection?.accounts?.page, rows: aggBounded.payload.data?.projection?.accounts?.rows });
 const page2 = await actionQuery('query.multi', { cursor: multi.payload.data.projection.countries.page.nextCursor });
 check('mcp.pagination', page2.payload.ok && page2.payload.data.projection.countries.rows[0].value.id === 'country.water'
   && page2.payload.data.projection.countries.page.nextCursor === null,
