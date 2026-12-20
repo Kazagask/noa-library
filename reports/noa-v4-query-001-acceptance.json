@@ -3,12 +3,12 @@
   "baseline": {
     "main": "d19622ec84aaa884a2403c201dd9cb3f3336cb95",
     "workerArtifact": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.node.js",
-    "workerArtifactSha256": "723bbf669e19b39a67a8dc7300a2017eee85f5798cbf1e34adaba5888bd9285b"
+    "workerArtifactSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c"
   },
   "environment": {
     "kind": "isolated-local-http-mcp",
     "d1": "D1Sqlite(node:sqlite)",
-    "endpoint": "http://127.0.0.1:52095/mcp",
+    "endpoint": "http://127.0.0.1:60926/mcp",
     "node": "v22.23.4"
   },
   "mcp": {
@@ -26,7 +26,7 @@
         "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
       },
       "head": {
-        "version": 6
+        "version": 10
       },
       "counts": {
         "tx": 0,
@@ -46,7 +46,7 @@
         "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
       },
       "head": {
-        "version": 6
+        "version": 10
       },
       "counts": {
         "tx": 0,
@@ -76,19 +76,19 @@
       },
       "workerMs": {
         "n": 25,
-        "min": 1.679,
-        "mean": 2.097,
-        "p50": 2.069,
-        "p95": 2.547,
-        "max": 2.941
+        "min": 1.935,
+        "mean": 2.438,
+        "p50": 2.44,
+        "p95": 2.938,
+        "max": 3.301
       },
       "mcpRttMs": {
         "n": 25,
-        "min": 3.095700000000079,
-        "mean": 4.111,
-        "p50": 4.1691999999999325,
-        "p95": 5.109000000000037,
-        "max": 5.2700000000000955
+        "min": 4.148500000000013,
+        "mean": 5.546,
+        "p50": 4.980399999999918,
+        "p95": 8.168800000000147,
+        "max": 10.83880000000022
       },
       "responseBytes": {
         "n": 25,
@@ -103,35 +103,35 @@
       "n": 25,
       "sqlStatements": {
         "n": 25,
-        "min": 7,
-        "mean": 7,
-        "p50": 7,
-        "p95": 7,
-        "max": 7
+        "min": 8,
+        "mean": 8,
+        "p50": 8,
+        "p95": 8,
+        "max": 8
       },
       "workerMs": {
         "n": 25,
-        "min": 0.789,
-        "mean": 1.077,
-        "p50": 0.99,
-        "p95": 1.39,
-        "max": 1.967
+        "min": 1.115,
+        "mean": 1.754,
+        "p50": 1.598,
+        "p95": 2.229,
+        "max": 4.311
       },
       "mcpRttMs": {
         "n": 25,
-        "min": 1.94399999999996,
-        "mean": 2.902,
-        "p50": 2.32669999999996,
-        "p95": 3.875,
-        "max": 7.643100000000004
+        "min": 3.061000000000149,
+        "mean": 4.407,
+        "p50": 4.364900000000034,
+        "p95": 5.659200000000055,
+        "max": 7.355800000000045
       },
       "responseBytes": {
         "n": 25,
-        "min": 2374,
-        "mean": 2374,
-        "p50": 2374,
-        "p95": 2374,
-        "max": 2374
+        "min": 2674,
+        "mean": 2674,
+        "p50": 2674,
+        "p95": 2674,
+        "max": 2674
       }
     },
     "fullDataStateBytes": 1768,
@@ -143,9 +143,9 @@
       "transaction": false
     },
     "reduction": {
-      "sqlStatementsP50Ratio": 0.7,
-      "mcpRttP50Ratio": 0.558,
-      "responseBytesP50Ratio": 0.33,
+      "sqlStatementsP50Ratio": 0.8,
+      "mcpRttP50Ratio": 0.876,
+      "responseBytesP50Ratio": 0.372,
       "physicalBytesRatio": 0.081
     }
   },
@@ -209,6 +209,94 @@
           "countries",
           "accounts",
           "actors"
+        ]
+      }
+    },
+    {
+      "name": "mcp.multi_consistency_proof",
+      "pass": true,
+      "detail": {
+        "consistency": {
+          "revisionChecked": true,
+          "columns": [
+            "revision",
+            "memory_revision",
+            "rng_cursor"
+          ],
+          "revision": 42,
+          "memoryRevision": 11,
+          "rngCursor": 7
+        }
+      }
+    },
+    {
+      "name": "mcp.aggregate_paging_page1",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 1,
+          "returned": 1,
+          "scanned": 3,
+          "nextCursor": "v1:eyJ2IjoxLCJvIjoxfQ==",
+          "truncated": true,
+          "complete": false
+        },
+        "rows": [
+          {
+            "key": "[\"east\"]",
+            "value": {
+              "region": "east",
+              "count": 2,
+              "totalBalance": 1650
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp.aggregate_paging_page2",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 1,
+          "returned": 1,
+          "scanned": 3,
+          "nextCursor": null,
+          "truncated": false,
+          "complete": true
+        },
+        "rows": [
+          {
+            "key": "[\"west\"]",
+            "value": {
+              "region": "west",
+              "count": 1,
+              "totalBalance": 800
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp.aggregate_scan_boundary",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 25,
+          "returned": 1,
+          "scanned": 2,
+          "nextCursor": null,
+          "truncated": true,
+          "complete": false
+        },
+        "rows": [
+          {
+            "key": null,
+            "value": {
+              "count": 2,
+              "totalBalance": 2000
+            }
+          }
         ]
       }
     },
@@ -336,7 +424,7 @@
             "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
           },
           "head": {
-            "version": 6
+            "version": 10
           },
           "counts": {
             "tx": 0,
@@ -356,7 +444,7 @@
             "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
           },
           "head": {
-            "version": 6
+            "version": 10
           },
           "counts": {
             "tx": 0,
@@ -382,7 +470,7 @@
             "version": 1,
             "digest": "e7987573230b41e73e873248adefcb29e7e3088d5f7cb3e3fe688e81862aa4e0",
             "duplicate": false,
-            "at": "2026-12-20T18:11:22.437Z"
+            "at": "2026-12-20T20:46:47.741Z"
           }
         }
       }
@@ -399,7 +487,7 @@
             "version": 1,
             "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
             "duplicate": false,
-            "at": "2026-12-20T18:11:22.445Z"
+            "at": "2026-12-20T20:46:47.748Z"
           }
         }
       }
@@ -416,7 +504,7 @@
             "version": 1,
             "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
             "duplicate": false,
-            "at": "2026-12-20T18:11:22.452Z"
+            "at": "2026-12-20T20:46:47.753Z"
           }
         }
       }
@@ -471,7 +559,7 @@
       "pass": true,
       "detail": {
         "full": 10,
-        "projection": 7
+        "projection": 8
       }
     }
   ],

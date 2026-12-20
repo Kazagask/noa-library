@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "fadb068bd352cc883fe8ff285ea0f13ff1fc8add20d57499ba10dd3649322cf9",
+  "rootSha256": "89668e4def26f1d8d8b2a462d7fd0b1bdeab9cefbfc2ce7c7e1d59ad5fddeaa3",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -122,8 +122,8 @@
     },
     {
       "path": "apps/sites/src/read-query.js",
-      "sha256": "fafa64c0fca2b1953d9f493134f5f23d98e781a4e287c8701c3aa5e888904b3f",
-      "bytes": 39116
+      "sha256": "6164712bd4f99a7c14b63cabe6477e485c53724e37ac50b4273a0c4e1d5e22e4",
+      "bytes": 41464
     },
     {
       "path": "apps/sites/src/recovery-batch.js",
@@ -612,8 +612,8 @@
     },
     {
       "path": "scripts/noa-v4-query-001-acceptance.mjs",
-      "sha256": "920dc7f069f4fc61c27bac0191c1f7b5df14687ddb94262a49c300c825ea5eee",
-      "bytes": 22829
+      "sha256": "4274db171b0e510202e298572f47dc32e68d84899f6a8acaa1fca3043e7f0fd9",
+      "bytes": 26113
     },
     {
       "path": "scripts/noa-v4-review-009a-browser-probe.mjs",
@@ -912,8 +912,8 @@
     },
     {
       "path": "tests/noa-v4-query-001.test.ts",
-      "sha256": "5eb9dab2b02e87d69e301f98539e1e6563ecf57cbcfdaf5fa6919e6e9100f69c",
-      "bytes": 30209
+      "sha256": "34df23b0022b7ef66f228a8c3d5e3f259fd861e623007d050d1fbe0443276bc6",
+      "bytes": 38405
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",

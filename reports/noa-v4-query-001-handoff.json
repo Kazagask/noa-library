@@ -1,0 +1,232 @@
+{
+  "task": "NOA-V4.1-QUERY-001",
+  "branch": "feature/noa-v4.1-query-001",
+  "baselineMain": "d19622ec84aaa884a2403c201dd9cb3f3336cb95",
+  "sourceCommit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
+  "sourceTree": "59476e6512efbb81e086e49bde66638bac75b57e",
+  "commitChain": [
+    "1838bdf21a65d719396b7efca7d821a3f30cc894",
+    "5179e74c5dd3be256f2b3eab1e0a64a76ef434a9",
+    "69337778538b9e5ee624c7df6b3fe87c2974a555"
+  ],
+  "manifest": {
+    "path": "reports/source-manifest.json",
+    "algo": "sha256",
+    "rootSha256": "89668e4def26f1d8d8b2a462d7fd0b1bdeab9cefbfc2ce7c7e1d59ad5fddeaa3",
+    "files": 197,
+    "scope": [
+      "apps/sites/src",
+      "apps/sites/test",
+      "packages/core",
+      "packages/edge",
+      "packages/akasha",
+      "packages/library",
+      "packages/server",
+      "packages/local",
+      "tests",
+      "scripts"
+    ]
+  },
+  "artifacts": {
+    "deployable": {
+      "worker": {
+        "path": "apps/sites/dist/server/index.js",
+        "sha256": "25aea52ec782b0ca837e27e385c4c9e4a74b6c273fa92889cc34a1a84d3280a8",
+        "bytes": 2462715,
+        "note": "Sites Worker bundle; deploy together with RELEASE_SYNC.wasm (keeps static WASM import)"
+      },
+      "wasm": {
+        "path": "apps/sites/dist/server/RELEASE_SYNC.wasm",
+        "sha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+        "bytes": 503134,
+        "note": "QuickJS release sync WASM; same bytes as tracked apps/sites/src/RELEASE_SYNC.wasm"
+      }
+    },
+    "localOnly": {
+      "nodeWorker": {
+        "path": "apps/sites/dist/server/index.node.js",
+        "sha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c",
+        "bytes": 2718211,
+        "note": "Used by isolated HTTP MCP acceptance and local scripts only; not the hosted deployable"
+      }
+    },
+    "buildCommand": "cd apps/sites && node scripts/build.mjs",
+    "buildScriptOutput": {
+      "ok": true,
+      "sitesWorker": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.js",
+      "sitesWorkerSha256": "25aea52ec782b0ca837e27e385c4c9e4a74b6c273fa92889cc34a1a84d3280a8",
+      "wasm": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\RELEASE_SYNC.wasm",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "nodeWorker": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.node.js",
+      "nodeWorkerSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c"
+    }
+  },
+  "verification": {
+    "consistency": {
+      "status": "fixed-and-tested",
+      "contract": "action_query captures (revision, memory_revision, rng_cursor) before any query read and re-reads them with one PK point-read after all named queries; mismatch returns revision_conflict with details.expected/actual; success exposes meta.consistency. No explicit read transaction is held.",
+      "tests": [
+        "QUERY-11"
+      ]
+    },
+    "aggregateBoundary": {
+      "status": "fixed-and-tested",
+      "contract": "Aggregate groups honour page.limit with offset cursor pagination (nextCursor when more groups). complete = sourceComplete && !nextCursor; truncated = !complete; meta mirrors it. Paged sources use a 1-row lookahead probe at maxScan to distinguish exact completion from truncation; when sourceComplete=false the aggregate covers only the scanned window.",
+      "tests": [
+        "QUERY-12"
+      ]
+    },
+    "queryTests": {
+      "file": "tests/noa-v4-query-001.test.ts",
+      "tests": 12,
+      "pass": 12,
+      "fail": 0
+    },
+    "gate": {
+      "report": "reports/local-gate.json",
+      "commit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
+      "declaredCommit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
+      "commitMatch": true,
+      "checks": {
+        "tests": false,
+        "skipped": true,
+        "worktreeClean": true,
+        "commitMatch": true,
+        "smoke": true,
+        "build": true,
+        "boundary": true,
+        "typecheck": true
+      },
+      "tests": {
+        "pass": 362,
+        "fail": 1,
+        "skipped": 0,
+        "ms": 1394327
+      },
+      "worktreeDirty": false,
+      "note": "Default-parallel gate runs reported 362 pass / 1 fail (tests check false) while all other gate checks are true. A separate full-log run on the same source commit identified the single failure as the pre-existing heavy test tests/noa-infra-003.test.ts:344 (CLI internal 180s timeout under parallel file load); it passes in isolation (77.7s), and the full suite passes 363/363 with --test-concurrency=4."
+    },
+    "suiteEvidence": {
+      "fullParallelLog": {
+        "command": "node --test tests/*.test.ts",
+        "tests": 363,
+        "pass": 362,
+        "fail": 1,
+        "failing": "tests/noa-infra-003.test.ts:344 INFRA-003 两个真实 Node 进程跨服务重启续传并完成 R1550 校验",
+        "failure": "CLI 超时 (180000ms internal timer)",
+        "durationMs": 1444094.9
+      },
+      "isolatedFailingTest": {
+        "command": "node --test --test-name-pattern=\"两个真实 Node 进程跨服务重启续传\" tests/noa-infra-003.test.ts",
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "durationMs": 79047.7
+      },
+      "reducedConcurrencySuite": {
+        "command": "node --test --test-concurrency=4 tests/*.test.ts",
+        "tests": 363,
+        "pass": 363,
+        "fail": 0,
+        "skipped": 0,
+        "durationMs": 1371741.9
+      }
+    },
+    "acceptance": {
+      "report": "reports/noa-v4-query-001-acceptance.json",
+      "ok": true,
+      "checks": 19,
+      "workerArtifactSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c",
+      "sideEffectsUnchanged": true,
+      "performance": {
+        "workload": "read person.hero through full state_read vs parameterized action_query (same source revision)",
+        "iterations": 25,
+        "warmup": 4,
+        "full": {
+          "n": 25,
+          "sqlStatements": {
+            "n": 25,
+            "min": 10,
+            "mean": 10,
+            "p50": 10,
+            "p95": 10,
+            "max": 10
+          },
+          "workerMs": {
+            "n": 25,
+            "min": 1.935,
+            "mean": 2.438,
+            "p50": 2.44,
+            "p95": 2.938,
+            "max": 3.301
+          },
+          "mcpRttMs": {
+            "n": 25,
+            "min": 4.148500000000013,
+            "mean": 5.546,
+            "p50": 4.980399999999918,
+            "p95": 8.168800000000147,
+            "max": 10.83880000000022
+          },
+          "responseBytes": {
+            "n": 25,
+            "min": 7192,
+            "mean": 7192,
+            "p50": 7192,
+            "p95": 7192,
+            "max": 7192
+          }
+        },
+        "projection": {
+          "n": 25,
+          "sqlStatements": {
+            "n": 25,
+            "min": 8,
+            "mean": 8,
+            "p50": 8,
+            "p95": 8,
+            "max": 8
+          },
+          "workerMs": {
+            "n": 25,
+            "min": 1.115,
+            "mean": 1.754,
+            "p50": 1.598,
+            "p95": 2.229,
+            "max": 4.311
+          },
+          "mcpRttMs": {
+            "n": 25,
+            "min": 3.061000000000149,
+            "mean": 4.407,
+            "p50": 4.364900000000034,
+            "p95": 5.659200000000055,
+            "max": 7.355800000000045
+          },
+          "responseBytes": {
+            "n": 25,
+            "min": 2674,
+            "mean": 2674,
+            "p50": 2674,
+            "p95": 2674,
+            "max": 2674
+          }
+        },
+        "fullDataStateBytes": 1768,
+        "projectionPhysicalBytes": 144,
+        "projectionRuntime": {
+          "engine": "declarative-read-query",
+          "quickjs": false,
+          "rng": false,
+          "transaction": false
+        },
+        "reduction": {
+          "sqlStatementsP50Ratio": 0.8,
+          "mcpRttP50Ratio": 0.876,
+          "responseBytesP50Ratio": 0.372,
+          "physicalBytesRatio": 0.081
+        }
+      }
+    }
+  }
+}
