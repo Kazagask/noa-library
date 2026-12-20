@@ -62,6 +62,7 @@ const definitions = {
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint],
   action_manage: ['统一发布、激活、停用、读取 Action Program、Config 与动态 HTML UI 资产。',{},[],null],
   action_execute: ['按已激活配置原子执行一个业务 Action。',{},[],null],
+  action_query: ['按已激活只读查询配置执行参数化投影（只读、无事务）。',{},[],null],
   ui_view: ['读取已提交 Action 的 UI 资产、绑定投影与声明式操作意图。',{},[],null],
   worldline_manage: ['发布已确认设定与开局模板，并按锁定版本创建/读取世界线。',{},[],null]
 };

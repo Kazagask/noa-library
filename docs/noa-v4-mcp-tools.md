@@ -4,7 +4,7 @@
 
 ## 收敛结果
 
-V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004C 为 42 个）。工具数量不是目标，重复或不可用的入口才是。
+V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004C 为 42 个）；V4.1-QUERY-001 增加只读查询入口 `action_query` 后为 **38 个**。工具数量不是目标，重复或不可用的入口才是。
 
 ### 已删除 / 合并
 
@@ -24,6 +24,7 @@ V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004
 | `event_receipt` | 可选 `lookup`，新增 `cursor`/`limit` | 精确查询与近期回执稳定分页共用同一工具；rowid 倒序 + 数值游标，跨页不重排 |
 | `action_manage` | `readAsset`/`deactivateAsset`/`readConfig`/`readProgram` op，Asset `actions` 声明式意图 | UI 与规则全生命周期统一入口；`readConfig/readProgram` 返回版本与 `active` 指针，便于查看与回退；意图元数据由 `ui_view` 返回 |
 | `ui_view` / `action_execute` | 原生 MCP App 宿主经官方 Bridge 调用，工具数不变 | `ui://noa/host/v2.html` 渲染白名单 HTML、绑定权威投影、按 `availableActions` 过滤按钮；`action_execute` 失败展示 `message` 且不刷新权威视图 |
+| `action_query`（V4.1 新增） | 只读查询 Action 入口 | 解析已激活 `noa-v4-read-query/v1` 配置，按路径/组件/集合/文档源做参数化投影、筛选、聚合与分页；无事务、无 RNG、无 Revision；admin scope、read access |
 
 ## 保留的工具分组
 
@@ -33,7 +34,7 @@ V4 发布候选暴露 **37 个 MCP 工具**（REVIEW-005 为 41 个，REVIEW-004
 - 运行时与检查点：`runtime_execute`、`runtime_init`、`save_checkpoint`、`save_restore`
 - Campaign / 归档：`campaign_list`、`campaign_create`、`archive_export`、`archive_import`
 - 世界线：`worldline_manage`（设定文档、模板、重开、设定读取已归并）
-- V4 资源与执行：`action_manage`、`action_execute`、`ui_view`
+- V4 资源与执行：`action_manage`、`action_execute`、`action_query`、`ui_view`
 - 派生维护：`extension_refresh`
 - 隔离恢复：`recovery_begin/push/status/verify/finalize/unfreeze/repairDemo/abort`（8 个 op 必须保留独立审计语义；仅在 INFRA-001 隔离 D1 可用）
 - 历史统计：`vault_stats`（只读部署/分片/迁移状态）。V2 写入型维护工具已退役。

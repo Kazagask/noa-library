@@ -10,6 +10,7 @@
 |---|---|
 | `action_manage` | 统一发布/激活/停用/读取 Program、Config、UI Asset；`readProgram`/`readConfig` 返回版本与当前激活指针；owner-only |
 | `action_execute` | 在一次 V3 原子事务中执行一个 Action；owner-only |
+| `action_query` | 按已激活只读查询配置执行参数化投影；严格只读、无事务；owner-only |
 | `ui_view` | 按回执读取 UI 资产、绑定投影和声明式操作意图；只读、owner-only |
 | `session_bootstrap` | `resume:true` 一次读到续局所需全部权威引用 |
 | `event_receipt` | `lookup` 精确查询；`cursor`/`limit` 稳定分页读回执 |
@@ -171,3 +172,79 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 - 内置 GODS 结算路径已退役，内核只剩一条通用 Program 执行路径；GODS 规则属于 NOA 的业务资产，以 Program/Config/UI 形式承载，不再随 Worker 部署。历史版本记录仍可按回执读取，但不能作为旧执行路径被调用。
 - HTML 渲染与交互由宿主/NOA 验收。宿主只做原生 HTML 片段渲染、绑定值替换、基于 `availableActions` 的按钮过滤与错误文本展示；不提供前端框架、组件系统或 JS 运行时。`actions` 是声明式业务意图，必须受信任调用方显式发起 `action_execute` 才会产生权威事务。
 - 生产门禁继续 HOLD；真实业务验收由 NOA 在托管环境完成。
+
+## 10. 只读查询 Action（V4.1-QUERY-001）
+
+只读查询沿用同一套 `action_manage` 版本化配置与 `action_query` 入口。它不运行 QuickJS Program、不消耗 RNG、不增加 Revision、不写 Event/Receipt/Transaction，也不会触发时间推进或 Memory 更新。适用于人物/国家/地图/账户/历史业务对象查询，以及后续声明式 UI 与多级面板。
+
+发布配置（无需 Program/UI，Headless）：
+
+```json
+{
+  "schema": "noa-v4-action-config/v1",
+  "actionId": "query.country", "version": 1, "campaignId": "QUERY01",
+  "rule": {
+    "kind": "noa-v4-read-query/v1",
+    "params": { "countryId": "string", "cursor": "string" },
+    "query": {
+      "id": "country",
+      "source": { "kind": "path", "path": "extension.business.countries" },
+      "where": [{ "path": "id", "op": "eq", "value": { "param": "countryId" } }],
+      "select": { "id": "id", "name": "name", "population": "population" },
+      "page": { "limit": 25, "cursorParam": "cursor" }
+    }
+  }
+}
+```
+
+调用：
+
+```json
+{ "name": "action_query", "arguments": { "campaignId": "QUERY01", "worldlineId": "wl-main", "actionId": "query.country", "params": { "countryId": "country.fire", "cursor": "" } } }
+```
+
+**源（`source.kind`）**
+
+| kind | 读取内容 | 物理读取 |
+|---|---|---|
+| `path` | `state` 组件路径（如 `extension.business.countries`、`clock.date`）或集合（`actors`/`inventory`/`quests`/`resources`/`flags`，可带 item key） | 只读对应 state 组件或集合分片；不重建完整 state |
+| `component` | 指定 `entityId`/`componentType`/`key` 的组件，可再带 `path` | 单组件点读 |
+| `collection` | 指定集合；有 `itemKey` 为对象查询，否则为有界列表 | `@shape` + 对应集合分片 |
+| `doc` | `entity`/`relation`/`episode`/`extension`/`manifest`/`working` 的单个文档 | 单文档点读（含分片校验） |
+| `docs` | `entity`/`relation`/`episode`/`extension` 的分页列表 | 按 slot 有界键集扫描 |
+
+**投影与查询**
+
+- `select`：路径数组（输出键为路径）或 `{别名: 路径}`；支持 `$key` 取集合/文档项键；省略时返回完整对象。
+- `where`：至多 8 条 AND 条件，`op` 支持 `eq/ne/gt/gte/lt/lte/in/contains/exists`；`value` 可用 `{param:'name'}` 引用已声明的 string 参数。
+- `aggregate`：至多 8 项，`op` 支持 `count/sum/min/max/avg`；可配 `groupBy`（1–4 个路径）。
+- `orderBy`：对投影/聚合后的字段排序；`direction` 为 `asc/desc`。
+- `page`：`limit` 1–100（同时受 `limits.maxRows` 限制）；`cursorParam` 引用已声明的 string 参数，首次传空字符串。集合/文档列表使用键集游标；数组/排序/聚合使用偏移游标。
+- `queries` 可声明 1–8 个命名查询；每个查询独立读取与投影，结果汇总在 `projection.<id>`。
+- 运行时限制：`limits.maxRows` 1–200（默认 100）、`maxScan` 1–2000（默认 1000）、`maxOutputBytes` 1024–65536（默认 32768）。超过 `maxOutputBytes` 返回 `response_too_large`。
+
+**返回结构**
+
+```json
+{
+  "mode": "read", "readOnly": true, "committed": false,
+  "campaignId": "QUERY01", "worldlineId": "wl-main",
+  "revision": 42, "memoryRevision": 11,
+  "configVersion": 1, "configDigest": "…",
+  "program": { "programId": "noa-v4-read-query", "version": 1, "kind": "builtin-read-query" },
+  "runtime": { "engine": "declarative-read-query", "quickjs": false, "rng": false, "transaction": false },
+  "projection": { "country": { "kind": "object", "found": true, "data": { } } },
+  "meta": {
+    "physical": { "componentReads": 1, "collectionReads": 0, "collectionRows": 0, "docReads": 0, "docRows": 0, "bytesRead": 812 },
+    "returned": { "queries": 1, "rows": 1, "bytes": 900 },
+    "trimmed": false, "complete": true
+  }
+}
+```
+
+**安全边界**
+
+- `action_query` 与 `action_execute` 一样是 owner-only；`AUTHORITY_MATRIX` 中 `access: read`，因此冻结权威下仍可读，而写 Action 仍被 `authority_frozen` 拒绝。
+- 配置校验拒绝 `writes`/`stateScope`/`program`/`effects` 等写字段；`__proto__`/`prototype`/`constructor` 路径在 source/select/where/orderBy 中被拒绝；客户端额外字段被 `additionalProperties:false` 拒绝。
+- `action_query` 只接受 `rule.kind = noa-v4-read-query/v1` 的已激活配置；对 Program 写 Action 调用返回 `action_not_read_query`。
+- `meta.physical` 是实际读取量，`meta.returned` 是裁剪后的返回量；`trimmed=true` 表示过滤/分页/扫描上限导致返回少于读取，二者不可混同。

@@ -130,7 +130,7 @@ test('MAPP-02 ui bridge metadata and structured tool results are exposed', async
 
   const listed = await s.rpc('tools/list');
   const tools = listed.result.tools;
-  assert.equal(tools.length, 37, 'MCP Apps 接入不得新增业务工具');
+  assert.equal(tools.length, 38, '37 个既有工具 + V4.1 只读 Action 入口 action_query');
   const byName = new Map(tools.map((tool: any) => [tool.name, tool]));
   const view: any = byName.get('ui_view');
   const execute: any = byName.get('action_execute');

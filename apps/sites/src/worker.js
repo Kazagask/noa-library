@@ -12,7 +12,7 @@ import { verifyDemo } from './diagnostics.js';
 import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats } from './storage-v2.js';
 import { isQaId, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
+import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, actionQueryV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -127,7 +127,7 @@ async function executeTool(env,owner,params) {
     // V4 management/execution/UI are owner-scoped first-cut entries. Gate them
     // before the V3-bytecode branch so a non-owner cannot fall through to a
     // legacy path that reports a different error or reaches unrelated state.
-    if (['action_manage','action_execute','ui_view','worldline_manage'].includes(name) && !allowGM)
+    if (['action_manage','action_execute','action_query','ui_view','worldline_manage'].includes(name) && !allowGM)
       return fail('permission_denied','该操作需要所有者权限');
     const legacyRoll=name==='runtime_execute' && !Object.hasOwn(args,'expectedRevision');
     const isolatedLegacyRoll=env.NOA_RECOVERY_MODE==='isolated' && !!env.NOA_RECOVERY_OWNER;
@@ -251,6 +251,7 @@ async function executeTool(env,owner,params) {
         if (result.ok && profile) return ok(withRelease({ ...result.data, profile: { ...profile } }));
         return result.ok?ok(withRelease(result.data)):result;
       }
+      if (name==='action_query') { const result=await actionQueryV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='worldline_manage') { const result=await worldlineManageToolV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }

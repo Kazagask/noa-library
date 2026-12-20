@@ -196,3 +196,33 @@ export async function readStateSection(db, owner, scope, section, opts = {}) {
   }
   return fail('unsupported_section', `不支持的状态分片 ${section}`, { section, supported: Object.keys(STATE_SECTIONS).sort() });
 }
+
+/**
+ * V4.1 read-query primitives. These reuse the same bounded component /
+ * collection / document readers as readStateSection and never call
+ * stateFromComponents. Callers receive raw rows so they can account for
+ * physical reads separately from the returned projection.
+ */
+export const STATE_COLLECTIONS = Object.freeze(['actors', 'inventory', 'quests', 'resources', 'flags']);
+
+export async function readStateCollectionMeta(db, owner, scope, collection) {
+  if (!STATE_COLLECTIONS.includes(collection)) throw new Error('state_collection_unknown');
+  const shape = await readComponent(db, owner, scope, scope.worldlineId, 'state', `${collection}@shape`);
+  return { numeric: shape?.value === 'array', revision: shape?.revision ?? null };
+}
+
+export async function readStateCollectionSlice(db, owner, scope, collection, options = {}) {
+  if (!STATE_COLLECTIONS.includes(collection)) throw new Error('state_collection_unknown');
+  const numeric = options.numeric === true;
+  const id = collectionId(scope.worldlineId, collection);
+  const start = options.itemKey !== undefined ? String(options.itemKey) : (options.cursor ?? (numeric ? 0 : ''));
+  const rows = await readCollection(db, owner, scope, id, options.limit ?? 100, start, numeric);
+  return rows.map(row => ({ key: row.key, value: row.value, revision: row.revision, digest: row.digest }));
+}
+
+export async function readStateDocument(db, owner, scope, family, slot = '') {
+  const scoped = ['entity', 'relation', 'episode', 'extension', 'manifest', 'working'].includes(family);
+  const name = scoped ? wfamily(family, scope.campaignId, scope.worldlineId) : null;
+  if (!name) throw new Error('state_family_unknown');
+  return readDocBody(db, owner, name, slot);
+}

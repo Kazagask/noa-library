@@ -9,6 +9,7 @@ import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, b
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
 import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
+import { READ_QUERY_KIND, executeReadQuery, validateReadQueryRule } from './read-query.js';
 
 // RPG-03B remediation: cognition is compared against the single viewer that was
 // resolved from authoritative state by the caller (see resolveTrustedViewer).
@@ -3450,19 +3451,25 @@ function validateActionConfig(config) {
   if (!v4Version(config.version)) return { failure: fail('invalid_arguments', 'Action 配置版本无效') };
   if (!v3CampaignId(config.campaignId)) return { failure: fail('invalid_arguments', 'campaignId 格式不合法') };
   const rule = config.rule;
-  if (!v4Keys(rule, ['kind', 'program', 'params', 'stateScope', 'limits']))
-    return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
-  if (rule.kind !== V4_ACTION_PROGRAM_KIND)
-    return { failure: fail('unsupported_rule_kind', '未登记的结算规则；历史内置规则已退役，请迁移为 Action Program') };
-  if (!isObject(rule.program) || !v4Id(rule.program.programId, 64) || !v4Version(rule.program.version)
-    || !v4Sha(rule.program.digest))
-    return { failure: fail('invalid_arguments', 'program 引用无效') };
-  const paramsFailure = validateActionParamsSchema(rule.params);
-  if (paramsFailure) return { failure: paramsFailure };
-  const scopeFailure = validateActionStateScope(rule.stateScope);
-  if (scopeFailure) return { failure: scopeFailure };
-  const limitsFailure = validateActionLimits(rule.limits);
-  if (limitsFailure) return { failure: limitsFailure };
+  if (!isObject(rule)) return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
+  if (rule.kind === READ_QUERY_KIND) {
+    const queryFailure = validateReadQueryRule(rule);
+    if (queryFailure) return { failure: queryFailure };
+  } else {
+    if (!v4Keys(rule, ['kind', 'program', 'params', 'stateScope', 'limits']))
+      return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
+    if (rule.kind !== V4_ACTION_PROGRAM_KIND)
+      return { failure: fail('unsupported_rule_kind', '未登记的结算规则；历史内置规则已退役，请迁移为 Action Program') };
+    if (!isObject(rule.program) || !v4Id(rule.program.programId, 64) || !v4Version(rule.program.version)
+      || !v4Sha(rule.program.digest))
+      return { failure: fail('invalid_arguments', 'program 引用无效') };
+    const paramsFailure = validateActionParamsSchema(rule.params);
+    if (paramsFailure) return { failure: paramsFailure };
+    const scopeFailure = validateActionStateScope(rule.stateScope);
+    if (scopeFailure) return { failure: scopeFailure };
+    const limitsFailure = validateActionLimits(rule.limits);
+    if (limitsFailure) return { failure: limitsFailure };
+  }
   const ui = config.ui;
   if (Object.hasOwn(config, 'ui') && (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
     || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
@@ -3824,6 +3831,37 @@ async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
   if (config.version !== pointer.version || config.digest !== pointer.digest)
     return { failure: fail('action_config_integrity', '已激活配置摘要不一致') };
   return { config };
+}
+
+/**
+ * NOA-V4.1-QUERY-001: read-only Action query entry.
+ *
+ * Resolves the same immutable active Config pointer as action_execute, accepts
+ * only `noa-v4-read-query/v1` rules, validates params with the shared Action
+ * param contract, and executes through the state-access component readers.
+ * There is no authority write, CAS, revision bump, RNG draw, event or receipt.
+ */
+export async function actionQueryV3(db, owner, input) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
+  if (scopeFailure) return scopeFailure;
+  if (!v4Id(input.actionId, 64)) return fail('invalid_arguments', 'actionId 无效');
+  if (input.params !== undefined && !isObject(input.params)) return fail('invalid_arguments', 'params 必须是对象');
+  if (!(await hasV3(db, owner))) return fail('authority_not_v3', '当前不在 V3 权威');
+  const scope = await resolveV3Scope(db, owner, { campaignId: input.campaignId, worldlineId: input.worldlineId });
+  if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  const resolved = await resolveActiveActionConfig(db, owner, input.campaignId, input.actionId);
+  if (resolved.failure) return resolved.failure;
+  const config = resolved.config;
+  if (config.campaignId !== input.campaignId || config.actionId !== input.actionId)
+    return fail('scope_mismatch', 'Action 配置作用域不一致');
+  if (config.rule?.kind !== READ_QUERY_KIND)
+    return fail('action_not_read_query', '该 Action 不是只读查询配置，请使用 action_execute');
+  const params = input.params ?? {};
+  const paramsFailure = validateProgramInput(params, config.rule.params ?? {});
+  if (paramsFailure) return paramsFailure;
+  return executeReadQuery({ db, owner, scope, config, params });
 }
 
 /**
