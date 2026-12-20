@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "10025c5121c2a98bca7f6a0620939574e256d19dcaa842a5fa6876785cdca9d0",
+  "rootSha256": "fadb068bd352cc883fe8ff285ea0f13ff1fc8add20d57499ba10dd3649322cf9",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -27,8 +27,8 @@
     },
     {
       "path": "apps/sites/src/action-program-vm.js",
-      "sha256": "7878632eed59d5ef7287c945b244c5e7d2683a58406740ef7a275a4cb8b91530",
-      "bytes": 5209
+      "sha256": "d1ba4d0e19196a1b4ba36c68c4043a0ad4ee06319aed8131723b96c2896f2159",
+      "bytes": 6376
     },
     {
       "path": "apps/sites/src/admin.js",
@@ -42,8 +42,8 @@
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
-      "sha256": "7e9502d966b371d6945f845be9cacd3d246515db27436eb1bb043facf5303652",
-      "bytes": 6789
+      "sha256": "546aa81d241c3c78012e33086ce2d43475c51a3f122145924d57c74f33484ab6",
+      "bytes": 6927
     },
     {
       "path": "apps/sites/src/authority.js",
@@ -77,18 +77,18 @@
     },
     {
       "path": "apps/sites/src/mcp-apps.js",
-      "sha256": "8d961ae58a01412b8a8f0f11fcc0323267ea7d3da03b32bd5fd04de2233045a2",
-      "bytes": 10982
+      "sha256": "ccccc56cb850f46d73ecda7284b4deabc1c7c89709e88056f8dbd1cfee75d5b9",
+      "bytes": 12080
     },
     {
       "path": "apps/sites/src/mcp-dynamic-ui.js",
-      "sha256": "ada7fd18899a664b204e593e519f47f979460bc8c08108042a68bb36fd009732",
-      "bytes": 8605
+      "sha256": "403abbb01c8b2b3677ac794734626564f2fc101ed581b14e7bd8b8dfcb36ab84",
+      "bytes": 12156
     },
     {
       "path": "apps/sites/src/mcp-interactive-ui.js",
-      "sha256": "b7f2e91e8fa37e7fa7b7ffea5dd4186780461c4409056009cec42c6850db6ab5",
-      "bytes": 19715
+      "sha256": "cced021855eed509cf1a01ff033d0aaaf9694c45943c388af3127e45fb39b477",
+      "bytes": 24781
     },
     {
       "path": "apps/sites/src/page.js",
@@ -119,6 +119,11 @@
       "path": "apps/sites/src/qa-v2.js",
       "sha256": "a2082de286bf2ecaf30c49e43ac321249f7961837e6d484380ae02b737b085e2",
       "bytes": 1441
+    },
+    {
+      "path": "apps/sites/src/read-query.js",
+      "sha256": "fafa64c0fca2b1953d9f493134f5f23d98e781a4e287c8701c3aa5e888904b3f",
+      "bytes": 39116
     },
     {
       "path": "apps/sites/src/recovery-batch.js",
@@ -177,13 +182,13 @@
     },
     {
       "path": "apps/sites/src/state-access.js",
-      "sha256": "f54407fc8a0eee4cc40d1bf5f0e9eb693a3778f6a4147b46d8541985d0b1c105",
-      "bytes": 11346
+      "sha256": "8e50af53e9a91c44d60e96a4ac7e32df22c63f6939fa554891511aabff135761",
+      "bytes": 13074
     },
     {
       "path": "apps/sites/src/state-core.js",
-      "sha256": "a7d80d6740bca1a682e0e7d1deea3692114a3b04b5274454498ad61e50899c9a",
-      "bytes": 20832
+      "sha256": "c8b35c1a6cf78bd8e86abad82fc252db30d6e557e7a6a60a462387de816d3774",
+      "bytes": 21475
     },
     {
       "path": "apps/sites/src/storage-v2.js",
@@ -192,13 +197,13 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "42eec00cc7a0e3af004f9a6a5c03e60464f170ea38614ce41b59646f02ba2550",
-      "bytes": 297521
+      "sha256": "d0d20c0e4ba75d0f5c6ce325a4c11a0208be654d312cda9478167806f678e079",
+      "bytes": 306283
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "0673a8f04d834d2741699af516a8c8def4a6c7455f53321bac6b34001d7d6aaa",
-      "bytes": 21737
+      "sha256": "2ffb290d28b02fcc7f47e00d7dd2d64966c7f16bff203f5d7dfbc82b069ca03f",
+      "bytes": 21848
     },
     {
       "path": "apps/sites/src/ui-asset-format.js",
@@ -247,8 +252,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "f1b1977e1efb17df1ec2f5482c502094ecb94cb1843192842271060c178ac2ac",
-      "bytes": 28577
+      "sha256": "ab5ea68397089986e3996e3ae730de1c00f7175d0975f36e12a70cec5112414b",
+      "bytes": 30562
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -292,8 +297,8 @@
     },
     {
       "path": "packages/core/mcp-registry.ts",
-      "sha256": "e661429aa6b148948049d9aa4d87ade1daabe8c5cbe7bc7d6bc35127f7e448d3",
-      "bytes": 12319
+      "sha256": "6d8fc378c2878cc5c6588ae7e6c8278c088aabf8566a435810b4decbbe5dd7de",
+      "bytes": 12622
     },
     {
       "path": "packages/core/node-hasher.ts",
@@ -606,9 +611,19 @@
       "bytes": 4885
     },
     {
+      "path": "scripts/noa-v4-query-001-acceptance.mjs",
+      "sha256": "920dc7f069f4fc61c27bac0191c1f7b5df14687ddb94262a49c300c825ea5eee",
+      "bytes": 22829
+    },
+    {
       "path": "scripts/noa-v4-review-009a-browser-probe.mjs",
       "sha256": "2f8601dc50223661a9a1f39f5603c061245131a95ae15e27b78f87561acebc5e",
       "bytes": 5312
+    },
+    {
+      "path": "scripts/noa-v4-review-010a-action-perf.mjs",
+      "sha256": "950b3d455d0b6e20076a2c691565bb2bca4d52e648d20551ee1d5ae028f31921",
+      "bytes": 15169
     },
     {
       "path": "scripts/persona.ts",
@@ -887,13 +902,18 @@
     },
     {
       "path": "tests/noa-v4-action-first-cut.test.ts",
-      "sha256": "197a7168699a6fd5b7dc3f9bf7a3cd86bc20bd0a791339217267513b9b2e84e1",
-      "bytes": 37553
+      "sha256": "26d8c72a8d690aa3315310a7bac4b00f5ca4193e62c1c30e82a391e92556c593",
+      "bytes": 40487
     },
     {
       "path": "tests/noa-v4-mcp-apps.test.ts",
-      "sha256": "60da08b9dcd7e0815ac6769d8d5fa177fbee161a5b4eb3bc49519527b67a6a23",
-      "bytes": 43608
+      "sha256": "3c16a423df5ca8ea6b5adb997869829749a275da22efbb7032f7f91023b44211",
+      "bytes": 57999
+    },
+    {
+      "path": "tests/noa-v4-query-001.test.ts",
+      "sha256": "5eb9dab2b02e87d69e301f98539e1e6563ecf57cbcfdaf5fa6919e6e9100f69c",
+      "bytes": 30209
     },
     {
       "path": "tests/noa-v4-review-amendments.test.ts",
