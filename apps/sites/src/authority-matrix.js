@@ -38,6 +38,7 @@ export const AUTHORITY_MATRIX = {
   recovery_abort: { access: 'write', backend: 'v3-recovery', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'required' },
   action_manage: { access: 'write', backend: 'v4-action-config', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'version-key' },
   action_execute: { access: 'write', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'expectedRevision', idempotency: 'required' },
+  action_query: { access: 'read', backend: 'v4-action-query', status: 'adapted', scope: 'admin', revision: 'none', idempotency: 'none' },
   ui_view: { access: 'read', backend: 'v4-action', status: 'adapted', scope: 'admin', revision: 'bound', idempotency: 'none' },
   worldline_manage: { access: 'write', backend: 'v4-worldline', status: 'adapted', scope: 'admin', revision: 'template-digest', idempotency: 'required' }
 };

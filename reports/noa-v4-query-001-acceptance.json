@@ -1,0 +1,567 @@
+{
+  "task": "NOA-V4.1-QUERY-001",
+  "baseline": {
+    "main": "d19622ec84aaa884a2403c201dd9cb3f3336cb95",
+    "workerArtifact": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.node.js",
+    "workerArtifactSha256": "a65260f620094fb569d22a5d3833530c16a7739c06cc2b4d16e82cd4f688dba0"
+  },
+  "environment": {
+    "kind": "isolated-local-http-mcp",
+    "d1": "D1Sqlite(node:sqlite)",
+    "endpoint": "http://127.0.0.1:64943/mcp",
+    "node": "v22.23.4"
+  },
+  "mcp": {
+    "tools": {
+      "count": 38,
+      "actionQueryReadOnlyHint": true
+    }
+  },
+  "sideEffects": {
+    "before": {
+      "revision": {
+        "revision": 42,
+        "memory_revision": 11,
+        "rng_cursor": 7,
+        "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
+      },
+      "head": {
+        "version": 10
+      },
+      "counts": {
+        "tx": 0,
+        "events": 1,
+        "rng": 0,
+        "docs": 10,
+        "components": 15
+      },
+      "stateDigest": "f6154d28be9db288c523a1a9aa6c95f08fa8143b2686a11629a2a79af6e29080",
+      "docDigest": "5df893bc1773e46e4d87166f91394fbfdb2717698037fd4093281eed68c42735"
+    },
+    "after": {
+      "revision": {
+        "revision": 42,
+        "memory_revision": 11,
+        "rng_cursor": 7,
+        "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
+      },
+      "head": {
+        "version": 10
+      },
+      "counts": {
+        "tx": 0,
+        "events": 1,
+        "rng": 0,
+        "docs": 10,
+        "components": 15
+      },
+      "stateDigest": "f6154d28be9db288c523a1a9aa6c95f08fa8143b2686a11629a2a79af6e29080",
+      "docDigest": "5df893bc1773e46e4d87166f91394fbfdb2717698037fd4093281eed68c42735"
+    },
+    "unchanged": true
+  },
+  "performance": {
+    "workload": "read person.hero through full state_read vs parameterized action_query (same source revision)",
+    "iterations": 25,
+    "warmup": 4,
+    "full": {
+      "n": 25,
+      "sqlStatements": {
+        "n": 25,
+        "min": 10,
+        "mean": 10,
+        "p50": 10,
+        "p95": 10,
+        "max": 10
+      },
+      "workerMs": {
+        "n": 25,
+        "min": 2.001,
+        "mean": 2.996,
+        "p50": 3.133,
+        "p95": 3.583,
+        "max": 3.763
+      },
+      "mcpRttMs": {
+        "n": 25,
+        "min": 4.313499999999976,
+        "mean": 6.436,
+        "p50": 6.278600000000097,
+        "p95": 8.885100000000193,
+        "max": 9.912800000000061
+      },
+      "responseBytes": {
+        "n": 25,
+        "min": 7192,
+        "mean": 7192,
+        "p50": 7192,
+        "p95": 7192,
+        "max": 7192
+      }
+    },
+    "projection": {
+      "n": 25,
+      "sqlStatements": {
+        "n": 25,
+        "min": 8,
+        "mean": 8,
+        "p50": 8,
+        "p95": 8,
+        "max": 8
+      },
+      "workerMs": {
+        "n": 25,
+        "min": 1.22,
+        "mean": 2.024,
+        "p50": 2.023,
+        "p95": 2.346,
+        "max": 3.859
+      },
+      "mcpRttMs": {
+        "n": 25,
+        "min": 3.5269999999998163,
+        "mean": 5.167,
+        "p50": 5.010199999999941,
+        "p95": 6.56919999999991,
+        "max": 7.554500000000189
+      },
+      "responseBytes": {
+        "n": 25,
+        "min": 2674,
+        "mean": 2674,
+        "p50": 2674,
+        "p95": 2674,
+        "max": 2674
+      }
+    },
+    "fullDataStateBytes": 1768,
+    "projectionPhysicalBytes": 144,
+    "projectionRuntime": {
+      "engine": "declarative-read-query",
+      "quickjs": false,
+      "rng": false,
+      "transaction": false
+    },
+    "reduction": {
+      "sqlStatementsP50Ratio": 0.8,
+      "mcpRttP50Ratio": 0.798,
+      "responseBytesP50Ratio": 0.372,
+      "physicalBytesRatio": 0.081
+    }
+  },
+  "checks": [
+    {
+      "name": "mcp.tools_list.action_query",
+      "pass": true,
+      "detail": {
+        "tools": 38,
+        "required": [
+          "campaignId",
+          "worldlineId",
+          "actionId"
+        ]
+      }
+    },
+    {
+      "name": "mcp.person_projection",
+      "pass": true,
+      "detail": {
+        "projection": {
+          "person": {
+            "kind": "object",
+            "found": true,
+            "data": {
+              "id": "person.hero",
+              "name": "萧炎",
+              "stage": "斗者",
+              "faction": "country.fire"
+            },
+            "meta": {
+              "source": {
+                "kind": "collection",
+                "collection": "actors",
+                "itemKey": {
+                  "param": "personId"
+                }
+              },
+              "physical": {
+                "componentReads": 1,
+                "collectionReads": 1,
+                "collectionRows": 1,
+                "docReads": 0,
+                "docRows": 0,
+                "bytesRead": 143
+              },
+              "scanned": 1,
+              "returned": 1,
+              "trimmed": false
+            }
+          }
+        },
+        "revision": 42
+      }
+    },
+    {
+      "name": "mcp.multi_component",
+      "pass": true,
+      "detail": {
+        "queries": [
+          "countries",
+          "accounts",
+          "actors"
+        ]
+      }
+    },
+    {
+      "name": "mcp.multi_consistency_proof",
+      "pass": true,
+      "detail": {
+        "consistency": {
+          "revisionChecked": true,
+          "columns": [
+            "revision",
+            "memory_revision",
+            "rng_cursor"
+          ],
+          "revision": 42,
+          "memoryRevision": 11,
+          "rngCursor": 7
+        }
+      }
+    },
+    {
+      "name": "mcp.aggregate_paging_page1",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 1,
+          "returned": 1,
+          "scanned": 3,
+          "nextCursor": "v1:eyJ2IjoxLCJvIjoxfQ==",
+          "truncated": true,
+          "complete": false
+        },
+        "rows": [
+          {
+            "key": "[\"east\"]",
+            "value": {
+              "region": "east",
+              "count": 2,
+              "totalBalance": 1650
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp.aggregate_paging_page2",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 1,
+          "returned": 1,
+          "scanned": 3,
+          "nextCursor": null,
+          "truncated": false,
+          "complete": true
+        },
+        "rows": [
+          {
+            "key": "[\"west\"]",
+            "value": {
+              "region": "west",
+              "count": 1,
+              "totalBalance": 800
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp.aggregate_scan_boundary",
+      "pass": true,
+      "detail": {
+        "page": {
+          "limit": 25,
+          "returned": 1,
+          "scanned": 2,
+          "nextCursor": null,
+          "truncated": true,
+          "complete": false
+        },
+        "rows": [
+          {
+            "key": null,
+            "value": {
+              "count": 2,
+              "totalBalance": 2000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mcp.pagination",
+      "pass": true,
+      "detail": {
+        "page2": {
+          "kind": "list",
+          "rows": [
+            {
+              "key": "1",
+              "value": {
+                "id": "country.water",
+                "name": "水之国",
+                "population": 800000
+              }
+            }
+          ],
+          "page": {
+            "limit": 1,
+            "returned": 1,
+            "scanned": 3,
+            "nextCursor": null,
+            "truncated": false,
+            "complete": true
+          },
+          "meta": {
+            "source": {
+              "kind": "path",
+              "path": "extension.business.countries"
+            },
+            "physical": {
+              "componentReads": 1,
+              "collectionReads": 0,
+              "collectionRows": 0,
+              "docReads": 0,
+              "docRows": 0,
+              "bytesRead": 816
+            },
+            "scanned": 3,
+            "returned": 1,
+            "filtered": 1,
+            "trimmed": true,
+            "complete": true
+          }
+        }
+      }
+    },
+    {
+      "name": "mcp.history_documents",
+      "pass": true,
+      "detail": {
+        "history": {
+          "kind": "list",
+          "rows": [
+            {
+              "key": "country.fire",
+              "value": {
+                "id": "country.fire",
+                "name": "火之国"
+              }
+            },
+            {
+              "key": "country.water",
+              "value": {
+                "id": "country.water",
+                "name": "水之国"
+              }
+            }
+          ],
+          "page": {
+            "limit": 25,
+            "returned": 2,
+            "scanned": 4,
+            "nextCursor": null,
+            "truncated": false,
+            "complete": true
+          },
+          "meta": {
+            "source": {
+              "kind": "docs",
+              "family": "entity"
+            },
+            "physical": {
+              "componentReads": 0,
+              "collectionReads": 0,
+              "collectionRows": 0,
+              "docReads": 4,
+              "docRows": 4,
+              "bytesRead": 952
+            },
+            "scanned": 4,
+            "returned": 2,
+            "filtered": 2,
+            "trimmed": true,
+            "complete": true
+          }
+        }
+      }
+    },
+    {
+      "name": "mcp.invalid_args_rejected",
+      "pass": true,
+      "detail": {
+        "code": "invalid_arguments"
+      }
+    },
+    {
+      "name": "mcp.owner_isolation",
+      "pass": true,
+      "detail": {
+        "code": "permission_denied"
+      }
+    },
+    {
+      "name": "side_effects.unchanged",
+      "pass": true,
+      "detail": {
+        "before": {
+          "revision": {
+            "revision": 42,
+            "memory_revision": 11,
+            "rng_cursor": 7,
+            "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
+          },
+          "head": {
+            "version": 10
+          },
+          "counts": {
+            "tx": 0,
+            "events": 1,
+            "rng": 0,
+            "docs": 10,
+            "components": 15
+          },
+          "stateDigest": "f6154d28be9db288c523a1a9aa6c95f08fa8143b2686a11629a2a79af6e29080",
+          "docDigest": "5df893bc1773e46e4d87166f91394fbfdb2717698037fd4093281eed68c42735"
+        },
+        "after": {
+          "revision": {
+            "revision": 42,
+            "memory_revision": 11,
+            "rng_cursor": 7,
+            "state_hash": "d050dc460f49a6021a777a49d978a265bf065aeb2d034b637e41f633527e1632"
+          },
+          "head": {
+            "version": 10
+          },
+          "counts": {
+            "tx": 0,
+            "events": 1,
+            "rng": 0,
+            "docs": 10,
+            "components": 15
+          },
+          "stateDigest": "f6154d28be9db288c523a1a9aa6c95f08fa8143b2686a11629a2a79af6e29080",
+          "docDigest": "5df893bc1773e46e4d87166f91394fbfdb2717698037fd4093281eed68c42735"
+        }
+      }
+    },
+    {
+      "name": "compat.program_publish",
+      "pass": true,
+      "detail": {
+        "payload": {
+          "ok": true,
+          "data": {
+            "release": "2.2.4-storage-reliability",
+            "programId": "write.action",
+            "version": 1,
+            "digest": "e7987573230b41e73e873248adefcb29e7e3088d5f7cb3e3fe688e81862aa4e0",
+            "duplicate": false,
+            "at": "2026-12-21T04:33:13.256Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "compat.write_config_publish",
+      "pass": true,
+      "detail": {
+        "payload": {
+          "ok": true,
+          "data": {
+            "release": "2.2.4-storage-reliability",
+            "actionId": "write.action",
+            "version": 1,
+            "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
+            "duplicate": false,
+            "at": "2026-12-21T04:33:13.263Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "compat.write_config_activate",
+      "pass": true,
+      "detail": {
+        "payload": {
+          "ok": true,
+          "data": {
+            "release": "2.2.4-storage-reliability",
+            "actionId": "write.action",
+            "version": 1,
+            "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
+            "duplicate": false,
+            "at": "2026-12-21T04:33:13.271Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "compat.write_action_not_query",
+      "pass": true,
+      "detail": {
+        "code": "action_not_read_query"
+      }
+    },
+    {
+      "name": "compat.write_action_executes",
+      "pass": true,
+      "detail": {
+        "payload": {
+          "revision": 43
+        }
+      }
+    },
+    {
+      "name": "compat.read_sees_committed",
+      "pass": true,
+      "detail": {
+        "data": {
+          "kind": "object",
+          "found": true,
+          "data": "committed",
+          "meta": {
+            "source": {
+              "kind": "path",
+              "path": "extension.query.answer"
+            },
+            "physical": {
+              "componentReads": 1,
+              "collectionReads": 0,
+              "collectionRows": 0,
+              "docReads": 0,
+              "docRows": 0,
+              "bytesRead": 847
+            },
+            "scanned": 1,
+            "returned": 1,
+            "trimmed": false
+          }
+        },
+        "revision": 43
+      }
+    },
+    {
+      "name": "performance.projection_smaller_reads",
+      "pass": true,
+      "detail": {
+        "full": 10,
+        "projection": 8
+      }
+    }
+  ],
+  "ok": true
+}
