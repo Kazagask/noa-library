@@ -3,12 +3,12 @@
   "baseline": {
     "main": "d19622ec84aaa884a2403c201dd9cb3f3336cb95",
     "workerArtifact": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.node.js",
-    "workerArtifactSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c"
+    "workerArtifactSha256": "a65260f620094fb569d22a5d3833530c16a7739c06cc2b4d16e82cd4f688dba0"
   },
   "environment": {
     "kind": "isolated-local-http-mcp",
     "d1": "D1Sqlite(node:sqlite)",
-    "endpoint": "http://127.0.0.1:60926/mcp",
+    "endpoint": "http://127.0.0.1:64943/mcp",
     "node": "v22.23.4"
   },
   "mcp": {
@@ -76,19 +76,19 @@
       },
       "workerMs": {
         "n": 25,
-        "min": 1.935,
-        "mean": 2.438,
-        "p50": 2.44,
-        "p95": 2.938,
-        "max": 3.301
+        "min": 2.001,
+        "mean": 2.996,
+        "p50": 3.133,
+        "p95": 3.583,
+        "max": 3.763
       },
       "mcpRttMs": {
         "n": 25,
-        "min": 4.148500000000013,
-        "mean": 5.546,
-        "p50": 4.980399999999918,
-        "p95": 8.168800000000147,
-        "max": 10.83880000000022
+        "min": 4.313499999999976,
+        "mean": 6.436,
+        "p50": 6.278600000000097,
+        "p95": 8.885100000000193,
+        "max": 9.912800000000061
       },
       "responseBytes": {
         "n": 25,
@@ -111,19 +111,19 @@
       },
       "workerMs": {
         "n": 25,
-        "min": 1.115,
-        "mean": 1.754,
-        "p50": 1.598,
-        "p95": 2.229,
-        "max": 4.311
+        "min": 1.22,
+        "mean": 2.024,
+        "p50": 2.023,
+        "p95": 2.346,
+        "max": 3.859
       },
       "mcpRttMs": {
         "n": 25,
-        "min": 3.061000000000149,
-        "mean": 4.407,
-        "p50": 4.364900000000034,
-        "p95": 5.659200000000055,
-        "max": 7.355800000000045
+        "min": 3.5269999999998163,
+        "mean": 5.167,
+        "p50": 5.010199999999941,
+        "p95": 6.56919999999991,
+        "max": 7.554500000000189
       },
       "responseBytes": {
         "n": 25,
@@ -144,7 +144,7 @@
     },
     "reduction": {
       "sqlStatementsP50Ratio": 0.8,
-      "mcpRttP50Ratio": 0.876,
+      "mcpRttP50Ratio": 0.798,
       "responseBytesP50Ratio": 0.372,
       "physicalBytesRatio": 0.081
     }
@@ -470,7 +470,7 @@
             "version": 1,
             "digest": "e7987573230b41e73e873248adefcb29e7e3088d5f7cb3e3fe688e81862aa4e0",
             "duplicate": false,
-            "at": "2026-12-20T20:46:47.741Z"
+            "at": "2026-12-21T04:33:13.256Z"
           }
         }
       }
@@ -487,7 +487,7 @@
             "version": 1,
             "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
             "duplicate": false,
-            "at": "2026-12-20T20:46:47.748Z"
+            "at": "2026-12-21T04:33:13.263Z"
           }
         }
       }
@@ -504,7 +504,7 @@
             "version": 1,
             "digest": "8fea1c33a1580a7d52d7ab663d89fd1ff0bb2401c509d8d4edb110474e25e5ba",
             "duplicate": false,
-            "at": "2026-12-20T20:46:47.753Z"
+            "at": "2026-12-21T04:33:13.271Z"
           }
         }
       }

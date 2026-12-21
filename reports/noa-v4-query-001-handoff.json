@@ -2,17 +2,21 @@
   "task": "NOA-V4.1-QUERY-001",
   "branch": "feature/noa-v4.1-query-001",
   "baselineMain": "d19622ec84aaa884a2403c201dd9cb3f3336cb95",
-  "sourceCommit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
-  "sourceTree": "59476e6512efbb81e086e49bde66638bac75b57e",
+  "sourceCommit": "79618f02359d956ac04c040707853f769d5308ea",
+  "sourceTree": "baa3c0f569572954895f09e4ba1eaa743cbe0284",
+  "previousSourceCommit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
+  "previousEvidenceCommit": "cb7f6a24ec27014c820a03959df5d315b97129ef",
   "commitChain": [
     "1838bdf21a65d719396b7efca7d821a3f30cc894",
     "5179e74c5dd3be256f2b3eab1e0a64a76ef434a9",
-    "69337778538b9e5ee624c7df6b3fe87c2974a555"
+    "69337778538b9e5ee624c7df6b3fe87c2974a555",
+    "cb7f6a24ec27014c820a03959df5d315b97129ef",
+    "79618f02359d956ac04c040707853f769d5308ea"
   ],
   "manifest": {
     "path": "reports/source-manifest.json",
     "algo": "sha256",
-    "rootSha256": "89668e4def26f1d8d8b2a462d7fd0b1bdeab9cefbfc2ce7c7e1d59ad5fddeaa3",
+    "rootSha256": "57c6387b0d4a41889b5a4844ec8fe8ae05f7fffe14ec8ea79e4e8389b8d90fbb",
     "files": 197,
     "scope": [
       "apps/sites/src",
@@ -31,8 +35,8 @@
     "deployable": {
       "worker": {
         "path": "apps/sites/dist/server/index.js",
-        "sha256": "25aea52ec782b0ca837e27e385c4c9e4a74b6c273fa92889cc34a1a84d3280a8",
-        "bytes": 2462715,
+        "sha256": "315ec91e1d023858654cc7b24aa6d057af94c1cbd01cbffdf7762ad464825eac",
+        "bytes": 2462980,
         "note": "Sites Worker bundle; deploy together with RELEASE_SYNC.wasm (keeps static WASM import)"
       },
       "wasm": {
@@ -45,8 +49,8 @@
     "localOnly": {
       "nodeWorker": {
         "path": "apps/sites/dist/server/index.node.js",
-        "sha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c",
-        "bytes": 2718211,
+        "sha256": "a65260f620094fb569d22a5d3833530c16a7739c06cc2b4d16e82cd4f688dba0",
+        "bytes": 2718476,
         "note": "Used by isolated HTTP MCP acceptance and local scripts only; not the hosted deployable"
       }
     },
@@ -54,11 +58,11 @@
     "buildScriptOutput": {
       "ok": true,
       "sitesWorker": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.js",
-      "sitesWorkerSha256": "25aea52ec782b0ca837e27e385c4c9e4a74b6c273fa92889cc34a1a84d3280a8",
+      "sitesWorkerSha256": "315ec91e1d023858654cc7b24aa6d057af94c1cbd01cbffdf7762ad464825eac",
       "wasm": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\RELEASE_SYNC.wasm",
       "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
       "nodeWorker": "D:\\CODE\\noa-library-v41\\apps\\sites\\dist\\server\\index.node.js",
-      "nodeWorkerSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c"
+      "nodeWorkerSha256": "a65260f620094fb569d22a5d3833530c16a7739c06cc2b4d16e82cd4f688dba0"
     }
   },
   "verification": {
@@ -76,10 +80,21 @@
         "QUERY-12"
       ]
     },
+    "filteredPagination": {
+      "status": "fixed-and-tested",
+      "contract": "Early-stop filtered pagination no longer treats a short batch as exhausted when unconsumed rows remain after the page-filling match; reaching maxScan without filling the page performs a 1-row lookahead and emits nextCursor when rows remain (probe row is not scanned, filtered or returned).",
+      "reproduction": {
+        "beforeFix": "QUERY-13 on pre-fix code: pages=1 (expected 3), only person.hero returned, nextCursor=null; remaining matches stranded.",
+        "afterFix": "QUERY-13 passes: collection pages=3, docs filter returns both country entities, maxScan=1/page.limit=2 returns all 3 actors across 3 pages."
+      },
+      "tests": [
+        "QUERY-13"
+      ]
+    },
     "queryTests": {
       "file": "tests/noa-v4-query-001.test.ts",
-      "tests": 12,
-      "pass": 12,
+      "tests": 13,
+      "pass": 13,
       "fail": 0
     },
     "gate": {
@@ -104,10 +119,30 @@
         "ms": 1394327
       },
       "worktreeDirty": false,
-      "note": "Default-parallel gate runs reported 362 pass / 1 fail (tests check false) while all other gate checks are true. A separate full-log run on the same source commit identified the single failure as the pre-existing heavy test tests/noa-infra-003.test.ts:344 (CLI internal 180s timeout under parallel file load); it passes in isolation (77.7s), and the full suite passes 363/363 with --test-concurrency=4."
+      "note": "Historical default-parallel gate result at source commit 6933777 (tests=false due to pre-existing tests/noa-infra-003.test.ts:344 hitting its internal 180s CLI timeout under 16-way parallel load; all other gate checks true). Not rerun at 79618f0 because the same host flake persists; smoke/build-check/boundary/typecheck were rerun individually at 79618f0 and passed, and the full suite passed with --test-concurrency=4."
+    },
+    "checksAtSourceCommit": {
+      "boundary": {
+        "ok": true
+      },
+      "typecheck": {
+        "ok": true,
+        "localErrors": 0,
+        "baselineErrors": 6
+      },
+      "smoke": {
+        "ok": true
+      },
+      "buildCheck": {
+        "ok": true,
+        "entry": "apps/sites/src/worker.js",
+        "files": 197,
+        "rootSha256": "57c6387b0d4a41889b5a4844ec8fe8ae05f7fffe14ec8ea79e4e8389b8d90fbb"
+      }
     },
     "suiteEvidence": {
       "fullParallelLog": {
+        "commit": "69337778538b9e5ee624c7df6b3fe87c2974a555",
         "command": "node --test tests/*.test.ts",
         "tests": 363,
         "pass": 362,
@@ -124,19 +159,20 @@
         "durationMs": 79047.7
       },
       "reducedConcurrencySuite": {
+        "commit": "79618f02359d956ac04c040707853f769d5308ea",
         "command": "node --test --test-concurrency=4 tests/*.test.ts",
-        "tests": 363,
-        "pass": 363,
+        "tests": 364,
+        "pass": 364,
         "fail": 0,
         "skipped": 0,
-        "durationMs": 1371741.9
+        "durationMs": 1365802.4175
       }
     },
     "acceptance": {
       "report": "reports/noa-v4-query-001-acceptance.json",
       "ok": true,
       "checks": 19,
-      "workerArtifactSha256": "65031e7326d4bd5bfa9ff9f7f72f7e041c25cb034625cd8ab7b21cf9afce978c",
+      "workerArtifactSha256": "a65260f620094fb569d22a5d3833530c16a7739c06cc2b4d16e82cd4f688dba0",
       "sideEffectsUnchanged": true,
       "performance": {
         "workload": "read person.hero through full state_read vs parameterized action_query (same source revision)",
@@ -154,19 +190,19 @@
           },
           "workerMs": {
             "n": 25,
-            "min": 1.935,
-            "mean": 2.438,
-            "p50": 2.44,
-            "p95": 2.938,
-            "max": 3.301
+            "min": 2.001,
+            "mean": 2.996,
+            "p50": 3.133,
+            "p95": 3.583,
+            "max": 3.763
           },
           "mcpRttMs": {
             "n": 25,
-            "min": 4.148500000000013,
-            "mean": 5.546,
-            "p50": 4.980399999999918,
-            "p95": 8.168800000000147,
-            "max": 10.83880000000022
+            "min": 4.313499999999976,
+            "mean": 6.436,
+            "p50": 6.278600000000097,
+            "p95": 8.885100000000193,
+            "max": 9.912800000000061
           },
           "responseBytes": {
             "n": 25,
@@ -189,19 +225,19 @@
           },
           "workerMs": {
             "n": 25,
-            "min": 1.115,
-            "mean": 1.754,
-            "p50": 1.598,
-            "p95": 2.229,
-            "max": 4.311
+            "min": 1.22,
+            "mean": 2.024,
+            "p50": 2.023,
+            "p95": 2.346,
+            "max": 3.859
           },
           "mcpRttMs": {
             "n": 25,
-            "min": 3.061000000000149,
-            "mean": 4.407,
-            "p50": 4.364900000000034,
-            "p95": 5.659200000000055,
-            "max": 7.355800000000045
+            "min": 3.5269999999998163,
+            "mean": 5.167,
+            "p50": 5.010199999999941,
+            "p95": 6.56919999999991,
+            "max": 7.554500000000189
           },
           "responseBytes": {
             "n": 25,
@@ -222,7 +258,7 @@
         },
         "reduction": {
           "sqlStatementsP50Ratio": 0.8,
-          "mcpRttP50Ratio": 0.876,
+          "mcpRttP50Ratio": 0.798,
           "responseBytesP50Ratio": 0.372,
           "physicalBytesRatio": 0.081
         }
