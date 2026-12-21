@@ -645,12 +645,23 @@ async function runQuery(ctx, spec, params, limits) {
         if (rows.length >= pageLimit) break;
       }
       if (rows.length >= pageLimit) {
-        if (batch.length < batchSize) exhausted = true;
-        hasMore = !exhausted && (consumed < batch.length || batch.length === batchSize);
+        // A short batch may still contain unread rows after the page filled;
+        // only an exhausted, fully consumed batch ends the stream.
+        const moreInBatch = consumed < batch.length;
+        exhausted = !moreInBatch && batch.length < batchSize;
+        hasMore = moreInBatch || batch.length === batchSize;
         break;
       }
       if (batch.length < batchSize) { exhausted = true; break; }
       startKey = source.nextKey(batch.at(-1).key);
+    }
+    // A filtered scan that hit maxScan without filling the page still needs a
+    // continuation cursor. One lookahead row decides whether the source truly
+    // ended; the probe is not scanned, filtered or returned.
+    if (!exhausted && !hasMore && scanned >= maxScan && examinedLast !== null) {
+      const ahead = await source.readBatch(source.nextKey(examinedLast), 1);
+      if (ahead.length) hasMore = true;
+      else exhausted = true;
     }
     const more = hasMore && !exhausted;
     const nextCursor = more && examinedLast !== null ? encodeCursor(source.sourceHash, { k: examinedLast }) : null;

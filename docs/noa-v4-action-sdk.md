@@ -219,7 +219,7 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 - `where`：至多 8 条 AND 条件，`op` 支持 `eq/ne/gt/gte/lt/lte/in/contains/exists`；`value` 可用 `{param:'name'}` 引用已声明的 string 参数。
 - `aggregate`：至多 8 项，`op` 支持 `count/sum/min/max/avg`；可配 `groupBy`（1–4 个路径）。
 - `orderBy`：对投影/聚合后的字段排序；`direction` 为 `asc/desc`。
-- `page`：`limit` 1–100（同时受 `limits.maxRows` 限制）；`cursorParam` 引用已声明的 string 参数，首次传空字符串。集合/文档列表使用键集游标；数组/排序/聚合使用偏移游标。聚合分组结果同样受 `page.limit` 约束（未声明 `page` 时默认 25 组），仍有后续分组时返回偏移 `nextCursor`。
+- `page`：`limit` 1–100（同时受 `limits.maxRows` 限制）；`cursorParam` 引用已声明的 string 参数，首次传空字符串。集合/文档列表使用键集游标；数组/排序/聚合使用偏移游标。聚合分组结果同样受 `page.limit` 约束（未声明 `page` 时默认 25 组），仍有后续分组时返回偏移 `nextCursor`。带 `where` 的键集分页在短批中仍有未消费行、或扫描达到 `maxScan` 未填满页面时保留 `nextCursor` 续查（`maxScan` 边界以 1 行前瞻判定是否真正耗尽，探测行不参与过滤与返回）。
 - `queries` 可声明 1–8 个命名查询；每个查询独立读取与投影，结果汇总在 `projection.<id>`。
 - 运行时限制：`limits.maxRows` 1–200（默认 100）、`maxScan` 1–2000（默认 1000）、`maxOutputBytes` 1024–65536（默认 32768）。超过 `maxOutputBytes` 返回 `response_too_large`。
 - 一致性语义：`action_query` 不持有显式读事务。服务在开始读取前取得 `noa_v3_revision` 的 `revision/memory_revision/rng_cursor`，在全部命名查询完成后用一次主键点读复核；任一列在查询期间发生变化即返回 `revision_conflict`（`details.expected` / `details.actual`），不返回可能混合 revision 的投影。成功响应的 `meta.consistency` 记录已复核的列与值。

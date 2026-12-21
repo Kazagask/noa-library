@@ -740,3 +740,87 @@ test('QUERY-12 aggregate group paging and scan truncation boundaries are explici
   assert.equal(actorsTrunc.data.meta.complete, false);
   assert.deepEqual(actorsTrunc.data.projection.actors.rows.map(row => row.value), [{ count: 2 }]);
 });
+
+test('QUERY-13 filtered pagination keeps unread matches and continues past maxScan', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const paged = async actionId => {
+    const ids = [];
+    const infos = [];
+    let cursor = '';
+    let pages = 0;
+    for (;;) {
+      const page = await query(s, actionId, { cursor });
+      assert.equal(page.ok, true, JSON.stringify(page));
+      const body = page.data.projection.actors ?? page.data.projection.entities;
+      ids.push(...body.rows.map(row => row.value.id));
+      infos.push(body.page);
+      pages++;
+      if (!body.page.nextCursor) break;
+      cursor = body.page.nextCursor;
+      assert.ok(pages < 10, 'pagination must terminate');
+    }
+    return { ids, infos, pages, last: infos.at(-1) };
+  };
+
+  // A short batch (3 rows read for an 8-row request) must not mark the source
+  // exhausted when the page filled on the first row and two rows are unread.
+  await publish(s, readConfig('query.actors.filtered', 1, {
+    params: { cursor: 'string' },
+    query: {
+      id: 'actors',
+      source: { kind: 'collection', collection: 'actors' },
+      where: [{ path: 'type', op: 'eq', value: 'person' }],
+      select: { id: 'id', name: 'name' },
+      page: { limit: 1, cursorParam: 'cursor' }
+    }
+  }));
+  const allMatched = await paged('query.actors.filtered');
+  assert.equal(allMatched.pages, 3, 'each of the three matching people is returned on its own page');
+  assert.deepEqual(allMatched.ids.slice().sort(), ['person.hero', 'person.noa', 'person.rival']);
+  assert.equal(allMatched.last.nextCursor, null);
+  assert.equal(allMatched.last.complete, true);
+  for (const info of allMatched.infos.slice(0, -1)) {
+    assert.equal(info.complete, false);
+    assert.ok(info.nextCursor, 'non-final filtered pages must carry a continuation cursor');
+  }
+
+  // Same short-batch case for the docs source.
+  await publish(s, readConfig('query.entities.filtered', 1, {
+    params: { cursor: 'string' },
+    query: {
+      id: 'entities',
+      source: { kind: 'docs', family: 'entity' },
+      where: [{ path: 'type', op: 'eq', value: 'country' }],
+      select: { id: 'id', name: 'name' },
+      page: { limit: 1, cursorParam: 'cursor' }
+    }
+  }));
+  const filteredDocs = await paged('query.entities.filtered');
+  assert.deepEqual(filteredDocs.ids.slice().sort(), ['country.fire', 'country.water']);
+  assert.equal(filteredDocs.last.nextCursor, null);
+  assert.equal(filteredDocs.last.complete, true);
+
+  // Reaching maxScan without filling the page must yield a continuation cursor.
+  await publish(s, readConfig('query.actors.scanned', 1, {
+    params: { cursor: 'string' },
+    limits: { maxScan: 1 },
+    query: {
+      id: 'actors',
+      source: { kind: 'collection', collection: 'actors' },
+      where: [{ path: 'type', op: 'eq', value: 'person' }],
+      select: { id: 'id', name: 'name' },
+      page: { limit: 2, cursorParam: 'cursor' }
+    }
+  }));
+  const scanned = await paged('query.actors.scanned');
+  assert.equal(scanned.pages, 3, 'maxScan=1 with page.limit=2 must continue across pages');
+  assert.deepEqual(scanned.ids.slice().sort(), ['person.hero', 'person.noa', 'person.rival']);
+  assert.equal(scanned.last.complete, true);
+  assert.equal(scanned.last.nextCursor, null);
+  for (const info of scanned.infos.slice(0, -1)) {
+    assert.equal(info.complete, false);
+    assert.equal(info.truncated, true);
+    assert.ok(info.nextCursor, 'a page cut by maxScan must carry a continuation cursor');
+  }
+});
