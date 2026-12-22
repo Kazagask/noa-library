@@ -5,7 +5,13 @@ import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, V5_SECTIONS, V5_NOA_KEY, V5_DEFAULT_CLOCK_ID, v5CollectionId, worldlineV5Enabled, readCollectionItem, readStateComponent, readStateCollectionPage } from './state-core.js';
 import { readStateSection } from './state-access.js';
 import { readV5StateView, V5_VIEWS } from './v5-read.js';
-import { tryApplyV5Operations } from './v5-records.js';
+import { v5WorldList, v5WorldCard, v5WorldlineList, v5WorldlineCard, v5SettingCatalog, v5SettingDocument } from './v5-world.js';
+import { tryApplyV5Operations, validateV5References, translateV5Effects } from './v5-records.js';
+import {
+  MIGRATION_FORMAT, MIGRATION_STAGING_KIND, MIGRATION_CATEGORIES,
+  buildMigrationBundle, dryRunSummary, validateBundle, stagingKey, stagingCategoriesFromBundle, bundleDigest
+} from './v5-migration.js';
+import { exportPage } from './export.js';
 import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
@@ -3627,7 +3633,7 @@ function validateActionConfig(config) {
     const queryFailure = validateReadQueryRule(rule);
     if (queryFailure) return { failure: queryFailure };
   } else {
-    if (!v4Keys(rule, ['kind', 'program', 'params', 'stateScope', 'limits']))
+    if (!v4Keys(rule, ['kind', 'program', 'params', 'stateScope', 'limits', 'v5']))
       return { failure: fail('invalid_arguments', 'rule 含未知字段或不是对象') };
     if (rule.kind !== V4_ACTION_PROGRAM_KIND)
       return { failure: fail('unsupported_rule_kind', '未登记的结算规则；历史内置规则已退役，请迁移为 Action Program') };
@@ -3640,6 +3646,18 @@ function validateActionConfig(config) {
     if (scopeFailure) return { failure: scopeFailure };
     const limitsFailure = validateActionLimits(rule.limits);
     if (limitsFailure) return { failure: limitsFailure };
+    if (rule.v5 !== undefined) {
+      if (!isObject(rule.v5) || !v4Keys(rule.v5, ['adapter', 'effects'])
+          || rule.v5.adapter !== 'noa-v5-operations/v1' || !isObject(rule.v5.effects))
+        return { failure: fail('invalid_arguments', 'V5 Action 适配器声明无效') };
+      for (const [effectPath, target] of Object.entries(rule.v5.effects)) {
+        if (!v4Id(effectPath, 256) || !isObject(target)
+            || !['actors', 'factions', 'spaces', 'noa', 'clocks', 'schedules'].includes(target.section)
+            || (['set', 'unset'].includes(target.op ?? 'set') && typeof target.path !== 'string')
+            || !config.rule.stateScope.writes.includes(effectPath))
+          return { failure: fail('invalid_arguments', `V5 Action effects 映射无效：${effectPath}`) };
+      }
+    }
   }
   const ui = config.ui;
   if (Object.hasOwn(config, 'ui') && (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
@@ -4103,9 +4121,11 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
   // V5 worldlines have one write surface: state_commit/event_commit operations.
-  // Unadapted Programs must not write legacy components that are no longer
-  // authoritative, so the whole execution is fenced until Slice C adaptation.
-  if (state.v5 !== undefined) return fail('v5_action_adaptation_required', 'V5 世界线禁止未适配的 Action Program 执行');
+  // Only an explicitly adapted Program may translate its effects into V5
+  // operations inside this same atomic batch; everything else stays fenced.
+  const v5Adapter = state.v5 !== undefined ? config.rule.v5?.adapter : null;
+  if (state.v5 !== undefined && v5Adapter !== 'noa-v5-operations/v1')
+    return fail('v5_action_adaptation_required', 'V5 世界线禁止未适配的 Action Program 执行');
   // owner is only the authenticated storage owner. The acting RPG character is
   // an explicit, worldline-scoped role reference recorded on the receipt; the
   // Program itself decides which state paths it may read and write.
@@ -4116,7 +4136,8 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   // The Program receives a detached projection. applyProgramEffects clones the
   // authoritative state, so the same snapshot is also the exact "before" side
   // of the receipt delta; recomputing it was pure duplicate work.
-  const stateView = v4ProjectState(state, config.rule.stateScope.reads);
+  const baseView = v4ProjectState(state, config.rule.stateScope.reads);
+  const stateView = v5Adapter ? { ...baseView, v5: structuredClone(state.v5) } : baseView;
   let vm;
   try {
     vm = await runActionProgram({
@@ -4142,8 +4163,20 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
       return fail('invalid_arguments', `Action Program ${key} 输出必须是 bounded object`);
   }
   mark = markProfile(profile, 'programOutputGuard', mark);
-  const applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
-  if (applied.failure) return applied.failure;
+  let applied;
+  let v5Detail = null;
+  let v5Operations = null;
+  if (v5Adapter) {
+    v5Operations = translateV5Effects(vm.effects, config.rule.v5.effects, limits.maxEffects);
+    const detachedV5 = structuredClone(state);
+    const appliedOps = tryApplyV5Operations(detachedV5, v5Operations);
+    if (!appliedOps.ok) return fail(appliedOps.code ?? 'v5_operation_failed', appliedOps.message ?? 'V5 操作失败', appliedOps.details);
+    applied = { nextState: detachedV5 };
+    v5Detail = { changed: appliedOps.changed ?? [], scheduleProgress: appliedOps.scheduleProgress ?? [] };
+  } else {
+    applied = applyProgramEffects(state, vm.effects, config.rule.stateScope.writes, limits.maxEffects);
+    if (applied.failure) return applied.failure;
+  }
   mark = markProfile(profile, 'effectsApply', mark);
   const nextState = applied.nextState;
   nextState.rng.cursor = vm.nextCursor;
@@ -4151,20 +4184,24 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   nextState.updatedAt = new Date().toISOString();
   const firstRoll = vm.draws[0];
   const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
-  const previousMatch = stateView;
+  const previousMatch = v5Adapter ? { v5: structuredClone(state.v5) } : stateView;
   const program = { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest };
-  const nextMatch = { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes), program, result: output.projection ?? null };
+  const nextMatch = v5Adapter
+    ? { v5: structuredClone(nextState.v5), program, result: output.projection ?? null }
+    : { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes), program, result: output.projection ?? null };
   const outcome = typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED';
   const scoreDelta = 0;
   const receiptExtras = { program, rngDraws: vm.draws.length,
+    ...(v5Adapter ? { v5: v5Detail, adapter: v5Adapter } : {}),
     ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash']) };
   const projectionExtras = { program, data: output.projection ?? {},
     ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision']) };
   const eventExtras = { program, effects: vm.effects, rngDraws: vm.draws,
+    ...(v5Adapter ? { v5Operations, v5Changed: v5Detail.changed, v5ScheduleProgress: v5Detail.scheduleProgress } : {}),
     ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) };
   const resultExtras = { program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
     ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView']) };
-  const deltaKey = `v4.action.program.${config.rule.program.programId}`;
+  const deltaKey = `${v5Adapter ? 'v5' : 'v4'}.action.program.${config.rule.program.programId}`;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
@@ -4518,6 +4555,17 @@ export async function worldlineManageV3(db, owner, input = {}, authoritySnapshot
     kind = V4_WORLDLINE_INDEX.libraryDoc;
     key = v4IndexKey(campaignId, document.documentId, document.version);
     value = document;
+    // Slice C1: a metadata-only companion index lets the setting catalog show
+    // title/kind/version/visibility without materializing world-book content.
+    const priorMeta = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, 'v5.world.settingMeta', key).first();
+    if (priorMeta) {
+      const storedMeta = decode(priorMeta.value);
+      if (v4Digest(storedMeta) !== v4Digest({
+        campaignId, documentId: document.documentId, kind: document.kind, version: document.version,
+        visibility: document.visibility, title: document.title, digest: document.digest
+      })) return fail('version_conflict', '同一版本的设定目录元数据已绑定其他内容');
+    }
   } else {
     if (input.template?.campaignId !== campaignId) return fail('invalid_arguments', '模板 campaignId 与请求不一致');
     const checked = validateWorldlineTemplate(input.template);
@@ -4542,6 +4590,13 @@ export async function worldlineManageV3(db, owner, input = {}, authoritySnapshot
     q(db, 'DELETE FROM noa_v3_cas_guard'),
     q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, kind, key, encode(value))
   ];
+  if (kind === V4_WORLDLINE_INDEX.libraryDoc) {
+    statements.push(q(db, 'INSERT OR IGNORE INTO noa_v3_index VALUES (?,?,?,?)', owner, 'v5.world.settingMeta', key,
+      encode({
+        campaignId, documentId: value.documentId, kind: value.kind, version: value.version,
+        visibility: value.visibility, title: value.title, digest: value.digest
+      })));
+  }
   try { await db.batch(statements); }
   catch (error) {
     if (/UNIQUE constraint failed: noa_v3_index/.test(String(error?.message ?? '')))
@@ -4834,16 +4889,264 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
   return ok(result);
 }
 
+const ACTION_INDEX_KINDS = Object.freeze({
+  actionConfig: 'v4.action.config', actionActive: 'v4.action.active',
+  actionProgram: 'v4.action.program', actionProgramActive: 'v4.action.program.active',
+  uiAsset: 'v4.ui.asset', uiActive: 'v4.ui.active', actionLast: 'v4.action.last'
+});
+
+async function readMigrationStaging(db, owner, campaignId, worldlineId) {
+  const staged = {};
+  for (const category of MIGRATION_CATEGORIES) {
+    const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, MIGRATION_STAGING_KIND, stagingKey(campaignId, worldlineId, category)).first();
+    staged[category] = row ? decode(row.value) : null;
+  }
+  return staged;
+}
+
+/** Slice C2 migration plane: dry-run, paged export, idempotent staging and atomic activation. */
+export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = null) {
+  const op = input.op;
+  const { campaignId, worldlineId } = input;
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  const scopeFailure = v4ScopeFailure(campaignId, worldlineId);
+  if (scopeFailure) return scopeFailure;
+
+  if (op === 'migrationDryRun' || op === 'exportMigration') {
+    const built = await buildMigrationBundle(db, owner, { campaignId, worldlineId },
+      scope => stateFromComponents(db, owner, scope));
+    if (built.failure) return fail(built.failure.code, built.failure.message);
+    if (op === 'migrationDryRun') return ok(dryRunSummary(built.bundle));
+    if (input.dryRun === true) return ok(dryRunSummary(built.bundle));
+    return exportPage(built.bundle, input.page).value;
+  }
+
+  if (op === 'migrationStatus') {
+    const manifest = await readDoc(db, owner, wfamily('manifest', campaignId, worldlineId));
+    const staged = await readMigrationStaging(db, owner, campaignId, worldlineId);
+    const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+      owner, 'v5.migration.active', stagingKey(campaignId, worldlineId, 'active')).first();
+    return ok({
+      campaignId, worldlineId,
+      enabled: Boolean(manifest?.v5?.enabled),
+      v5: manifest?.v5 ?? null,
+      staged: Object.fromEntries(Object.entries(staged).map(([key, value]) =>
+        [key, value ? { digest: value.digest, stagedAt: value.stagedAt } : null])),
+      active: active ? decode(active.value) : null
+    });
+  }
+
+  if (op === 'importMigration') {
+    const bundle = input.bundle;
+    const invalidBundle = validateBundle(bundle);
+    if (invalidBundle) return fail(invalidBundle, '迁移包校验失败');
+    if (bundle.source.campaignId !== campaignId || bundle.source.worldlineId !== worldlineId)
+      return fail('scope_mismatch', '迁移包来源与目标作用域不一致');
+    if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
+    const revision = await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+      owner, campaignId, worldlineId).first();
+    if (!revision) return fail('scope_not_found', '目标世界线不存在');
+    const manifest = await readDoc(db, owner, wfamily('manifest', campaignId, worldlineId));
+    if (manifest?.v5?.enabled) return fail('migration_already_enabled', '目标世界线已启用 V5 权威');
+    const txKey = scopedTxKey(campaignId, worldlineId, `v5-import:${input.idempotencyKey}`);
+    const prior = await priorTx(db, owner, txKey, null, { campaignId, worldlineId });
+    if (prior?.error) return prior.error;
+    if (prior) {
+      const conflict = assertSameFingerprint(prior, { ...input, bundle: { digest: bundle.digest } });
+      if (conflict) return conflict;
+      return ok({ ...decode(prior.body).result, duplicate: true });
+    }
+    const staged = await readMigrationStaging(db, owner, campaignId, worldlineId);
+    const entries = staged ? Object.values(staged).filter(Boolean) : [];
+    if (entries.length && entries.some(entry => entry.digest !== bundle.digest))
+      return fail('migration_conflict', '已有不同摘要的迁移暂存，拒绝覆盖');
+    if (entries.length === MIGRATION_CATEGORIES.length)
+      return ok({ digest: bundle.digest, staged: MIGRATION_CATEGORIES, duplicate: true });
+    const authority = await writableAuthority(db, owner, authoritySnapshot);
+    if (authority.failure) return authority.failure;
+    const categories = stagingCategoriesFromBundle(bundle);
+    const at = new Date().toISOString();
+    const statements = [
+      authority.statement,
+      q(db, 'INSERT INTO noa_v3_cas_guard SELECT (SELECT count(*) FROM noa_v3_index WHERE owner_id=? AND kind=? AND key LIKE ?)=0',
+        owner, MIGRATION_STAGING_KIND, `${stagingKey(campaignId, worldlineId, '')}%`),
+      q(db, 'DELETE FROM noa_v3_cas_guard')
+    ];
+    for (const category of MIGRATION_CATEGORIES) {
+      statements.push(q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, MIGRATION_STAGING_KIND,
+        stagingKey(campaignId, worldlineId, category),
+        encode({ category, campaignId, worldlineId, digest: bundle.digest, stagedAt: at, value: categories[category] })));
+    }
+    const eventId = `v5-migration-stage-${hashText(bundle.digest).slice(0, 12)}`;
+    const receiptId = `v5stage-${hashText(bundle.digest).slice(0, 12)}`;
+    const fingerprint = requestFingerprint({ ...input, bundle: { digest: bundle.digest } });
+    const receipt = { id: receiptId, op: 'v5_migration_stage', status: 'staged', actor: owner, at,
+      campaignId, worldlineId, digest: bundle.digest, staged: MIGRATION_CATEGORIES };
+    const result = { digest: bundle.digest, staged: MIGRATION_CATEGORIES, receipt };
+    const seq = (await q(db, 'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?', owner, worldlineId).first())?.seq ?? -1;
+    statements.push(q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId,
+      worldlineId, seq + 1, fingerprint, encode({ receipt, result, fingerprint })));
+    await db.batch(statements);
+    return ok(result);
+  }
+
+  if (op === 'activateMigration') {
+    if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
+    const staged = await readMigrationStaging(db, owner, campaignId, worldlineId);
+    const values = Object.values(staged).filter(Boolean);
+    if (!values.length) return fail('migration_not_staged', '没有可启用的迁移暂存');
+    if (values.length !== MIGRATION_CATEGORIES.length || values.some(entry => entry.digest !== values[0].digest))
+      return fail('migration_partial', '迁移暂存不完整或摘要不一致，拒绝半迁移');
+    const digest = values[0].digest;
+    const manifestStage = staged.manifest.value;
+    const bundle = {
+      format: MIGRATION_FORMAT,
+      source: {
+        campaignId: manifestStage.campaignId, worldlineId: manifestStage.worldlineId,
+        revision: manifestStage.revision, memoryRevision: manifestStage.memoryRevision,
+        rngCursor: manifestStage.rngCursor, stateHash: manifestStage.stateHash,
+        v5AlreadyEnabled: Boolean(manifestStage.v5AlreadyEnabled)
+      },
+      v5: staged.state.value,
+      action: staged.action.value,
+      setting: staged.setting.value,
+      memory: staged.memory.value,
+      omissions: manifestStage.omissions ?? [],
+      digest
+    };
+    if (bundleDigest(bundle) !== digest) return fail('migration_digest_mismatch', '迁移暂存摘要不一致');
+    try { validateV5References(bundle.v5); }
+    catch (error) { return fail('migration_state_invalid', String(error?.message ?? error)); }
+    const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
+      owner, campaignId, worldlineId).first();
+    if (!revision) return fail('scope_not_found', '目标世界线不存在');
+    if (input.enforceSourceRevision !== false
+        && (revision.revision !== bundle.source.revision || revision.state_hash !== bundle.source.stateHash))
+      return fail('source_authority_stale', '源权威版本与目标世界线不一致', {
+        expectedRevision: bundle.source.revision, actualRevision: revision.revision
+      });
+    const manifestDoc = await q(db, 'SELECT body,digest,version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?',
+      owner, wfamily('manifest', campaignId, worldlineId), '').first();
+    if (!manifestDoc) return fail('scope_not_found', '世界线元数据缺失');
+    const manifest = decode(manifestDoc.body);
+    const migrationId = input.migrationId ?? `v5-migration-${digest.slice(0, 12)}`;
+    if (manifest.v5?.enabled) {
+      if (manifest.v5.migrationId === migrationId) return ok({ migrationId, digest, duplicate: true });
+      return fail('migration_already_enabled', '目标世界线已有另一套 V5 权威');
+    }
+    const txKey = scopedTxKey(campaignId, worldlineId, `v5-activate:${input.idempotencyKey}`);
+    const prior = await priorTx(db, owner, txKey, null, { campaignId, worldlineId });
+    if (prior?.error) return prior.error;
+    if (prior) {
+      const conflict = assertSameFingerprint(prior, { ...input, bundle: { digest } });
+      if (conflict) return conflict;
+      return ok({ ...decode(prior.body).result, duplicate: true });
+    }
+    const authority = await writableAuthority(db, owner, authoritySnapshot);
+    if (authority.failure) return authority.failure;
+    const at = new Date().toISOString();
+    const nextManifest = { ...manifest, v5: { enabled: true, migrationId, enabledAtRevision: revision.revision, digest } };
+    const manifestBody = encode(nextManifest);
+    const eventId = `v5-migration-${hashText(digest).slice(0, 12)}`;
+    const receiptId = `v5receipt-${hashText(digest).slice(0, 12)}`;
+    const fingerprint = requestFingerprint({ ...input, bundle: { digest } });
+    const receipt = { id: receiptId, op: 'v5_migration_activate', status: 'applied', actor: owner, at,
+      campaignId, worldlineId, migrationId, digest, appliedRevision: revision.revision,
+      omissions: bundle.omissions.length };
+    const event = { id: eventId, type: 'v5.migration.activated', campaignId, worldlineId, at,
+      migrationId, digest, receiptId, revision: revision.revision, omissions: bundle.omissions };
+    const result = { migrationId, digest, revision: revision.revision, receipt, event };
+    const statements = [
+      authority.statement,
+      q(db, 'INSERT INTO noa_v3_cas_guard SELECT (SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?)=?',
+        owner, wfamily('manifest', campaignId, worldlineId), '', manifestDoc.version),
+      q(db, 'DELETE FROM noa_v3_cas_guard'),
+      q(db, `INSERT INTO noa_v3_doc VALUES (?,?,?,?,?,?) ON CONFLICT(owner_id,family,slot) DO UPDATE SET version=excluded.version,body=excluded.body,digest=excluded.digest`,
+        owner, wfamily('manifest', campaignId, worldlineId), '', manifestDoc.version + 1, manifestBody, hashText(manifestBody)),
+      q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, 'v5.migration.active',
+        stagingKey(campaignId, worldlineId, 'active'),
+        encode({ migrationId, digest, enabledAt: at, revision: revision.revision }))
+    ];
+    const collector = {
+      prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }),
+      batch: async collected => { statements.push(...collected); return []; }
+    };
+    await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, {}, { v5: bundle.v5 }, revision.revision, at);
+    for (const [name, kind] of Object.entries(ACTION_INDEX_KINDS)) {
+      const keys = bundle.action.keys?.[name] ?? [];
+      const items = bundle.action[name] ?? [];
+      for (let i = 0; i < items.length; i++) {
+        statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, kind,
+          keys[i] ?? v4IndexKey(campaignId, JSON.stringify(items[i])), encode(items[i])));
+      }
+    }
+    for (const document of bundle.setting.documents ?? []) {
+      const key = v4IndexKey(campaignId, document.documentId, document.version);
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.libraryDoc, key, encode(document)));
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, 'v5.world.settingMeta', key,
+        encode({ campaignId, documentId: document.documentId, kind: document.kind, version: document.version,
+          visibility: document.visibility, title: document.title, digest: document.digest })));
+    }
+    for (const template of bundle.setting.templates ?? [])
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.template,
+        v4IndexKey(campaignId, template.templateId, template.version), encode(template)));
+    for (const binding of bundle.setting.bindings ?? [])
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.binding,
+        binding.key, encode(binding.value)));
+    const memoryFamilies = { episodes: 'episode', entities: 'entity', relations: 'relation' };
+    for (const [group, kind] of Object.entries(memoryFamilies)) {
+      for (const row of bundle.memory[group] ?? []) {
+        statements.push(putDocStatement(db, owner, wfamily(kind, campaignId, worldlineId), row.id ?? hashText(encode(row)).slice(0, 16), row, 1));
+      }
+    }
+    for (const row of bundle.memory.events ?? []) {
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId,
+        row.eventId ?? row.id, row.seq ?? 0, encode(row), hashText(encode(row))));
+    }
+    for (const row of bundle.memory.receipts ?? []) {
+      const key = row.receipt?.idempotencyKey ?? row.idempotencyKey ?? hashText(encode(row)).slice(0, 16);
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner,
+        row.receipt?.eventId ?? row.eventId ?? key, scopedTxKey(campaignId, worldlineId, key),
+        row.receipt?.id ?? row.receiptId ?? key, worldlineId, row.seq ?? 0, row.fingerprint ?? '', encode(row)));
+    }
+    const seq = (await q(db, 'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?', owner, worldlineId).first())?.seq ?? -1;
+    statements.push(q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId,
+      worldlineId, seq + 1, fingerprint, encode({ receipt, result, fingerprint })));
+    statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId,
+      eventId, seq + 1, encode(event), hashText(encode(event))));
+    await db.batch(statements);
+    return ok(result);
+  }
+  return fail('invalid_arguments', '未知的迁移操作');
+}
+
 /** Minimum MCP-facing business entry for author-managed restart and setting reads. */
 export async function worldlineManageToolV3(db, owner, input = {}, authoritySnapshot = null) {
   const campaignId = input?.campaignId;
   const op = input.op;
-  const scopeFailure = v4ScopeFailure(campaignId);
-  if (scopeFailure) return scopeFailure;
-  const operations = new Set(['publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting']);
+  if (op !== 'worldList') {
+    const scopeFailure = v4ScopeFailure(campaignId);
+    if (scopeFailure) return scopeFailure;
+  }
+  const operations = new Set([
+    'publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting',
+    'worldList', 'worldCard', 'listWorldlines', 'worldlineCard', 'listSettingDocuments', 'readSettingDocument',
+    'migrationDryRun', 'exportMigration', 'importMigration', 'activateMigration', 'migrationStatus'
+  ]);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 worldline_manage 操作');
   if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId }, authoritySnapshot);
   if (op === 'readSetting') return worldlineSettingViewV3(db, owner, { ...input, campaignId });
+  // C1 progressive World big-card reads: metadata/index only, strictly read-only.
+  if (op === 'worldList') return v5WorldList(db, owner, input);
+  if (op === 'worldCard') return v5WorldCard(db, owner, input);
+  if (op === 'listWorldlines') return v5WorldlineList(db, owner, input);
+  if (op === 'worldlineCard') return v5WorldlineCard(db, owner, input);
+  if (op === 'listSettingDocuments') return v5SettingCatalog(db, owner, input);
+  if (op === 'readSettingDocument') return v5SettingDocument(db, owner, input);
+  if (['migrationDryRun', 'exportMigration', 'importMigration', 'activateMigration', 'migrationStatus'].includes(op))
+    return v5MigrationV3(db, owner, input, authoritySnapshot);
   return worldlineManageV3(db, owner, { ...input, campaignId }, authoritySnapshot);
 }
 

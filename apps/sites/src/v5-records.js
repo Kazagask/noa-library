@@ -470,3 +470,33 @@ export function tryApplyV5Operations(state, operations) {
   try { return applyV5Operations(state, operations); }
   catch (error) { return asResult(error); }
 }
+
+/**
+ * Slice C3: translate an adapted Action Program's declared effects into V5
+ * local operations. Every effect path must be explicitly mapped by the
+ * activated config; unmapped effects are rejected instead of guessed.
+ */
+export function translateV5Effects(effects, mapping, maxEffects = 32) {
+  if (!Array.isArray(effects) || effects.length > maxEffects)
+    reject('invalid_arguments', 'Action Program Effects 数量超出预算');
+  if (!isObject(mapping)) reject('state_scope_violation', 'V5 Action 未声明 effects 映射');
+  const operations = [];
+  for (const effect of effects) {
+    if (!isObject(effect) || typeof effect.path !== 'string') reject('state_scope_violation', 'Action Effect 路径无效');
+    const target = mapping[effect.path];
+    if (!isObject(target) || !['actors', 'factions', 'spaces', 'noa', 'clocks', 'schedules'].includes(target.section))
+      reject('state_scope_violation', `Action Effect 未映射到 V5 分区：${effect.path}`);
+    const op = target.op ?? (effect.op === 'delete' ? 'unset' : 'set');
+    if (op === 'set' || op === 'unset') {
+      if (typeof target.path !== 'string') reject('state_scope_violation', 'V5 Action 映射缺少 path');
+      operations.push({ op, section: target.section, id: target.id ?? V5_NOA_KEY, path: target.path,
+        ...(op === 'set' ? { value: effect.value ?? null } : {}) });
+    } else if (op === 'advance') {
+      operations.push({ op: 'advance', clockId: target.clockId ?? target.id, ticks: effect.ticks ?? effect.value });
+    } else if (op === 'resolve') {
+      operations.push({ op: 'resolve', id: target.id, outcome: effect.outcome ?? effect.value,
+        ...(effect.nextDueAt !== undefined ? { nextDueAt: effect.nextDueAt } : {}) });
+    } else reject('state_scope_violation', `不支持的 V5 Action 操作：${op}`);
+  }
+  return operations;
+}

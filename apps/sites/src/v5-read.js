@@ -47,7 +47,7 @@ const encoder = new TextEncoder();
 const safeId = value => typeof value === 'string' && V5_ID_RE.test(value) && !UNSAFE.has(value);
 const jsonBytes = value => encoder.encode(JSON.stringify(value ?? null)).length;
 const utf8Length = text => encoder.encode(text).length;
-const describeType = value => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
+export const describeType = value => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
 
 function compareUtf8(left, right) {
   const a = encoder.encode(left);
@@ -517,7 +517,7 @@ async function fieldsView(ctx, section, itemId, args, expected, budget, base, pa
   return finalizeView(ctx, out, expected);
 }
 
-function codepointsFromByteOffset(text, offset) {
+export function codepointsFromByteOffset(text, offset) {
   const points = [];
   let pos = 0;
   for (const char of text) {

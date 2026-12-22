@@ -110,9 +110,11 @@ test('WM-01 worldline_manage is registered and owner-scoped', async t => {
   const tools = await s.listTools();
   const tool: any = tools.find((entry: any) => entry.name === 'worldline_manage');
   assert.ok(tool, 'worldline_manage 必须出现在 tools/list');
-  assert.deepEqual(tool.inputSchema.required, ['campaignId', 'op']);
+  assert.deepEqual(tool.inputSchema.required, ['op']);
   assert.deepEqual(tool.inputSchema.properties.op.enum, [
-    'publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting'
+    'publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting',
+    'worldList', 'worldCard', 'listWorldlines', 'worldlineCard', 'listSettingDocuments', 'readSettingDocument',
+    'migrationDryRun', 'exportMigration', 'importMigration', 'activateMigration', 'migrationStatus'
   ]);
   assert.equal(tool.annotations.readOnlyHint, false);
   const denied = await s.callAs('player', 'worldline_manage', { campaignId: CAMPAIGN, op: 'listTemplates' });
