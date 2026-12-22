@@ -4,7 +4,7 @@ import {MessageProcessor} from '@a2ui/web_core';
 import {basicCatalog,coreCatalog,NOA_CATALOG_ID} from './a2ui-catalog.js';
 import {hashText,stableStringify} from '../../../packages/core/shared.ts';
 export const A2UI_FORMAT='a2ui/v1';
-const componentsAllowed=new Set(['Text','Column','Row','Card','Divider','List','Tabs','Svg','Progress','Chart']);
+const componentsAllowed=new Set(['Text','Column','Row','Card','Divider','List','Tabs','Svg','Progress','Chart','RichMarkdown']);
 const mountsAllowed=new Set(['inline','page','drawer','modal']);
 const validId=x=>typeof x==='string'&&/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(x);
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import {createComponentImplementation} from '@a2ui/react';
-import {SvgApi,ProgressApi,ChartApi,coreCatalog} from './a2ui-catalog.js';
+import {renderMarkdown} from '@a2ui/markdown-it';
+import {SvgApi,ProgressApi,ChartApi,MarkdownApi,coreCatalog} from './a2ui-catalog.js';
 
 const tags=new Set(['svg','g','defs','path','circle','ellipse','rect','line','polyline','polygon','text','tspan','linearGradient','radialGradient','stop','title','desc']);
 const attrs=new Set(['viewBox','width','height','x','y','x1','x2','y1','y2','cx','cy','r','rx','ry','fx','fy','d','points','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','fill-opacity','stroke-opacity','opacity','transform','font-size','font-weight','text-anchor','letter-spacing','offset','stop-color','stop-opacity','gradientUnits','gradientTransform','id','xmlns']);
@@ -32,7 +33,32 @@ export function SafeSvg({markup,description}){
     return node(doc.documentElement);
   }catch(e){return <p role="alert">SVG 已拒绝：{e.message}</p>;}
 }
+// Explicit Markdown allows prose and A2UI controls in one Surface. Keep
+// authoritative Text literal, remove remote resources and all HTML attributes.
+const markdownTags=new Set(['p','br','hr','em','strong','s','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td']);
+function SafeMarkdown({text}){
+  const [content,setContent]=React.useState(null);
+  React.useEffect(()=>{
+    let live=true;setContent(null);
+    renderMarkdown(text).then(html=>{
+      const inert=document.createElement('template');inert.innerHTML=html;const body=inert.content;
+      let key=0;
+      function node(n){
+        if(n.nodeType===3)return n.textContent;
+        if(n.nodeType!==1)return null;
+        const tag=n.localName;
+        if(tag==='img')return n.getAttribute('alt')||'';
+        const children=Array.from(n.childNodes).map(node);
+        return React.createElement(markdownTags.has(tag)?tag:'span',{key:++key},...children);
+      }
+      if(live)setContent(Array.from(body.childNodes).map(node));
+    }).catch(()=>{if(live)setContent(text);});
+    return()=>{live=false;};
+  },[text]);
+  return <div style={{overflowWrap:'anywhere'}}>{content??text}</div>;
+}
 export const browserCore=coreCatalog([
+  createComponentImplementation(MarkdownApi,({props})=><SafeMarkdown {...props}/>),
   createComponentImplementation(SvgApi,({props})=><SafeSvg {...props}/>),
   createComponentImplementation(ProgressApi,({props})=><div><label>{props.label} · {props.value}% <progress max={100} value={props.value}/></label></div>),
   createComponentImplementation(ChartApi,({props})=>{

@@ -15,12 +15,14 @@ try{
   await page.addScriptTag({content:result.outputFiles[0].text});
   await page.evaluate(()=>{
     window.calls=[];
+    window.profile={personaId:'noa',revision:1,core:{preferences:{preserve:true,noaHome:{personality:{name:'神女',model:'test-model',reasoning:'high'},skin:'default'}}}};
     window.api={callServerTool:async req=>{
       window.calls.push(req);
       const {name,arguments:a}=req;
       const data=name==='campaign_list'?{active:{campaignId:'test',worldlineId:'wl-test'},campaigns:[{id:'test',title:'测试世界',worldlines:['wl-test','wl-alt']}]}:
         name==='ui_view'?{builtin:'v5',campaignId:a.campaignId,worldlineId:a.worldlineId,revision:7}:
-        name==='persona_load'?{personaId:'noa',revision:1}:
+        name==='persona_load'?structuredClone(window.profile):
+        name==='persona_update'?(()=>{if(a.expectedRevision!==window.profile.revision)throw Error('CAS');window.profile.core.preferences=a.patch.parts.preferences;window.profile.revision++;return {revision:window.profile.revision};})():
         name==='state_read'?{items:[{id:'p1',name:'合成人物'}],revision:7}:{entries:{},label:'合成世界'};
       return {structuredContent:{data}};
     }};
@@ -34,6 +36,12 @@ try{
   await page.getByText('合成人物',{exact:true}).waitFor();
   await page.locator('nav').getByText('诺娅',{exact:false}).click();
   await page.getByText('人格标识 noa',{exact:true}).waitFor();
+  page.on('dialog',d=>d.accept());
+  await page.locator('input').nth(3).fill('pelican');
+  await page.getByText('保存衣装配置',{exact:true}).click();
+  await page.getByRole('status').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.profile.core.preferences),{preserve:true,noaHome:{personality:{name:'神女',model:'test-model',reasoning:'high'},skin:'pelican'}});
+  assert.equal(await page.evaluate(()=>window.profile.revision),2);
   await page.locator('nav').getByText('世界',{exact:false}).click();
   await page.locator('select').nth(1).selectOption('wl-alt');
   await page.getByText('R7 · test / wl-alt',{exact:true}).waitFor();
@@ -43,6 +51,9 @@ try{
   await page.getByRole('img',{name:'王庭纹章'}).waitFor();
   await page.evaluate(c=>NoaA2uiHost.renderV5Builtin(window.api,{builtin:'a2ui',messages:NoaA2uiHost.wire([{...c,markup:'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'}])},document.querySelector('#card')),component);
   await page.getByText('SVG 已拒绝',{exact:false}).waitFor();
+  await page.evaluate(()=>NoaA2uiHost.renderV5Builtin(window.api,{builtin:'a2ui',messages:NoaA2uiHost.wire([{id:'root',component:'Column',children:['prose','progress']},{id:'prose',component:'RichMarkdown','@catalogId':'https://noa.local/catalogs/core/v1',text:'**任务状态**\n\n- 进度正常'},{id:'progress',component:'Progress','@catalogId':'https://noa.local/catalogs/core/v1',label:'任务',value:70}])},document.querySelector('#card')));
+  await page.locator('#card strong').filter({hasText:'任务状态'}).waitFor();
+  assert.equal(await page.locator('#card progress').getAttribute('value'),'70');
   assert.deepEqual(errors,[]);
-  console.log('PASS: four tabs, scoped world switch, A2UI query interaction, NOA profile, SVG allow/reject; synthetic transport only');
+  console.log('PASS: four tabs, scoped world switch, A2UI query interaction, NOA profile and skin CAS, Markdown + Progress, SVG allow/reject; synthetic transport only');
 }finally{await browser.close();}
