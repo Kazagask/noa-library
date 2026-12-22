@@ -32,7 +32,7 @@ const a2ui = await build({
   define: {'process.env.NODE_ENV': '"production"'}
 });
 const coreZodCompatibility = {name:'a2ui-core-zod-compat',setup(b){
-  b.onResolve({filter:/^zod$/},args=>args.importer.includes('/@a2ui/')?{path:join(sites,'node_modules/zod/v3/index.js')}:undefined);
+  b.onResolve({filter:/^zod$/},args=>args.importer.replace(/\\/g,'/').includes('/@a2ui/')?{path:join(sites,'node_modules/zod/v3/index.js')}:undefined);
 }};
 const define = {
   NOA_BUNDLED_APP_SDK: JSON.stringify(uiSdk.outputFiles[0].text),

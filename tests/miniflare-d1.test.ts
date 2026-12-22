@@ -93,11 +93,11 @@ test('V5.1 workerd D1 + R2 bindings: publish activate read and disable, no world
     }
     for(const sql of [...V3_SCHEMA_SQL,...COMPONENT_SCHEMA_SQL])await db.exec(sql.replace(/\s+/g,' ').trim()+';');
     const {initialVault}=await import('../apps/sites/src/vault.js'),document=initialVault(),base=document.campaigns.demo.lines['wl-main'];
-    base.state.v5={actors:{'actor.a':{id:'actor.a',name:'workerd actor'}},factions:{},spaces:{},noa:{},clocks:{},schedules:{}};
-    base.manifest.v5={enabled:true,migrationId:'fixture-v51-workerd',enabledAtRevision:base.state.revision};
+    (base.state as any).v5={actors:{'actor.a':{id:'actor.a',name:'workerd actor'}},factions:{},spaces:{},noa:{},clocks:{},schedules:{}};
+    (base.manifest as any).v5={enabled:true,migrationId:'fixture-v51-workerd',enabledAtRevision:base.state.revision};
     document.campaigns.demo.manifest=base.manifest;
     await promoteVault(db,'v51-smoke-owner',{dryRun:false},null,document);
-    const active=await promoteV3AndActivate(db,'v51-smoke-owner',document,{frozen:false});assert.equal(active.ok,true,JSON.stringify(active));
+    const active:any=await promoteV3AndActivate(db,'v51-smoke-owner',document,{frozen:false});assert.equal(active.ok,true,JSON.stringify(active));
     const scope={campaignId:'demo',worldlineId:'wl-main'};
     const call=async(name:string,args:Record<string,unknown>)=>{
       const r=await mf.dispatchFetch('http://local/api/tools',{method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-id':'v51-smoke-owner'},body:JSON.stringify({name,arguments:args})});assert.equal(r.status,200);return await r.json() as any;

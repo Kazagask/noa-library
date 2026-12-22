@@ -49,9 +49,9 @@ const definitions = {
     {...revision,...idem,eventId:key,statePatch:obj,episodes:rows,entities:rows,relations:rows,pendingEvents:rows,runtimeReceipt:{type:['object','null']}},
     [...scope,'eventId','expectedRevision','idempotencyKey'],commitEvent],
   event_receipt: ['按事件 ID、幂等键或回执 ID 查询世界线归档回执。', {lookup:key}, [...scope,'lookup']],
-  session_bootstrap: ['恢复当前存档、诺娅人格和视角记忆。', { ...view,maxChars:{type:'integer',minimum:1000,maximum:20000} }, []],
-  persona_load: ['读取诺娅的人格档案及独立人格记忆。', {}, []],
-  state_read: ['读取权威状态和 revision。指定 section 读取由当前状态投影的业务分片。', {section:str,entityId:str,fields:{type:'array',items:str},cursor:int,limit:{...int,minimum:1,maximum:100}}, []],
+  session_bootstrap: ['恢复当前存档、诺娅人格和视角记忆；resume=true 附带权威续局摘要；includeA2ui=true 仅所有者返回按导演规则匹配的模板调用索引（模板 ID、调用参数与使用条件）。', { ...view,maxChars:{type:'integer',minimum:1000,maximum:20000} }, []],
+  persona_load: ['读取诺娅的人格档案及独立人格记忆；part=episodes/artifacts/bonds/inventory/ledger 分页读取独立集合。', {}, []],
+  state_read: ['读取权威状态和 revision。V5 分区（actors/factions/spaces/clocks/schedules/noa）支持 view=list/card/fields/value 渐进读取，list 接受 where 条件。', {section:str,entityId:str,fields:{type:'array',items:str},cursor:int,limit:{...int,minimum:1,maximum:100}}, []],
   state_commit: ['用 expectedRevision 原子提交状态，必须读取回执。V5 世界线使用 operations 局部操作。', {...revision,...idem,changes:obj,operations:rows,resolution:{type:'string',enum:['state-authoritative','memory-authoritative']},reason:str}, ['expectedRevision','idempotencyKey'], ops.commitState],
   memory_recall: ['按世界线、角色认知及时间检索记忆，返回来源。',{...view,query:str,cursor:int,limit:{type:'integer',minimum:1,maximum:100}},['query']],
   memory_traverse: ['检索当前视角可见的 1–4 跳关系子图。',{...view,start:str,hops:{type:'integer',minimum:1,maximum:4}},['start']],
@@ -60,11 +60,11 @@ const definitions = {
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
   runtime_execute: ['执行一项 Mulberry32 检定并原子推进 RNG。显式 expectedRevision 校验客户端观察版本；已认证隔离 V3 旧客户端可省略，由服务端取执行时版本。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint],
-  action_manage: [`V5：saveAction 直接保存启用，expectedRevision 创建=0、编辑=目录 revision；listConfigs/readConfig/readProgram 独立回读。最小 Headless 参数示例：program={language:"javascript",source:"globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:1});return {outcome:'SETTLED',projection:{value:1}}}};"}；config={rule:{kind:"noa-v4-action-program/v1",params:{},stateScope:{reads:[],writes:["x"]},limits:{rngBudget:0,maxEffects:1},v5:{adapter:"noa-v5-operations/v1",effects:{x:{section:"actors",id:"actor.key",path:"/field"}}}}}。替换实际目标 ID/字段；无需手工 version/digest、发布或激活。可选 config.presentation={mode:"native",instructions:"自然语言"}。世界级 Prompt 用 read/setCampaignPresentation。V5.1 A2UI 只读模板：publishA2ui/activateA2ui/deactivateA2ui/listA2ui/readA2ui，listA2ui 返回激活布局与导演提示，ui_view 指定 surface 读取。enableAction/disableAction/deleteAction 管理当前定义；旧发布激活仅适用于旧世界。`,{},[],null],
-  action_execute: ['按当前启用定义原子执行 Action；expectedRevision 是世界线 revision（非 Action revision），幂等重放使用原参数及原键；V5 Headless 返回业务投影与回执，富卡正文另用 state_read。',{},[],null],
+  action_manage: [`V5：saveAction 直接保存启用，expectedRevision 创建=0、编辑=目录 revision；listConfigs/readConfig/readProgram 独立回读。最小 Headless 参数示例：program={language:"javascript",source:"globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:1});return {outcome:'SETTLED',projection:{value:1}}}};"}；config={rule:{kind:"noa-v4-action-program/v1",params:{},stateScope:{reads:[],writes:["x"]},limits:{rngBudget:0,maxEffects:1},v5:{adapter:"noa-v5-operations/v1",effects:{x:{section:"actors",id:"actor.key",path:"/field"}}}}}。替换实际目标 ID/字段；无需手工 version/digest、发布或激活。可选 config.presentation={mode:"native",instructions:"自然语言"}。世界级 Prompt 用 read/setCampaignPresentation。V5.1 A2UI 模板：publishA2ui(发布不可变版本)/validateA2ui(校验)/listA2ui(当前激活)/listA2uiVersions(版本清单)/readA2ui(读取模板)/activateA2ui/deactivateA2ui/rollbackA2ui(按 expectedDigest 回退到历史版本)；directorQuery 按 scene/intent/text/role/budget 匹配副本级导演规则，仅返回模板 ID、调用参数与使用条件。enableAction/disableAction/deleteAction 管理当前定义；旧发布激活仅适用于旧世界。`,{},[],null],
+  action_execute: ['按当前启用定义原子执行 Action；expectedRevision 是世界线 revision（非 Action revision），幂等重放使用原参数及原键；可携带 uiBinding 记录 A2UI 模板 surface/digest/来源组件/事件名；V5 Headless 返回业务投影与回执，富卡正文另用 state_read。',{},[],null],
   action_query: ['按已激活只读查询配置执行参数化投影（只读、无事务）。',{},[],null],
-  ui_view: ['读取已提交 Action 的 UI 资产、绑定投影与声明式操作意图。',{},[],null],
-  worldline_manage: ['发布已确认设定与开局模板，并按锁定版本创建/读取世界线。',{},[],null]
+  ui_view: ['读取 V5 默认面板（surface=v5，返回 builtin 与 revision）；指定已激活 A2UI 模板 surface、params 与 mount(inline/page/drawer/modal) 时返回模板布局与作用域卡片消息；传入 receiptId 读取已提交 Action 的历史只读投影（隔离兼容路径）。',{},[],null],
+  worldline_manage: ['V5 世界与世界线读取：worldList/worldCard/listWorldlines/worldlineCard；设定文档读取 listSettingDocuments 与 readSettingDocument(view=meta/fields/value 渐进加载)；保留设定/模板发布与按锁定版本创建开局世界线。',{},[],null]
 };
 
 // 用统一声明式注册表覆盖共享工具的 Schema；平台专属工具仍可独立定义。

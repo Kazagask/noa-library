@@ -101,7 +101,8 @@ test('UIM-01 UI lifecycle is owned by action_manage; ui_manage is retired', asyn
   assert.deepEqual(tool.inputSchema.properties.op.enum, [
     'saveAction','enableAction','disableAction','deleteAction','publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig',
     'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset',
-    'readCampaignPresentation', 'setCampaignPresentation'
+    'readCampaignPresentation', 'setCampaignPresentation',
+    'publishA2ui', 'activateA2ui', 'deactivateA2ui', 'readA2ui', 'listA2ui', 'listA2uiVersions', 'rollbackA2ui', 'validateA2ui', 'directorQuery'
   ]);
   assert.equal(tool.annotations.readOnlyHint, false);
   const denied = await s.callAs('player', 'action_manage', { campaignId: GODS, op: 'listAssets' });

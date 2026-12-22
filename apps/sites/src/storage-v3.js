@@ -18,6 +18,7 @@ import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
 import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
 import { A2UI_FORMAT, templateFailure, templateObject, templateMessage, storeTemplate, readTemplate, resolveTemplateQuery } from './a2ui-template.js';
+import { normalizeRule, matchTemplates } from './a2ui-director.js';
 import { READ_QUERY_KIND, executeReadQuery, validateReadQueryRule } from './read-query.js';
 
 // RPG-03B remediation: cognition is compared against the single viewer that was
@@ -1431,8 +1432,13 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
     note: 'V5 状态由 state_read 只读视图按需读取；本摘要不含整卡或导演规则正文。'
   };
   if (privileged && args.includeA2ui === true) {
+    // Bounded director capability index: template ID, call params and usage
+    // conditions only. Full layouts stay behind action_manage/ui_view.
     const listed=await manageA2uiTemplate(db,owner,{campaignId,op:'listA2ui'},null,null);
-    if(listed.ok)payload.a2ui={items:listed.data.items.slice(0,8).map(t=>({surface:t.surface,label:t.label,director:t.director.slice(0,120),mounts:t.mounts,parameter:t.query.idParameter??null,version:t.version,digest:t.digest})),truncated:listed.data.truncated||listed.data.items.length>8,readRef:{tool:'action_manage',arguments:{campaignId,op:'listA2ui'}}};
+    if(listed.ok){
+      const matched=matchTemplates(listed.data.items,{role:'gm',limit:8,budget:2048});
+      payload.a2ui={items:matched.items.map(c=>({surface:c.id,label:c.label,director:c.summary,mounts:c.mounts,parameter:c.parameter,version:c.version,digest:c.digest,when:c.useWhen,call:c.call})),truncated:listed.data.truncated||matched.truncated,readRef:{tool:'action_manage',arguments:{campaignId,op:'listA2ui'}}};
+    }
   }
   if (args.resume === true) {
     const resume = await v4ResumeContext(db, owner, {
@@ -4085,7 +4091,29 @@ async function manageA2uiTemplate(db, owner, input, snapshot, bucket) {
   if(op==='listA2ui'){
     const [from,to]=v4IndexRange(campaignId);
     const rows=await q(db,`SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 101`,owner,V4_INDEX.uiActive,from,to,A2UI_FORMAT).all();
-    return ok({items:rows.results.slice(0,100).map(r=>decode(r.value)),truncated:rows.results.length>100,readOnly:true});
+    return ok({items:rows.results.slice(0,100).map(r=>{const t=decode(r.value);return {...t,rule:normalizeRule(t.rule)};}),truncated:rows.results.length>100,readOnly:true});
+  }
+  if(op==='listA2uiVersions'){
+    // Read-only version inventory for the mobile management center: every
+    // immutable published version plus the current active pointer per surface.
+    const [from,to]=v4IndexRange(campaignId);
+    const [assets,active]=await Promise.all([
+      q(db,`SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 201`,owner,V4_INDEX.uiAsset,from,to,A2UI_FORMAT).all(),
+      q(db,`SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 101`,owner,V4_INDEX.uiActive,from,to,A2UI_FORMAT).all()
+    ]);
+    const activeBySurface=new Map(active.results.map(r=>{const a=decode(r.value);return [a.surface,a];}));
+    const items=assets.results.slice(0,200).map(r=>{const a=decode(r.value);const cur=activeBySurface.get(a.surface);return {...a,rule:normalizeRule(a.rule),active:Boolean(cur&&cur.digest===a.digest),activeDigest:cur?.digest??null,activeVersion:cur?.version??null};}).sort((a,b)=>String(a.surface).localeCompare(String(b.surface))||Number(b.version)-Number(a.version));
+    return ok({items,active:[...activeBySurface.values()].map(a=>({...a,rule:normalizeRule(a.rule)})),truncated:assets.results.length>200,readOnly:true});
+  }
+  if(op==='validateA2ui'){
+    const error=templateFailure(input.template);
+    return ok({valid:!error,error:error??null,readOnly:true});
+  }
+  if(op==='directorQuery'){
+    const listed=await manageA2uiTemplate(db,owner,{campaignId,op:'listA2ui'},null,null);
+    if(!listed.ok)return listed;
+    const matched=matchTemplates(listed.data.items,{scene:input.scene,intent:input.intent,text:input.text,role:input.role,budget:input.budget,limit:input.limit});
+    return ok({...matched,readOnly:true,readRef:{tool:'action_manage',arguments:{campaignId,op:'directorQuery'}}});
   }
   if(op==='readA2ui'){
     const result=await readUiAssetForManage(db,owner,campaignId,input);if(!result.ok)return result;
@@ -4103,30 +4131,49 @@ async function manageA2uiTemplate(db, owner, input, snapshot, bucket) {
     if(prior&&decode(prior.value).digest!==object.digest)return fail('asset_version_conflict','同版本资产不可变');
     try{await storeTemplate(bucket,object);}catch(e){return fail('asset_unavailable',String(e.message??e));}
     if(prior)return ok({assetId:t.assetId,version:t.version,digest:object.digest,duplicate:true});
-    const asset={assetId:t.assetId,surface:t.surface,version:t.version,format:A2UI_FORMAT,digest:object.digest,objectKey:object.key,label:t.label,director:t.director,mounts:t.mounts,query:t.query};
+    const asset={assetId:t.assetId,surface:t.surface,version:t.version,format:A2UI_FORMAT,digest:object.digest,objectKey:object.key,label:t.label,director:t.director,rule:normalizeRule(t.rule),mounts:t.mounts,query:t.query};
     try{
       await db.batch([authority.statement,advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard'),q(db,'INSERT INTO noa_v3_index VALUES (?,?,?,?)',owner,V4_INDEX.uiAsset,key,encode(asset))]);
     }catch(e){if(String(e.message??e).includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('revision_conflict','资产注册冲突'));throw e;}
     return ok({assetId:t.assetId,version:t.version,digest:object.digest,duplicate:false});
   }
   if(!v4Id(input.surface,32)||input.surface==='v5')return fail('invalid_arguments','surface 无效');
+  if(op==='rollbackA2ui'){
+    // Rollback is an explicit CAS-guarded pointer swap to an earlier immutable
+    // version of the same surface/asset; the active template is never edited.
+    const rollbackKey=v4IndexKey(campaignId,input.surface);
+    const rollbackRow=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,rollbackKey).first();
+    if(!rollbackRow)return fail('ui_asset_not_active','该 surface 尚未激活 A2UI 模板');
+    const current=decode(rollbackRow.value);
+    if(current.format!==A2UI_FORMAT)return fail('ui_asset_format','旧 HTML 指针需要先迁移');
+    if((current.digest??null)!==input.expectedDigest)return fail('revision_conflict','激活指针发生变化',{actual:current.digest??null});
+    let targetVersion=input.version;
+    if(targetVersion===undefined){
+      const rows=await q(db,`SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 500`,owner,V4_INDEX.uiAsset,...v4IndexRange(campaignId),A2UI_FORMAT).all();
+      const candidates=rows.results.map(r=>decode(r.value)).filter(a=>a.surface===current.surface&&a.assetId===current.assetId&&Number(a.version)<Number(current.version)).sort((a,b)=>Number(b.version)-Number(a.version));
+      if(!candidates.length)return fail('ui_asset_not_found','没有可回退的历史版本');
+      targetVersion=candidates[0].version;
+    }
+    if(!Number.isSafeInteger(targetVersion)||targetVersion<1)return fail('invalid_arguments','版本无效');
+    input={...input,assetId:current.assetId,version:targetVersion,surface:current.surface};
+  }
   const activeKey=v4IndexKey(campaignId,input.surface);
   const previous=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,activeKey).first();
   const prior=previous?decode(previous.value):null;
   if(prior&&prior.format!==A2UI_FORMAT)return fail('ui_asset_format','旧 HTML 指针需要先迁移');
   if((prior?.digest??null)!==input.expectedDigest)return fail('revision_conflict','激活指针发生变化',{actual:prior?.digest??null});
   let next=null;
-  if(op==='activateA2ui'){
+  if(op==='activateA2ui'||op==='rollbackA2ui'){
     const result=await readUiAssetForManage(db,owner,campaignId,{...input,active:false});if(!result.ok)return result;
     const asset=result.data.asset;if(asset.format!==A2UI_FORMAT)return fail('ui_asset_format','资产不是 A2UI');
     try{const t=await readTemplate(bucket,asset.objectKey,asset.digest);const error=templateFailure(t);if(error)return fail('invalid_arguments',error);}catch(e){return fail('asset_unavailable',String(e.message??e));}
     const {assetId,surface,version,digest,format,label,director,mounts,query}=asset;
-    next={assetId,surface,version,digest,format,label,director,mounts,query};
+    next={assetId,surface,version,digest,format,label,director,rule:normalizeRule(asset.rule),mounts,query};
   }
   try{
     await db.batch([authority.statement,q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,V4_INDEX.uiActive,activeKey,previous?.value??null),advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard'),next?q(db,'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',owner,V4_INDEX.uiActive,activeKey,encode(next)):q(db,'DELETE FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,activeKey)]);
   }catch(e){if(String(e.message??e).includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('revision_conflict','激活指针冲突'));throw e;}
-  return ok({active:next,previous:prior});
+  return ok({active:next,previous:prior,...(op==='rollbackA2ui'?{rolledBack:true}:{})});
 }
 
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
@@ -4135,7 +4182,7 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null,
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
-  if(['publishA2ui','activateA2ui','deactivateA2ui','listA2ui','readA2ui'].includes(op))return manageA2uiTemplate(db,owner,input,authoritySnapshot,bucket);
+  if(['publishA2ui','activateA2ui','deactivateA2ui','listA2ui','readA2ui','listA2uiVersions','rollbackA2ui','validateA2ui','directorQuery'].includes(op))return manageA2uiTemplate(db,owner,input,authoritySnapshot,bucket);
   if(['saveAction','enableAction','disableAction','deleteAction'].includes(op))return manageCurrentAction(db,owner,input,authoritySnapshot);
   if(['publishProgram','activateProgram','publishConfig','activateConfig','publishAsset','activateAsset','deactivateAsset'].includes(op)&&await hasV5Campaign(db,owner,campaignId))return fail('v5_definition_required','V5 Action 使用 saveAction/enableAction/disableAction/deleteAction');
   const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset', 'readCampaignPresentation', 'setCampaignPresentation']);
@@ -4722,7 +4769,8 @@ export async function uiViewV3(db, owner, input, bucket = null) {
       if(!t.mounts.includes(mount))return fail('invalid_arguments','模板不允许此挂载位置');
       const value=await stateReadV3(db,owner,{campaignId,worldlineId,...query,view:'card',...(input.expectedRevision===undefined?{}:{expectedRevision:input.expectedRevision})});
       if(!value.ok)return value;
-      return ok({builtin:'a2ui',campaignId,worldlineId,surface,revision:value.data.revision,mount,asset:active,params:input.params??{},actionBindings:t.actionBindings??{},messages:[templateMessage(t.components,{card:value.data.card,draft:t.draft??{}})]});
+      if(value.data?.found===false||value.data?.card==null)return fail('record_not_found','模板查询的权威记录不存在');
+      return ok({builtin:'a2ui',campaignId,worldlineId,surface,revision:value.data.revision,mount,asset:active,params:input.params??{},actionBindings:t.actionBindings??{},messages:[templateMessage(t.components,{card:value.data.card,draft:t.draft??{},params:input.params??{},meta:{label:t.label,surface,campaignId,worldlineId,revision:value.data.revision,mount}})]});
     }
   }
   if(input.params!==undefined||input.mount!==undefined||input.expectedRevision!==undefined)return fail('ui_binding_not_found','找不到激活的 A2UI 模板');
