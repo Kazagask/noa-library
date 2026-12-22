@@ -2,8 +2,9 @@ import { PRODUCTION_SCHEMA_SQL } from './production-schema.js';
 import { commitEvent } from './events.js';
 import { sha256, hashText, deterministicRoll, mulberry32, stableStringify, isObject, ok, fail } from '../../../packages/core/shared.ts';
 import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
-import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents } from './state-core.js';
+import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, V5_SECTIONS, V5_NOA_KEY, V5_DEFAULT_CLOCK_ID, v5CollectionId, worldlineV5Enabled, readCollectionItem, readStateComponent, readStateCollectionPage } from './state-core.js';
 import { readStateSection } from './state-access.js';
+import { readV5StateView, V5_VIEWS } from './v5-read.js';
 import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
@@ -1317,12 +1318,123 @@ async function v4ResumeContext(db, owner, { campaignId, worldlineId, state, work
   };
 }
 
+async function bootstrapV5Worldline(db, owner, scope, args, policy) {
+  const { campaignId, worldlineId } = scope;
+  const privileged = policy.allowGM === true && (args.viewer === 'gm' || args.viewer === undefined);
+  if (args.resume === true && !privileged) return fail('permission_denied', '快速续局摘要需要所有者/GM 视角');
+  const [working, effective] = await Promise.all([
+    readDoc(db, owner, wfamily('working', campaignId, worldlineId)),
+    resolveEffectivePersona(db, owner, { campaignId }, { campaignId, includeBinding: true })
+  ]);
+  if (effective.error) return effective.error;
+  if (!working) return fail('bootstrap_unavailable', '世界线工作记忆缺失');
+  const revisionRow = scope.revisionRow;
+  const revision = Number(revisionRow?.revision ?? 0);
+  const memoryRevision = Number(revisionRow?.memory_revision ?? working.memoryRevision ?? 0);
+  // Default clock: exact `main` primary-key read, falling back to the first
+  // clock only when absent. No wall clock and no state rebuild are involved.
+  let clockRow = await readCollectionItem(db, owner, scope, v5CollectionId('clocks'), V5_DEFAULT_CLOCK_ID);
+  if (!clockRow) {
+    const first = await readStateCollectionPage(db, owner, scope, v5CollectionId('clocks'), 1, null);
+    clockRow = first[0] ?? null;
+  }
+  let clock = null;
+  if (clockRow && isObject(clockRow.value)) {
+    const value = clockRow.value;
+    clock = { id: clockRow.key };
+    for (const field of ['name', 'now', 'unit']) if (value[field] !== undefined) clock[field] = value[field];
+  }
+  // Presence probe only: the director rule body is deliberately not loaded into bootstrap.
+  const noaPresence = await q(db, 'SELECT 1 AS present FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?',
+    owner, campaignId, worldlineId, v5CollectionId('noa'), V5_NOA_KEY).first();
+  const noaReadRef = { tool: 'state_read', arguments: { campaignId, worldlineId, section: 'noa', view: 'card', expectedRevision: revision } };
+  // Bounded schedule summary: first 64 keyset rows, at most 8 scheduled/pending.
+  const schedulePage = await readStateCollectionPage(db, owner, scope, v5CollectionId('schedules'), 64, null);
+  const pendingSchedules = schedulePage
+    .filter(row => isObject(row.value) && ['scheduled', 'pending'].includes(row.value.status))
+    .slice(0, 8)
+    .map(row => {
+      const item = { id: row.key, status: row.value.status };
+      if (row.value.dueAt !== undefined) item.dueAt = row.value.dueAt;
+      if (row.value.clockId !== undefined) item.clockId = row.value.clockId;
+      if (row.value.description !== undefined) item.description = String(row.value.description).slice(0, 120);
+      return item;
+    });
+  const summary = { revision, clock, noa: { present: Boolean(noaPresence), readRef: noaReadRef } };
+  if (privileged) {
+    const rngRow = await readStateComponent(db, owner, scope, 'rng');
+    summary.rng = rngRow ?? null;
+  }
+  const maxBytes = resolveMaxBytes('bootstrap', args.maxBytes ?? args.maxChars);
+  const limit = earlyLimit(maxBytes, Math.min(8, Number(args.limit ?? 3)), 3, 240);
+  const episodes = await q(db, `SELECT slot,body FROM noa_v3_doc
+    WHERE owner_id=? AND family=? ORDER BY slot DESC LIMIT ?`, owner, wfamily('episode', campaignId, worldlineId), limit).all();
+  const payload = {
+    mode: 'sites-mcp', campaignId, worldlineId, viewer: args.viewer ?? (privileged ? 'gm' : 'person.player'),
+    state: summary,
+    persona: privileged ? {
+      personaId: effective.personaId,
+      revision: effective.revision, schemaVersion: effective.schemaVersion,
+      version: effective.version, versionBasis: effective.versionSemantics.version,
+      source: 'persona', readRef: { tool: 'persona_load' },
+      campaignBinding: effective.binding ? {
+        campaignId: String(campaignId),
+        revision: Number(effective.binding.revision ?? effective.binding.version ?? 0),
+        version: effective.binding.version ?? effective.binding.revision ?? 0,
+        source: `persona:${campaignId}`,
+        readRef: { tool: 'persona_load', part: 'binding', campaignId: String(campaignId) }
+      } : null
+    } : undefined,
+    persistenceProtocol: privileged ? { version: 2, tool: 'session_recover' } : undefined,
+    memory: episodes.results.map(r => {
+      const ep = decode(r.body);
+      return { id: r.slot, at: ep.at ?? null, title: ep.title, summary: String(ep.summary ?? '').slice(0, 280), sourceEventId: ep.sourceEventId ?? null };
+    }).filter(ep => !args.asOf || !ep.at || ep.at <= args.asOf),
+    revision, memoryRevision, rngCursor: revisionRow?.rng_cursor ?? null,
+    scene: working.scene,
+    activeTodos: (working.pendingEvents ?? []).filter(t => ['open', 'active'].includes(t.status)).slice(0, 8),
+    pendingSchedules,
+    note: 'V5 状态由 state_read 只读视图按需读取；本摘要不含整卡或导演规则正文。'
+  };
+  if (args.resume === true) {
+    const resume = await v4ResumeContext(db, owner, {
+      campaignId, worldlineId,
+      state: { revision, scene: working.scene, phase: working.phase, rng: { cursor: revisionRow?.rng_cursor ?? null } },
+      working, revisionRow
+    });
+    resume.scope = { campaignId, worldlineId, revision, memoryRevision, rngCursor: revisionRow?.rng_cursor ?? null };
+    if (resume.available?.readRefs) {
+      resume.available.readRefs.state = { tool: 'state_read', args: { campaignId, worldlineId, section: 'actors', view: 'list' } };
+      resume.available.readRefs.rules = { tool: 'state_read', args: { campaignId, worldlineId, section: 'noa', view: 'card', expectedRevision: revision } };
+    }
+    resume.pendingSchedules = pendingSchedules;
+    payload.resume = resume;
+  }
+  return finalizeBudget(payload, {
+    tool: 'bootstrap', maxBytes,
+    includeBudget: args.maxBytes !== undefined || args.maxChars !== undefined || args.limit !== undefined,
+    mandatory: { campaignId, worldlineId, revision, memoryRevision, state: { revision, clock, noa: summary.noa } },
+    protectedKeys: ['campaignId', 'worldlineId', 'revision', 'memoryRevision', 'state', 'scene', 'activeTodos', 'pendingSchedules', 'resume'],
+    rowsRead: 1 + limit + (clockRow ? 1 : 0) + schedulePage.length
+  });
+}
+
 /** bootstrap 局部视图：兼容 sites-mcp 协议，只取状态摘要、人格与近期非 L3 引用。 */
 export async function bootstrapV3(db, owner, args = {}, policy = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (args.viewer === 'gm' && policy.allowGM !== true) return fail('permission_denied', '未提供 GM 叙事访问权限');
   if (args.asOf && !Number.isFinite(Date.parse(args.asOf))) return fail('invalid_arguments', 'asOf 必须为有效时间');
+  let v5Enabled = false;
+  try { v5Enabled = await worldlineV5Enabled(db, owner, scope); }
+  catch { return fail('state_corrupt', 'V5 manifest 校验失败'); }
+  if (v5Enabled) {
+    try { return await bootstrapV5Worldline(db, owner, scope, args, policy); }
+    catch (error) {
+      if (/checksum|v5_manifest/.test(String(error?.message ?? ''))) return fail('state_corrupt', 'V5 状态读取校验失败');
+      throw error;
+    }
+  }
   const { campaignId, worldlineId } = scope;
   const [state, working, effective] = await Promise.all([
     stateFromComponents(db, owner, scope),
@@ -1737,6 +1849,34 @@ export async function stateReadV3(db, owner, args = {}) {
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
   if (args.paths !== undefined && args.fields !== undefined) {
     return fail('invalid_arguments', 'paths 与 fields 不能同时提供；fields 为兼容别名');
+  }
+  let v5Enabled = false;
+  try { v5Enabled = await worldlineV5Enabled(db, owner, scope); }
+  catch { return fail('state_corrupt', 'V5 manifest 校验失败'); }
+  if (v5Enabled) {
+    if (args.section && V5_SECTIONS.includes(args.section)) {
+      return readV5StateView({ db, owner, scope, args, revisionRow: scope.revisionRow });
+    }
+    const sessionSections = ['discover', 'manifest', 'scene', 'pendingEvents', 'pendingHistory'];
+    if (args.section && sessionSections.includes(args.section)) {
+      if (args.view !== undefined || args.id !== undefined || args.path !== undefined
+          || args.where !== undefined || args.expectedRevision !== undefined) {
+        return fail('invalid_arguments', 'V5 只读视图参数不能与该分片混用');
+      }
+      // These session/metadata sections remain readable; business state is
+      // served only by V5 sections below.
+    } else if (args.section) {
+      return fail('unsupported_section', 'V5 世界线不再提供该 legacy 业务分区读取', {
+        section: args.section, v5: true, supported: [...V5_SECTIONS], views: [...V5_VIEWS]
+      });
+    } else {
+      return fail('unsupported_section', 'V5 世界线请按 V5 section 指定只读视图', {
+        v5: true, supported: [...V5_SECTIONS], views: [...V5_VIEWS]
+      });
+    }
+  } else if (args.view !== undefined || args.id !== undefined || args.path !== undefined
+      || args.where !== undefined || args.expectedRevision !== undefined) {
+    return fail('invalid_arguments', 'view/id/path/where/expectedRevision 仅支持启用 V5 的世界线');
   }
   const { campaignId, worldlineId } = scope;
   const maxBytes = resolveMaxBytes('state', args.maxBytes);

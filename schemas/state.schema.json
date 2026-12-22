@@ -37,6 +37,7 @@
     "resources": { "type": "object", "additionalProperties": true },
     "quests": { "type": "array", "items": { "type": "object" } },
     "flags": { "type": "object", "additionalProperties": true },
+    "v5": { "type": "object", "properties": { "actors": { "type": "object" }, "factions": { "type": "object" }, "spaces": { "type": "object" }, "noa": { "type": "object" }, "clocks": { "type": "object" }, "schedules": { "type": "object" } }, "additionalProperties": true },
     "extension": { "type": "object", "additionalProperties": true }
   }
 }

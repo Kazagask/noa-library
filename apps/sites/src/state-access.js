@@ -1,5 +1,5 @@
 import { fail, hashText, ok } from '../../../packages/core/shared.ts';
-import { readComponent, readComponents, readCollection } from './state-core.js';
+import { readComponent, readComponents, readCollection, readCollectionItem, V5_SECTIONS, v5CollectionId } from './state-core.js';
 
 /**
  * State Access Adapter (NOA-ADAPT-002 Task 2).
@@ -203,21 +203,46 @@ export async function readStateSection(db, owner, scope, section, opts = {}) {
  * stateFromComponents. Callers receive raw rows so they can account for
  * physical reads separately from the returned projection.
  */
-export const STATE_COLLECTIONS = Object.freeze(['actors', 'inventory', 'quests', 'resources', 'flags']);
+export const LEGACY_STATE_COLLECTIONS = Object.freeze(['actors', 'inventory', 'quests', 'resources', 'flags']);
+// Union exposed to QUERY-001 config validation. Runtime resolution is strict:
+// V5-enabled worldlines resolve only V5 sections; legacy worldlines only the
+// five legacy collections. The two sets never mix in one worldline.
+export const STATE_COLLECTIONS = Object.freeze([...new Set([...LEGACY_STATE_COLLECTIONS, ...V5_SECTIONS])]);
 
-export async function readStateCollectionMeta(db, owner, scope, collection) {
-  if (!STATE_COLLECTIONS.includes(collection)) throw new Error('state_collection_unknown');
+function collectionTarget(collection, v5Enabled) {
+  if (v5Enabled === true) {
+    if (!V5_SECTIONS.includes(collection)) throw new Error('state_collection_unknown');
+    return { id: v5CollectionId(collection), numeric: false };
+  }
+  if (!LEGACY_STATE_COLLECTIONS.includes(collection)) throw new Error('state_collection_unknown');
+  return { id: null, numeric: null }; // legacy numeric shape is read below
+}
+
+export async function readStateCollectionMeta(db, owner, scope, collection, options = {}) {
+  if (options.v5Enabled === true) {
+    collectionTarget(collection, true);
+    return { numeric: false, revision: null };
+  }
+  collectionTarget(collection, false);
   const shape = await readComponent(db, owner, scope, scope.worldlineId, 'state', `${collection}@shape`);
   return { numeric: shape?.value === 'array', revision: shape?.revision ?? null };
 }
 
 export async function readStateCollectionSlice(db, owner, scope, collection, options = {}) {
-  if (!STATE_COLLECTIONS.includes(collection)) throw new Error('state_collection_unknown');
-  const numeric = options.numeric === true;
-  const id = collectionId(scope.worldlineId, collection);
+  const v5 = options.v5Enabled === true;
+  collectionTarget(collection, v5);
+  const numeric = v5 ? false : options.numeric === true;
+  const id = v5 ? v5CollectionId(collection) : collectionId(scope.worldlineId, collection);
   const start = options.itemKey !== undefined ? String(options.itemKey) : (options.cursor ?? (numeric ? 0 : ''));
   const rows = await readCollection(db, owner, scope, id, options.limit ?? 100, start, numeric);
   return rows.map(row => ({ key: row.key, value: row.value, revision: row.revision, digest: row.digest }));
+}
+
+export async function readStateCollectionItem(db, owner, scope, collection, itemKey, options = {}) {
+  const v5 = options.v5Enabled === true;
+  collectionTarget(collection, v5);
+  const id = v5 ? v5CollectionId(collection) : collectionId(scope.worldlineId, collection);
+  return readCollectionItem(db, owner, scope, id, String(itemKey));
 }
 
 export async function readStateDocument(db, owner, scope, family, slot = '') {

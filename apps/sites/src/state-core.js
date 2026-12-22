@@ -369,7 +369,12 @@ export async function stateFromComponents(db, owner, scope, options = {}) {
       }
       if (section === 'noa') return [section, items.find(item => item.key === V5_NOA_KEY)?.value ?? {}];
       const map = {};
-      for (const item of items) map[item.key] = item.value;
+      for (const item of items) {
+        if (item.key === '__proto__' || item.key === 'prototype' || item.key === 'constructor') {
+          throw new Error('v5_item_key_unsafe');
+        }
+        map[item.key] = item.value;
+      }
       return [section, map];
     }));
     const v5 = {};

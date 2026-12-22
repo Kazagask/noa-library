@@ -207,9 +207,9 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 
 | kind | 读取内容 | 物理读取 |
 |---|---|---|
-| `path` | `state` 组件路径（如 `extension.business.countries`、`clock.date`）或集合（`actors`/`inventory`/`quests`/`resources`/`flags`，可带 item key） | 只读对应 state 组件或集合分片；不重建完整 state |
-| `component` | 指定 `entityId`/`componentType`/`key` 的组件，可再带 `path` | 单组件点读 |
-| `collection` | 指定集合；有 `itemKey` 为对象查询，否则为有界列表 | `@shape` + 对应集合分片 |
+| `path` | `state` 组件路径（如 `extension.business.countries`、`clock.date`）或集合（`actors`/`inventory`/`quests`/`resources`/`flags`，可带 item key） | 只读对应 state 组件或集合分片；不重建完整 state。V5 启用世界线只解析 V5 分区（`actors/factions/spaces/noa/clocks/schedules`），legacy state 路径源拒绝 |
+| `component` | 指定 `entityId`/`componentType`/`key` 的组件，可再带 `path` | 单组件点读；V5 启用世界线拒绝 legacy 组件源 |
+| `collection` | 指定集合；有 `itemKey` 为对象查询，否则为有界列表 | 未启用 V5：`@shape` + legacy 集合分片；V5 启用：固定 `v5:<section>` 分区，按世界线模式严格二选一，不混读 |
 | `doc` | `entity`/`relation`/`episode`/`extension`/`manifest`/`working` 的单个文档 | 单文档点读（含分片校验） |
 | `docs` | `entity`/`relation`/`episode`/`extension` 的分页列表 | 按 slot 有界键集扫描 |
 
