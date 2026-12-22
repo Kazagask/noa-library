@@ -52,7 +52,7 @@ const definitions = {
   session_bootstrap: ['恢复当前存档、诺娅人格和视角记忆。', { ...view,maxChars:{type:'integer',minimum:1000,maximum:20000} }, []],
   persona_load: ['读取诺娅的人格档案及独立人格记忆。', {}, []],
   state_read: ['读取权威状态和 revision。指定 section 读取由当前状态投影的业务分片。', {section:str,entityId:str,fields:{type:'array',items:str},cursor:int,limit:{...int,minimum:1,maximum:100}}, []],
-  state_commit: ['用 expectedRevision 原子提交状态，必须读取回执。', {...revision,...idem,changes:obj,resolution:{type:'string',enum:['state-authoritative','memory-authoritative']},reason:str}, ['expectedRevision','changes','idempotencyKey'], ops.commitState],
+  state_commit: ['用 expectedRevision 原子提交状态，必须读取回执。V5 世界线使用 operations 局部操作。', {...revision,...idem,changes:obj,operations:rows,resolution:{type:'string',enum:['state-authoritative','memory-authoritative']},reason:str}, ['expectedRevision','idempotencyKey'], ops.commitState],
   memory_recall: ['按世界线、角色认知及时间检索记忆，返回来源。',{...view,query:str,cursor:int,limit:{type:'integer',minimum:1,maximum:100}},['query']],
   memory_traverse: ['检索当前视角可见的 1–4 跳关系子图。',{...view,start:str,hops:{type:'integer',minimum:1,maximum:4}},['start']],
   extension_refresh: ['从当前权威状态重建 Chat Group World Extension 对象与索引（幂等，仅派生数据）。',{},['campaignId','worldlineId']],

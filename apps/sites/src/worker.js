@@ -222,7 +222,11 @@ async function executeTool(env,owner,params) {
       if (name==='todo_status') { const result=await todoStatusV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_init') { const result=await runtimeInitV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_layers') { const result=await memoryLayersV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='state_commit') {
+        if (args.changes===undefined && args.operations===undefined) return fail('invalid_arguments','state_commit 必须提供 changes 或 operations');
+        const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes},authoritySnapshot);
+        return result.ok?ok(withRelease(result.data)):result;
+      }
       if (name==='state_read') { const result=await stateReadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }

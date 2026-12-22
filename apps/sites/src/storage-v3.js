@@ -5,6 +5,7 @@ import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, V5_SECTIONS, V5_NOA_KEY, V5_DEFAULT_CLOCK_ID, v5CollectionId, worldlineV5Enabled, readCollectionItem, readStateComponent, readStateCollectionPage } from './state-core.js';
 import { readStateSection } from './state-access.js';
 import { readV5StateView, V5_VIEWS } from './v5-read.js';
+import { tryApplyV5Operations } from './v5-records.js';
 import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
@@ -985,6 +986,18 @@ export async function commitEventV3(db, owner, input, authoritySnapshot = null) 
       readDoc(db, owner, wfamily('manifest', campaignId, worldlineId))
     ]);
     if (!state || !working || !manifest) return { ok: false, code: 'state_missing', message: '局部状态分片缺失' };
+    // V5 worldlines have exactly one business write surface: `operations` via
+    // this transaction. Legacy statePatch is rejected before any statement is
+    // staged; memory rows remain available for episode/entity/relation commits.
+    const v5Enabled = manifest?.v5?.enabled === true;
+    const operations = input.operations;
+    const legacyPatch = isObject(input.statePatch) && Object.keys(input.statePatch).length > 0;
+    if (v5Enabled && legacyPatch)
+      return { ok: false, code: 'v5_operations_required', message: 'V5 世界线禁止 legacy statePatch 写入' };
+    if (!v5Enabled && operations !== undefined)
+      return { ok: false, code: 'invalid_arguments', message: 'operations 仅支持启用 V5 的世界线' };
+    if (operations !== undefined && legacyPatch)
+      return { ok: false, code: 'invalid_arguments', message: 'operations 与 legacy statePatch 互斥' };
     const snapshot = { state, working, manifest, entities: [], relations: [], episodes: [] };
 
     // 只读取本次涉及的业务对象与一致性约束关系。Promise.all 仅改变等待方式，
@@ -1021,11 +1034,13 @@ export async function commitEventV3(db, owner, input, authoritySnapshot = null) 
     const repo = {
       read: () => ({ ...snapshot, entities: [...snapshot.entities], relations: [...snapshot.relations], episodes: [...snapshot.episodes] }),
       write: (_c, _w, value) => { captured = value; },
-      appendEvent: (_c, event) => { captured && (captured.event = event); }
+      appendEvent: (_c, event) => { captured && (captured.event = event); },
+      applyV5Operations: (nextState, ops) => tryApplyV5Operations(nextState, ops)
     };
-    const result = commitEvent(document, repo, { ...input, actor });
+    const result = commitEvent(document, repo, { ...input, actor, v5Operations: operations ?? [] });
     if (!result?.value?.ok) return result?.value ?? { ok: false, code: 'commit_failed', message: '提交失败' };
     if (!captured) return { ok: false, code: 'commit_failed', message: '未捕获增量状态' };
+    if (operations?.length) result.value.data.previousRevision = expectedRevision;
 
     const nextVersion = head.version + 1;
     const orderRows = await q(db, `SELECT kind,max(seq) AS maxSeq FROM noa_v3_memory_order
@@ -1360,6 +1375,16 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
       if (row.value.description !== undefined) item.description = String(row.value.description).slice(0, 120);
       return item;
     });
+  // Read-only derived projection, not a second queue: working todos stay in
+  // their legacy overlay and V5 schedules stay in the V5 partition.
+  const waitingOn = [
+    ...(working.pendingEvents ?? []).filter(item => ['open', 'active'].includes(item.status)).slice(0, 8)
+      .map(item => ({ id: item.id, status: item.status, source: 'working',
+        ...(item.action !== undefined ? { action: item.action } : {}) })),
+    ...pendingSchedules.map(item => ({ id: item.id, status: item.status, source: 'schedules',
+      ...(item.dueAt !== undefined ? { dueAt: item.dueAt } : {}),
+      ...(item.clockId !== undefined ? { clockId: item.clockId } : {}) }))
+  ].slice(0, 16);
   const summary = { revision, clock, noa: { present: Boolean(noaPresence), readRef: noaReadRef } };
   if (privileged) {
     const rngRow = await readStateComponent(db, owner, scope, 'rng');
@@ -1394,6 +1419,7 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
     scene: working.scene,
     activeTodos: (working.pendingEvents ?? []).filter(t => ['open', 'active'].includes(t.status)).slice(0, 8),
     pendingSchedules,
+    waitingOn,
     note: 'V5 状态由 state_read 只读视图按需读取；本摘要不含整卡或导演规则正文。'
   };
   if (args.resume === true) {
@@ -1408,13 +1434,14 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
       resume.available.readRefs.rules = { tool: 'state_read', args: { campaignId, worldlineId, section: 'noa', view: 'card', expectedRevision: revision } };
     }
     resume.pendingSchedules = pendingSchedules;
+    resume.waitingOn = waitingOn;
     payload.resume = resume;
   }
   return finalizeBudget(payload, {
     tool: 'bootstrap', maxBytes,
     includeBudget: args.maxBytes !== undefined || args.maxChars !== undefined || args.limit !== undefined,
     mandatory: { campaignId, worldlineId, revision, memoryRevision, state: { revision, clock, noa: summary.noa } },
-    protectedKeys: ['campaignId', 'worldlineId', 'revision', 'memoryRevision', 'state', 'scene', 'activeTodos', 'pendingSchedules', 'resume'],
+    protectedKeys: ['campaignId', 'worldlineId', 'revision', 'memoryRevision', 'state', 'scene', 'activeTodos', 'pendingSchedules', 'waitingOn', 'resume'],
     rowsRead: 1 + limit + (clockRow ? 1 : 0) + schedulePage.length
   });
 }
@@ -1654,6 +1681,10 @@ export async function restoreCheckpointV3(db, owner, id, input = {}, authoritySn
     readDoc(db, owner, wfamily('working', scope.campaignId, scope.worldlineId))
   ]);
   if (!head) return fail('v3_not_initialized', 'V3 内核未初始化');
+  // A checkpoint captured before V5 enablement must not silently restore a
+  // legacy-only state into a V5 worldline (or vice versa).
+  if ((current?.v5 !== undefined) !== (state?.v5 !== undefined))
+    return fail('v5_checkpoint_mode_mismatch', 'checkpoint 与当前世界线的 V5 模式不一致');
   const version = head.version + 1;
   const nextRevision = Math.max(revisionRow?.revision ?? 0, current?.revision ?? 0) + 1;
   const nextMemoryRevision = Math.max(revisionRow?.memory_revision ?? 0, currentWorking?.memoryRevision ?? 0) + 1;
@@ -4071,6 +4102,10 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     return fail('revision_conflict', 'revision 不匹配', { actual: revisionRow.revision });
   if (!state?.rng) return fail('rng_unavailable', 'RNG 流不可用');
   if (state.revision !== revisionRow.revision) return fail('state_revision_mismatch', '状态 revision 与作用域版本不一致');
+  // V5 worldlines have one write surface: state_commit/event_commit operations.
+  // Unadapted Programs must not write legacy components that are no longer
+  // authoritative, so the whole execution is fenced until Slice C adaptation.
+  if (state.v5 !== undefined) return fail('v5_action_adaptation_required', 'V5 世界线禁止未适配的 Action Program 执行');
   // owner is only the authenticated storage owner. The acting RPG character is
   // an explicit, worldline-scoped role reference recorded on the receipt; the
   // Program itself decides which state paths it may read and write.
