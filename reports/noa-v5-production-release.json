@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-22",
+  "release": "NOA-V5.0-AKASHA-001",
+  "decision": "RELEASED; production read-only smoke passed",
+  "approvedCandidate": "017976e9fdd4d4003089ced5bfae3df6ac4e51ab",
+  "mainMergeCommit": "d64a51da8c806790d3030b7d7ae4f2b0b8e854f1",
+  "sourceTree": "c109c193a4360ed81407feb0f01f4769a6cfcbf0",
+  "siteSourceCommit": "4eb2c4d28e327ed12f60525d038ce590b4b776f2",
+  "production": {
+    "projectId": "appgprj_6b070b48e634819194a6487132ed4ff7",
+    "version": 22,
+    "versionId": "appgprj_6b070b48e634819194a6487132ed4ff7~appgver_4f3ab62ed7b0819181d44b5a86ae446d",
+    "deploymentId": "appgdep_6b2a374b51e88191af4b3f8ba20dbf07",
+    "status": "succeeded",
+    "url": "https://noa-library.suedeebony512.chatgpt.site",
+    "hasMcp": true,
+    "accessMode": "custom",
+    "allowedUsers": 1
+  },
+  "artifact": {
+    "workerSha256": "7b1ff81df2a9211db964cef741d66aade25dd6d36507cb4d7915a0687ac6c4eb",
+    "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+    "isoV47ByteIdentical": true
+  },
+  "rollback": {
+    "version": 21,
+    "versionId": "appgprj_6b070b48e634819194a6487132ed4ff7~appgver_5d1d01c4e1ec8191b5fdb9991930f4a6",
+    "siteSourceCommit": "e7ffdca80f06bffc468a8cb10a0de71ef8ad2ef6",
+    "archiveAvailable": true
+  },
+  "smoke": {
+    "scope": {
+      "campaignId": "NOA-V4-RELEASE-001",
+      "worldlineId": "wl-smoke"
+    },
+    "campaignListEqual": true,
+    "campaignCount": 8,
+    "activeUnchanged": true,
+    "discoverEqual": true,
+    "worldlineRevision": {
+      "before": 4,
+      "after": 4
+    },
+    "memoryRevision": {
+      "before": 0,
+      "after": 0
+    },
+    "legacyClockEnvelopeRevision": {
+      "before": 4051,
+      "after": 4051
+    },
+    "clockEqual": true,
+    "readOnly": true
+  },
+  "limitations": [
+    "No automatic legacy save migration; no production state writes or Action execution",
+    "Production connector in this session still advertises cached V4 tool schemas; fresh V5 tool calls not validated in production",
+    "Existing V5 execution verified on INFRA-001 v47; prior full regression 381 pass, 27 fail, 3 skip",
+    "No V5.1 development; rollback saved version is code rollback, not database backup"
+  ]
+}
