@@ -206,7 +206,7 @@ async function executeTool(env,owner,params) {
       // Persona is a global domain, not a Campaign/Worldline resource; its own
       // personaId/expectedRevision contract is validated by the adapter.
       if (matrix.access === 'write' && name !== 'persona_update' && name !== 'action_manage' && name !== 'worldline_manage' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
-      const worldReadOp = name==='worldline_manage' && ['worldList','worldCard','listWorldlines','worldlineCard','listSettingDocuments','readSettingDocument','readSetting','listTemplates','migrationDryRun','exportMigration','migrationStatus'].includes(args.op);
+      const worldReadOp = name==='worldline_manage' && ['worldList','worldCard','listWorldlines','worldlineCard','listSettingDocuments','readSettingDocument','readSetting','listTemplates','readTemplate','migrationDryRun','exportMigration','migrationStatus'].includes(args.op);
       if (v3Frozen && matrix.access === 'write' && !worldReadOp) return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
       // write and must be explicitly authorized while frozen.

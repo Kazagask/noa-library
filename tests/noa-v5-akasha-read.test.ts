@@ -233,8 +233,9 @@ test('V5-A READ-01: actor full card returns authoritative fields, equipment, con
   assert.equal(data.card.conditions[0].name, '左手受伤');
   assert.equal(data.card.conditions[0].relatedScheduleId, 'sched.heal');
   assert.deepEqual(data.unloaded, []);
-  assert.equal(data.meta.physical.collectionReads, 1);
-  assert.equal(data.meta.physical.collectionRows, 1);
+  assert.equal(data.meta.physical.collectionReads, 2);
+  assert.equal(data.meta.physical.collectionRows, 2);
+  assert.deepEqual(data.card.$ref, { "space.capital": { name: "王都", type: "city", status: "active" } });
   assert.equal(data.meta.physical.bytesRead > 0, true);
   assert.equal(data.meta.consistency.revisionChecked, true);
   assert.equal(data.meta.consistency.revision, REVISION);
@@ -649,10 +650,9 @@ test('V5-A action_query: collection sources resolve V5 partitions and reject leg
   const s = await setup();
   t.after(s.close);
   const publish = async config => {
-    const published = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'publishConfig', config });
+    const published = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'saveAction', config, expectedRevision:0 });
     assert.equal(published.ok, true, JSON.stringify(published));
-    const activated = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'activateConfig', actionId: config.actionId, version: config.version });
-    assert.equal(activated.ok, true, JSON.stringify(activated));
+
   };
   const config = {
     schema: 'noa-v4-action-config/v1', actionId: 'query.v5.spaces', version: 1, campaignId: CAMPAIGN,
@@ -723,4 +723,34 @@ test('V5-A tool registry keeps 38 tools and exposes extended state_read schema',
     assert.ok(tool.inputSchema.properties[field], `state_read must declare ${field}`);
   }
   assert.equal(tool.inputSchema.additionalProperties, false);
+});
+
+test('FINAL reference dictionaries use target keys, deduplicate, page and never become state', async t => {
+  const s = await setup(); t.after(s.close);
+  const before = await sideEffects(s);
+  const args = { section: 'factions', id: 'faction.crown' };
+  const card = await s.read({ ...args, view:'card' });
+  assert.equal(card.ok,true,JSON.stringify(card));
+  assert.deepEqual(card.data.card.leaderIds,['actor.subaru']);
+  assert.equal(card.data.card.headquartersId,'space.capital');
+  assert.deepEqual(Object.keys(card.data.card.$ref).sort(),['actor.subaru','space.capital','space.village']);
+  assert.equal(card.data.card.$ref['actor.subaru'].equipment,undefined);
+  const result = {};
+  let cursor;
+  do {
+    const page = await s.read({ ...args, view:'value', path:'/$ref', limit:1, cursor, expectedRevision:REVISION });
+    assert.equal(page.ok,true,JSON.stringify(page));
+    Object.assign(result,page.data.value);
+    cursor=page.data.nextCursor;
+  } while(cursor);
+  assert.deepEqual(result,card.data.card.$ref);
+  const point=await s.read({ ...args,view:'value',path:'/$ref/space.capital' });
+  assert.deepEqual(point.data.value,card.data.card.$ref['space.capital']);
+  const raw=await s.read({ ...args,view:'value',path:'' });
+  assert.equal(raw.data.value.$ref,undefined);
+  assert.deepEqual(await sideEffects(s),before);
+  const bad=await s.call('state_commit',{ campaignId:CAMPAIGN,worldlineId:WL,expectedRevision:REVISION,idempotencyKey:'REF-WRITE-FAIL',
+    operations:[{op:'set',...args,path:'/$ref',value:{}}] });
+  assert.equal(bad.ok,false);
+  assert.deepEqual(await sideEffects(s),before);
 });

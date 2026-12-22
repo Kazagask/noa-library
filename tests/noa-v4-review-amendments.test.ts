@@ -149,7 +149,7 @@ test('IDX-01 V4 list operations use indexed key ranges instead of LIKE', async t
   const fakeDb = {
     prepare(sql: string) {
       statements.push(sql);
-      return { bind() { return { async all() { return { results: [] }; } }; } };
+      return { bind() { return { async first(){return null;}, async all() { return { results: [] }; } }; } };
     }
   };
   const [fromKey, toKey] = v4IndexRange('RANGE_CAMPAIGN');
@@ -157,12 +157,12 @@ test('IDX-01 V4 list operations use indexed key ranges instead of LIKE', async t
     statements.length = 0;
     const result = await actionManageV3(fakeDb as any, OWNER, { campaignId: 'RANGE_CAMPAIGN', op });
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.equal(statements.length, 1);
-    assert.equal(statements[0].includes('LIKE'), false);
-    assert.equal(statements[0].includes('key>=? AND key<?'), true);
+    assert.equal(statements.length, op==='listConfigs'?2:1);
+    assert.equal(statements.at(-1).includes('LIKE'), false);
+    assert.equal(statements.at(-1).includes('key>=? AND key<?'), true);
   }
   statements.length = 0;
-  const fakeWorldlineDb = { prepare(sql: string) { statements.push(sql); return { bind() { return { async all() { return { results: [] }; } }; } }; } };
+  const fakeWorldlineDb = { prepare(sql: string) { statements.push(sql); return { bind() { return { async first(){return null;}, async all() { return { results: [] }; } }; } }; } };
   const templates = await worldlineManageV3(fakeWorldlineDb as any, OWNER, { campaignId: 'RANGE_CAMPAIGN', op: 'listTemplates' });
   assert.equal(templates.ok, true, JSON.stringify(templates));
   assert.equal(statements[0].includes('key>=? AND key<?'), true);

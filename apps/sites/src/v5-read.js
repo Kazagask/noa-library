@@ -392,6 +392,86 @@ function unloadedNextQuery(scope, section, itemId, path, revision) {
   return { tool: 'state_read', arguments: args };
 }
 
+// A read-only dictionary of existing first-level machine references. The keys
+// and values of the persistent business record remain unchanged.
+function referenceKeys(section, card) {
+  const refs = new Map();
+  const add = (id, targets) => {
+    if (safeId(id) && !refs.has(id)) refs.set(id, Array.isArray(targets) ? targets : [targets]);
+  };
+  if (section === 'actors') {
+    add(card.fatherId, 'actors'); add(card.motherId, 'actors');
+    add(card.location?.spaceId, 'spaces');
+    for (const row of Array.isArray(card.affiliations) ? card.affiliations : []) add(row?.factionId, 'factions');
+  } else if (section === 'factions') {
+    add(card.parentId, 'factions'); add(card.headquartersId, 'spaces');
+    for (const id of Array.isArray(card.leaderIds) ? card.leaderIds : []) add(id, 'actors');
+    for (const id of Array.isArray(card.territoryIds) ? card.territoryIds : []) add(id, 'spaces');
+  } else if (section === 'spaces') {
+    add(card.parentId, 'spaces'); add(card.clockId, 'clocks');
+  } else if (section === 'schedules') {
+    add(card.clockId, 'clocks');
+    const owner = card.ownerRef;
+    const targets = ['actors', 'factions', 'spaces'];
+    if (typeof owner === 'string') add(owner, targets);
+    else if (owner && (!owner.section || targets.includes(owner.section))) add(owner.id, owner.section ?? targets);
+  }
+  return [...refs.entries()].sort(([a], [b]) => compareUtf8(a,b));
+}
+async function referenceSummary(ctx, [id, targets]) {
+  for (const section of targets) {
+    const row = await readItem(ctx, section, id);
+    if (!row || !isObject(row.value)) continue;
+    const summary = {};
+    const slots = section === 'clocks' ? ['name','now','unit']
+      : section === 'schedules' ? ['name','status','dueAt'] : ['name','type','status'];
+    for (const key of slots) {
+      const value = row.value[key];
+      if ((typeof value === 'string' && utf8Length(value) <= 256) || typeof value === 'number' || typeof value === 'boolean') summary[key] = value;
+    }
+    return summary;
+  }
+  return { missing: true };
+}
+const REF_PAGE_MAX = 24;
+
+async function referenceView(ctx, section, itemId, args, expected, budget, base, path, pointer) {
+  const row = await readItem(ctx, section, itemId);
+  const refs = row && isObject(row.value) ? referenceKeys(section, row.value) : [];
+  const binding = bindingHashFor(ctx.owner, ctx.scope, expected, { section, view: args.view, id: itemId, path, where: null });
+  const decoded = decodeBoundCursor(args.cursor, binding);
+  if (decoded.failure) return decoded.failure;
+  const offset = decoded.cursor?.o ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > refs.length) return fail('invalid_cursor', 'cursor 无效');
+  const build = (value, nextOffset, found = true) => {
+    const nextCursor = nextOffset < refs.length && pointer.segments.length === 1 ? encodeBoundCursor(binding, { o: nextOffset }) : null;
+    const result = { ...base, id: itemId, path, found, ...(found ? { value, type: describeType(value) } : {}),
+      nextCursor, complete: nextCursor === null, truncated: nextCursor !== null };
+    return attachMeta(result, ctx.stats, expected, budget, nextCursor !== null, true);
+  };
+  if (pointer.segments.length > 1) {
+    if (decoded.cursor) return fail('invalid_cursor', 'cursor 无效');
+    const ref = refs.find(([id]) => id === pointer.segments[1]);
+    const got = ref ? readJsonPointer(await referenceSummary(ctx, ref), pointer.segments.slice(2)) : { found: false };
+    const out = build(got.value, refs.length, got.found);
+    if (exceedsBudget(out,budget)) return fail('budget_too_small','引用摘要超出预算');
+    return finalizeView(ctx,out,expected);
+  }
+  if (!row) return finalizeView(ctx,build(undefined,refs.length,false),expected);
+  const value = Object.create(null);
+  let index = offset;
+  let out = build(value,index);
+  for (const ref of refs.slice(offset,offset + Math.min(args.limit ?? REF_PAGE_MAX,REF_PAGE_MAX))) {
+    value[ref[0]] = await referenceSummary(ctx,ref);
+    const candidate = build(value,index + 1);
+    if (exceedsBudget(candidate,budget)) { delete value[ref[0]]; break; }
+    index++;
+    out = candidate;
+  }
+  if (index === offset && index < refs.length || exceedsBudget(out,budget)) return fail('budget_too_small','引用摘要无法装入预算');
+  return finalizeView(ctx,build(value,index),expected);
+}
+
 async function cardView(ctx, section, itemId, args, expected, budget, base) {
   const row = await readItem(ctx, section, itemId);
   if (!row) {
@@ -404,7 +484,8 @@ async function cardView(ctx, section, itemId, args, expected, budget, base) {
   }
   const value = row.value;
   if (!isObject(value)) return fail('state_corrupt', 'V5 卡片记录不是对象', { section, id: itemId });
-  const keys = Object.keys(value).filter(key => !UNSAFE.has(key));
+  const keys = Object.keys(value).filter(key => !UNSAFE.has(key) && key !== '$ref');
+  const refs = referenceKeys(section, value);
   const ordered = orderCardKeys(keys);
   const loaded = new Set(['id', 'name'].filter(key => keys.includes(key)));
   const unloadedDescriptor = key => {
@@ -425,8 +506,9 @@ async function cardView(ctx, section, itemId, args, expected, budget, base) {
     const make = (list, truncatedList) => {
       const payload = {
         ...base, id: itemId, found: true, card, unloaded: list,
-        complete: list.length === 0 && !truncatedList,
-        truncated: list.length > 0 || truncatedList,
+        complete: list.length === 0 && !truncatedList && refs.length === 0,
+        truncated: list.length > 0 || truncatedList || refs.length > 0,
+        ...(refs.length ? { refComplete: false, refNextQuery: unloadedNextQuery(ctx.scope, section, itemId, '/$ref', expected.revision) } : {}),
         nextCursor: null
       };
       if (truncatedList) {
@@ -455,6 +537,27 @@ async function cardView(ctx, section, itemId, args, expected, budget, base) {
     const candidate = makePayload();
     if (!exceedsBudget(candidate, budget)) out = candidate;
     else loaded.delete(key);
+  }
+  if (refs.length) {
+    const dictionary = Object.create(null);
+    const original = out;
+    let count = 0;
+    for (const ref of refs.slice(0, REF_PAGE_MAX)) {
+      dictionary[ref[0]] = await referenceSummary(ctx,ref);
+      const complete = count + 1 === refs.length;
+      const { meta, refNextQuery, ...rest } = original;
+      const payload = { ...rest, card: { ...original.card, $ref: dictionary },
+        refComplete: complete, ...(complete ? {} : { refNextQuery }),
+        complete: complete && !original.unloaded.length && !original.unloadedTruncated,
+        truncated: !complete || original.unloaded.length > 0 || Boolean(original.unloadedTruncated) };
+      const candidate = attachMeta(payload,ctx.stats,expected,budget,payload.truncated,true);
+      if (exceedsBudget(candidate,budget)) { delete dictionary[ref[0]]; break; }
+      count++;
+      out = candidate;
+    }
+    const { meta, ...payload } = out;
+    out = attachMeta(payload,ctx.stats,expected,budget,payload.truncated,true);
+    if (exceedsBudget(out,budget)) return fail('budget_too_small','引用摘要响应超出预算');
   }
   return finalizeView(ctx, out, expected);
 }
@@ -752,6 +855,10 @@ export async function readV5StateView({ db, owner, scope, args, revisionRow }) {
   const itemId = args.section === 'noa' ? 'noa' : args.id;
   if (view === 'list') return listView(ctx, args.section, args, expected, budget, base);
   if (view === 'card') return cardView(ctx, args.section, itemId, args, expected, budget, base);
+  if (pointer.segments[0] === '$ref') {
+    if (view !== 'value') return fail('invalid_arguments','引用摘要使用 view:value 与 path:/$ref');
+    return referenceView(ctx,args.section,itemId,args,expected,budget,base,path,pointer);
+  }
   if (view === 'fields') return fieldsView(ctx, args.section, itemId, args, expected, budget, base, path, pointer);
   return valueView(ctx, args.section, itemId, args, expected, budget, base, path, pointer);
 }

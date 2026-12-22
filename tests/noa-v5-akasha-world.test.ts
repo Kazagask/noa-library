@@ -63,7 +63,7 @@ async function setup() {
       schema: 'noa-v4-library-document/v1', campaignId: CAMPAIGN, documentId, kind, version,
       visibility, title: `设定 ${documentId} v${version}`, content: { chapter: text }
     };
-    const result = await callAs(OWNER, 'worldline_manage', { campaignId: CAMPAIGN, op: 'publishSettingDocument', document: doc });
+    const result = await callAs(OWNER, 'worldline_manage', { campaignId: CAMPAIGN, op: 'saveSettingDocument', expectedRevision:version-1, document: doc });
     assert.equal(result.ok, true, JSON.stringify(result));
     return { documentId, version, digest: result.data.digest };
   };
@@ -79,16 +79,11 @@ async function setup() {
         entities: [], relations: [], episodes: []
       }
     };
-    const result = await callAs(OWNER, 'worldline_manage', { campaignId: CAMPAIGN, op: 'publishTemplate', template });
+    const result = await callAs(OWNER, 'worldline_manage', { campaignId: CAMPAIGN, op: 'saveTemplate', expectedRevision:version-1, template: {templateId,title:template.title,initial:{actors:{},factions:{},spaces:{},noa:{},clocks:{},schedules:{}}} });
     assert.equal(result.ok, true, JSON.stringify(result));
     return result.data;
   };
-  const bind = async (template: any) => {
-    await db.prepare('INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)').bind(
-      OWNER, 'v4.worldline.settingBinding', v4IndexKey(CAMPAIGN, WL),
-      JSON.stringify({ campaignId: CAMPAIGN, worldlineId: WL, templateId: template.templateId, version: template.version, digest: template.digest })
-    ).run();
-  };
+  const bind = async (_template: any) => {}; // No binding exists in V5.
   return {
     dir, db, env, callAs, publishDoc, publishTemplate, bind,
     call: (name: string, args: Record<string, any> = {}) => callAs(OWNER, name, args),
@@ -130,14 +125,14 @@ test('C1-01 World list and big card expand progressively without full assembly',
   s.db.prepare = original;
   assert.equal(card.ok, true, JSON.stringify(card));
   assert.equal(card.data.view, 'worldCard');
-  assert.equal(card.data.settingBinding.templateId, 'opening');
-  assert.deepEqual(card.data.entries.map((entry: any) => entry.id), ['setting', 'template', 'worldline', 'state']);
+  assert.equal(card.data.settingBinding,undefined);
+  assert.deepEqual(card.data.entries.map((entry: any) => entry.id), ['setting', 'template', 'action', 'worldline', 'state']);
   assert.equal(seen.some(sql => sql.includes('noa_v3_collection_item')), false, '世界大卡不得读取 V5 状态分片');
   assert.equal(seen.some(sql => sql.includes('v4.worldline.library')), false, '世界大卡不得读取世界书正文');
   assert.equal(seen.some(sql => /noa_v3_doc/.test(sql)), true);
 });
 
-test('C1-02 Setting catalog is version/digest bound and hides GM docs by viewer', async t => {
+test('C1-02 Setting catalog is revision-bound and hides GM docs by viewer', async t => {
   const s = await setup();
   t.after(s.close);
   const bible = await s.publishDoc('world-bible', 'worldBible', 1, '世界观定义');
@@ -154,7 +149,7 @@ test('C1-02 Setting catalog is version/digest bound and hides GM docs by viewer'
   assert.equal(gm.data.items.every((item: any) => item.metaSource === 'index'), true);
   assert.equal(player.data.items.length, 1);
   assert.equal(player.data.items[0].documentId, 'world-bible');
-  assert.equal(gm.data.items[0].nextQuery.arguments.documentDigest, bible.digest);
+  assert.equal(gm.data.items.find(item=>item.documentId==='world-bible').digest,bible.digest);
 
   const page1 = await world(s, 'listSettingDocuments', { viewer: 'gm', limit: 1 });
   assert.ok(page1.data.nextCursor);
@@ -178,7 +173,7 @@ test('C1-03 Long setting document reassembles across UTF-8-safe pages', async t 
   await s.bind(template);
   const before = await fingerprint(s);
   const meta = await world(s, 'readSettingDocument', {
-    documentId: bible.documentId, documentVersion: 1, documentDigest: bible.digest, view: 'meta'
+    documentId: bible.documentId, view: 'meta'
   });
   assert.equal(meta.ok, true, JSON.stringify(meta));
   assert.equal(meta.data.contentLoaded, false);
@@ -190,7 +185,7 @@ test('C1-03 Long setting document reassembles across UTF-8-safe pages', async t 
   let sawSplitCJK = false;
   for (let page = 0; page < 300; page++) {
     const out: any = await world(s, 'readSettingDocument', {
-      documentId: bible.documentId, documentVersion: 1, documentDigest: bible.digest,
+      documentId: bible.documentId,
       view: 'value', path: '/chapter', maxBytes: 8000, ...(cursor ? { cursor } : {})
     });
     assert.equal(out.ok, true, JSON.stringify(out));
@@ -206,17 +201,18 @@ test('C1-03 Long setting document reassembles across UTF-8-safe pages', async t 
   assert.equal(sawSplitCJK, false, '不得在 UTF-8 代理对中间切分');
   assert.equal(await fingerprint(s), before, '读取必须零副作用');
 
+  const priorPage=await world(s,'readSettingDocument',{documentId:bible.documentId,view:'value',path:'/chapter',maxBytes:8000});
   const bible2 = await s.publishDoc('world-bible', 'worldBible', 2, LONG_TEXT + '补充');
   const template2 = await s.publishTemplate('opening', 2, {
     worldBible: bible2, axioms: [], prehistory: [], archetypes: [], factions: [], secrets: []
   });
   await s.bind(template2);
   const stale = await world(s, 'readSettingDocument', {
-    documentId: bible.documentId, documentVersion: 1, documentDigest: bible.digest,
-    view: 'value', path: '/chapter', maxBytes: 8000
+    documentId: bible.documentId,
+    view: 'value', path: '/chapter', maxBytes: 8000,cursor:priorPage.data.nextCursor
   });
   assert.equal(stale.ok, false);
-  assert.equal(stale.code, 'setting_ref_not_bound');
+  assert.equal(stale.code, 'stale_cursor');
 });
 
 test('C1-04 Worldline detail exposes six V5 entries and rejects state reads on stale revision', async t => {
@@ -246,4 +242,36 @@ test('C1-04 Worldline detail exposes six V5 entries and rejects state reads on s
   assert.equal(stale.ok, false);
   assert.equal(stale.code, 'revision_conflict');
   assert.equal(await fingerprint(s), before, '所有 C1 读取零副作用');
+});
+
+test('FINAL empty world has a usable unbound worldline and shared setting edits do not advance state', async t=>{
+  const s=await setup(); t.after(s.close);
+  const before=await fingerprint(s);
+  const detail=await world(s,'worldlineCard');assert.equal(detail.ok,true);assert.equal(detail.data.settingBinding,undefined);
+  const empty=await world(s,'listSettingDocuments');assert.deepEqual(empty.data.items,[]);
+  await s.publishDoc('shared','worldBible',1,'original');
+  const read=await s.call('worldline_manage',{campaignId:CAMPAIGN,op:'readSettingDocument',documentId:'shared',view:'value',path:'/chapter'});
+  assert.equal(read.data.value,'original');
+  const conflict=await s.call('worldline_manage',{campaignId:CAMPAIGN,op:'deleteSettingDocument',documentId:'shared',expectedRevision:0});
+  assert.equal(conflict.code,'revision_conflict');
+  const removed=await s.call('worldline_manage',{campaignId:CAMPAIGN,op:'deleteSettingDocument',documentId:'shared',expectedRevision:1});
+  assert.equal(removed.ok,true,JSON.stringify(removed));
+  assert.equal(await fingerprint(s),before);
+});
+
+test('FINAL current template restarts without binding; default UI needs no Asset',async t=>{
+  const s=await setup();t.after(s.close);
+  const initial={actors:{'actor.new':{id:'actor.new',name:'开局'}},factions:{},spaces:{},noa:{},clocks:{main:{id:'main',name:'主时钟',now:0,unit:'day'}},schedules:{}};
+  const saved=await s.call('worldline_manage',{campaignId:CAMPAIGN,op:'saveTemplate',expectedRevision:0,template:{templateId:'opening',title:'开局',initial}});
+  assert.equal(saved.ok,true,JSON.stringify(saved));
+  const restart=await s.call('worldline_manage',{campaignId:CAMPAIGN,worldlineId:'wl-new',op:'restart',templateId:'opening',expectedRevision:1,idempotencyKey:'final-new-worldline',rngSeed:7});
+  assert.equal(restart.ok,true,JSON.stringify(restart));
+  const detail=await s.call('worldline_manage',{campaignId:CAMPAIGN,worldlineId:'wl-new',op:'worldlineCard'});
+  assert.equal(detail.data.v5Enabled,true);assert.equal(detail.data.settingBinding,undefined);
+  const actor=await s.call('state_read',{campaignId:CAMPAIGN,worldlineId:'wl-new',section:'actors',view:'card',id:'actor.new'});
+  assert.equal(actor.data.card.name,'开局');
+  const before=await fingerprint(s);
+  const ui=await s.call('ui_view',{campaignId:CAMPAIGN,worldlineId:'wl-new',surface:'v5'});
+  assert.equal(ui.ok,true,JSON.stringify(ui));assert.equal(ui.data.builtin,'v5');assert.equal(ui.data.revision,1);
+  assert.equal(await fingerprint(s),before);
 });

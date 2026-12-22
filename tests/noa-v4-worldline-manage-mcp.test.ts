@@ -112,7 +112,7 @@ test('WM-01 worldline_manage is registered and owner-scoped', async t => {
   assert.ok(tool, 'worldline_manage 必须出现在 tools/list');
   assert.deepEqual(tool.inputSchema.required, ['op']);
   assert.deepEqual(tool.inputSchema.properties.op.enum, [
-    'publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting',
+    'publishSettingDocument', 'publishTemplate', 'saveSettingDocument', 'deleteSettingDocument', 'saveTemplate', 'deleteTemplate', 'readTemplate', 'listTemplates', 'restart', 'readSetting',
     'worldList', 'worldCard', 'listWorldlines', 'worldlineCard', 'listSettingDocuments', 'readSettingDocument',
     'migrationDryRun', 'exportMigration', 'importMigration', 'activateMigration', 'migrationStatus'
   ]);

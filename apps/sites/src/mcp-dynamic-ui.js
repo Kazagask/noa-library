@@ -1,3 +1,4 @@
+import { V5_BUILTIN_SOURCE } from './mcp-v5-ui.js';
 // UI assets contain presentation data only. The host renders allowlisted
 // markup and converts declared intents into existing MCP tool calls.
 export function dynamicMcpAppHtml(appImport, timing = false) {
@@ -21,6 +22,7 @@ button{font:inherit;padding:6px 10px}
 </main>
 <script type="module">
 ${appImport}
+${V5_BUILTIN_SOURCE}
 const app = new App({ name: 'noa-dynamic-ui', version: '1.0.0' }, {});
 const panel = document.getElementById('panel');
 const actions = document.getElementById('actions');
@@ -88,6 +90,7 @@ function copyNode(node, bindings) {
 }
 
 function render(data) {
+  if(data?.builtin==='v5'){scope={campaignId:data.campaignId,worldlineId:data.worldlineId,surface:'v5'};revision=data.revision;actions.replaceChildren();renderV5Builtin(app,data,panel);return;}
   if (!data?.asset || data.asset.format !== 'html-fragment' || !Number.isSafeInteger(data.revision))
     throw new Error('NOA 未返回有效的面板投影');
   const receipt = data.viewData?.receipt;

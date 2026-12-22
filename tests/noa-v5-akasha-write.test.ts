@@ -8,7 +8,7 @@ import { sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 import { MCP_REGISTRY, validateRegistryArgs } from '../packages/core/mcp-registry.ts';
 
@@ -146,14 +146,13 @@ async function setup(options = {}) {
       rule: { kind: 'noa-v4-action-program/v1', program: { programId: program.programId, version: 1, digest: program.digest }, params: {}, stateScope: { reads: [], writes: [] }, limits: { maxEffects: 1 } },
       ui: { surface: asset.surface, assetId: asset.assetId, assetVersion: 1, assetDigest }
     };
-    for (const args of [
-      { op: 'publishProgram', program }, { op: 'activateProgram', programId: program.programId, version: 1 },
-      { op: 'publishAsset', asset }, { op: 'activateAsset', assetId: asset.assetId, version: 1, surface: asset.surface },
-      { op: 'publishConfig', config }, { op: 'activateConfig', actionId: config.actionId, version: 1 }
-    ]) {
-      const result = await call('action_manage', { campaignId: CAMPAIGN, ...args });
-      assert.equal(result.ok, true, `action_manage ${args.op}: ${JSON.stringify(result)}`);
-    }
+    // Historical unadapted Action already present before upgrading to FINAL.
+    for(const [kind,key,value] of [
+      ['v4.action.program',v4IndexKey(CAMPAIGN,program.programId,1),program],
+      ['v4.ui.asset',v4IndexKey(CAMPAIGN,asset.assetId,1),{...asset,digest:assetDigest}],
+      ['v4.action.config',v4IndexKey(CAMPAIGN,config.actionId,1),{...config,digest:sha256({...config,digest:undefined})}],
+      ['v4.action.active',v4IndexKey(CAMPAIGN,config.actionId),{actionId:config.actionId,version:1,digest:sha256({...config,digest:undefined})}]
+    ]) await db.prepare('INSERT INTO noa_v3_index VALUES (?,?,?,?)').bind(OWNER,kind,key,JSON.stringify(value)).run();
   };
   return {
     dir, db, env, document, call, callAs, row, all, revision, fingerprint, stateCommit, read, listTools, publishProbeAction,
@@ -415,14 +414,14 @@ test('V5-B TIME-01: overdue recurrence requires explicit nextDueAt; cancel is te
   } finally { s.close(); }
 });
 
-test('V5-B bootstrap waitingOn merges working and schedules with source tags', async () => {
+test('FINAL V5 bootstrap waitingOn excludes retired working todos', async () => {
   const s = await setup();
   try {
     const bootstrap = await s.call('session_bootstrap', { campaignId: CAMPAIGN, worldlineId: WL, resume: true });
     assert.equal(bootstrap.ok, true, JSON.stringify(bootstrap));
     const waiting = bootstrap.data.waitingOn;
     assert.ok(Array.isArray(waiting) && waiting.length >= 3);
-    assert.ok(waiting.some(item => item.source === 'working' && item.id === 'legacy.todo'));
+    assert.ok(!waiting.some(item => item.source === 'working'));
     assert.ok(waiting.some(item => item.source === 'schedules' && item.id === 'sched.heal'));
     assert.deepEqual(bootstrap.data.resume.waitingOn, waiting);
   } finally { s.close(); }

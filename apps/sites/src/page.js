@@ -1,3 +1,4 @@
+import { V5_BUILTIN_SOURCE } from './mcp-v5-ui.js';
 export const page = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NOA Library · 阿卡夏图书馆</title>
 <style>
@@ -24,6 +25,7 @@ export const page = `<!doctype html>
 <section id="logs" hidden><article class="card"><h2>执行回执</h2><div id="receipts"></div></article><article class="card"><h2>审计记录</h2><div id="events"></div></article></section>
 <section id="backup" hidden><article class="card"><h2>Campaign 存档导出</h2><p class="muted">从当前权威导出所选 Campaign 的所有世界线、状态、图谱及快照。不会切换当前存档。</p><label>选择 Campaign<select id="export-campaign"><option value="">正在加载…</option></select></label><p class="muted" id="export-source"></p><div class="row"><button id="export-refresh">刷新列表</button><button id="export-json" disabled>导出 JSON</button><button id="export-jsonl" disabled>导出 JSONL</button></div><div class="row"><button id="export-actions" disabled>导出所选 Action / UI</button><button id="export-actions-all" disabled>导出全部 Action / UI</button></div><p class="muted">包含 Program 源码、配置、HTML 资产、所有已发布版本及激活指针；用于迁移，不执行 Action。</p><div id="campaign-export-result"></div><div class="row"><label>选择导入文件<input type="file" id="import-file" accept=".json,.jsonl"></label><button id="import">导入 Campaign</button></div></article><article class="card"><h2>全库逻辑归档</h2><p class="muted">包括人格、Campaign、世界线、快照、审计和回执。V3 逻辑归档不等同物理数据库备份，不包含 Action 发布定义及 UI 资产；不支持通过下方旧版恢复按钮导入。</p><button id="backup-download" disabled>准备归档</button><div id="archive-export-result"><p id="export-progress" role="status" aria-live="polite"></p><a id="export-file" hidden>下载已准备好的文件</a></div><div class="row"><label>备份文件<input type="file" id="backup-file" accept=".json"></label><button id="restore-backup">恢复备份</button></div></article></section>
 </main></div><script>
+${V5_BUILTIN_SOURCE}
 const el=id=>document.getElementById(id);
 const pretty=value=>JSON.stringify(value,null,2);
 let data, lastDiagnostic, pendingTransaction, exportCatalog, exportBusy=false, exportUrl;
@@ -268,11 +270,11 @@ async function v5Worlds(){
 }
 async function v5WorldCard(){
  const out=await tool('worldline_manage',{campaignId:v5Context.campaignId,op:'worldCard'});
- output(el('v5-world-card'),out);
+ v5Entries('v5-world-card',out.entries,item=>item.label,async item=>output(el('v5-value'),await tool(item.nextQuery.tool,item.nextQuery.arguments)));
 }
 async function v5Catalog(){
  const out=await tool('worldline_manage',{...v5Scope(),op:'listSettingDocuments',viewer:'gm',limit:25});
- v5Entries('v5-setting-catalog',out.items,item=>item.title+' · v'+item.version+' · '+item.visibility,item=>output(el('v5-value'),item.nextQuery));
+ v5Entries('v5-setting-catalog',out.items,item=>item.title+' · R'+item.revision+' · '+item.visibility,async item=>output(el('v5-value'),await tool(item.nextQuery.tool,item.nextQuery.arguments)));
 }
 async function v5Lines(){
  const out=await tool('worldline_manage',{campaignId:v5Context.campaignId,op:'listWorldlines',limit:25});
@@ -280,8 +282,9 @@ async function v5Lines(){
 }
 async function v5WorldlineCard(){
  const out=await tool('worldline_manage',{...v5Scope(),op:'worldlineCard'});
- el('v5-worldline-card').textContent='revision '+out.revision+' · 设定 v'+(out.settingBinding?.version??'-')+' · '+(out.v5Enabled?'V5 已启用':'旧模式');
- v5Entries('v5-world-card',out.entries,item=>item.label,item=>output(el('v5-value'),item.nextQuery));
+ el('v5-worldline-card').textContent='revision '+out.revision+' · '+(out.v5Enabled?'V5 已启用':'旧模式');
+ if(out.v5Enabled){const d=await tool('ui_view',{...v5Scope(),surface:'v5'});renderV5Builtin({callServerTool:async ({name,arguments:args})=>({structuredContent:await tool(name,args)})},d,el('v5-card'));}
+ v5Entries('v5-world-card',out.entries,item=>item.label,async item=>output(el('v5-value'),await tool(item.nextQuery.tool,item.nextQuery.arguments)));
 }
 async function v5LoadCard(){
  if(!v5Context.worldlineId)throw Error('请先在世界线列表中选择世界线');

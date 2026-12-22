@@ -9,35 +9,30 @@ import {
   codepointsFromByteOffset
 } from './v5-read.js';
 import { encodeBoundCursor, decodeBoundCursor } from './read-query.js';
-import { v4IndexKey } from './storage-v3.js';
+import { v4IndexKey, v4IndexRange } from './storage-v3.js';
 
 /**
  * NOA-V5-AKASHA-001 Slice C1 — progressive World big-card read surface.
  *
  * The World big card is a projection of four existing models:
- *   World Bible = Class definition (versioned library documents)
- *   Template    = Constructor (versioned opening template)
- *   Worldline   = Instance (version-bound setting binding)
+ *   World Bible = current Campaign-shared definition
+ *   Template    = current opening definition
+ *   Worldline   = Instance (no live setting binding)
  *   World State = current authority (V5 six logical partitions)
  *
  * Every op here reads only the minimum metadata it needs. It never calls
  * stateFromComponents, never joins state.v5, never loads world-book content in
- * a directory view and never writes. Cursors are bound to the exact template
- * version/digest or document version/digest they were issued against.
+ * a directory view and never writes. Cursors are bound to the current definition revision/digest they were issued against.
  */
 
 const INDEX = Object.freeze({
-  libraryDoc: 'v4.worldline.library',
-  template: 'v4.worldline.template',
-  binding: 'v4.worldline.settingBinding',
-  settingMeta: 'v5.world.settingMeta'
+  settingMeta: 'v5.world.settingCurrentMeta',
+  currentSetting: 'v5.world.settingCurrent'
 });
-const SETTING_SECTIONS = Object.freeze(['worldBible', 'axioms', 'prehistory', 'archetypes', 'factions', 'secrets']);
 const V5_SECTIONS = Object.freeze(['actors', 'factions', 'spaces', 'noa', 'clocks', 'schedules']);
 const CAMPAIGN_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const WORLDLINE_RE = /^wl-[A-Za-z0-9_-]{1,64}$/;
 const DOC_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
-const SHA_RE = /^[0-9a-f]{64}$/;
 const UNSAFE = new Set(['__proto__', 'prototype', 'constructor']);
 const encoder = new TextEncoder();
 const utf8Length = text => encoder.encode(text).length;
@@ -136,58 +131,6 @@ async function readIndex(db, owner, kind, key, stat) {
   return parse(row.value);
 }
 
-async function resolveBinding(db, owner, input, stat) {
-  const { campaignId, worldlineId } = input;
-  const revision = await first(db,
-    'SELECT revision,memory_revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
-    owner, campaignId, worldlineId);
-  stat.revisionReads++;
-  stat.rows++;
-  if (!revision) return { failure: fail('scope_not_found', '指定的 Campaign/世界线不存在') };
-  const binding = await readIndex(db, owner, INDEX.binding, v4IndexKey(campaignId, worldlineId), stat);
-  if (!binding) return { failure: fail('setting_not_bound', '该世界线尚未绑定已确认的设定版本') };
-  if (!isObject(binding) || typeof binding.templateId !== 'string' || !binding.templateId
-      || binding.templateId.length > 64 || !SHA_RE.test(binding.digest ?? '')
-      || !Number.isSafeInteger(binding.version) || binding.version < 1) {
-    return { failure: fail('setting_binding_integrity', '设定绑定格式无效') };
-  }
-  const template = await readIndex(db, owner, INDEX.template, v4IndexKey(campaignId, binding.templateId, binding.version), stat);
-  if (!isObject(template)) return { failure: fail('template_not_found', '设定绑定引用的模板不存在') };
-  if (digestOf({ ...template, digest: undefined }) !== binding.digest || template.digest !== binding.digest)
-    return { failure: fail('template_digest_mismatch', '设定绑定摘要与模板不一致') };
-  if (!isObject(template.settingRefs)) return { failure: fail('template_integrity', '模板设定清单无效') };
-  return { revision, binding, template };
-}
-
-async function refsOf(db, owner, campaignId, template, viewer, stat) {
-  const refs = [];
-  for (const section of SETTING_SECTIONS) {
-    const list = section === 'worldBible' ? [template.settingRefs[section]] : (template.settingRefs[section] ?? []);
-    for (const ref of Array.isArray(list) ? list : []) {
-      if (!isObject(ref) || typeof ref.documentId !== 'string' || !Number.isSafeInteger(ref.version)
-          || typeof ref.digest !== 'string' || !SHA_RE.test(ref.digest)) continue;
-      const key = v4IndexKey(campaignId, ref.documentId, ref.version);
-      const meta = await readIndex(db, owner, INDEX.settingMeta, key, stat);
-      let title, visibility, metaSource;
-      if (isObject(meta) && meta.digest === ref.digest) {
-        title = meta.title; visibility = meta.visibility ?? 'public'; metaSource = 'index';
-      } else {
-        // Backward compatibility for documents published before the metadata
-        // index existed. Metadata is extracted here, never returned with body.
-        const document = await readIndex(db, owner, INDEX.libraryDoc, key, stat);
-        if (!isObject(document) || digestOf({ ...document, digest: undefined }) !== ref.digest) continue;
-        title = document.title; visibility = document.visibility ?? 'public'; metaSource = 'document';
-      }
-      if (visibility === 'gm' && viewer !== 'gm') continue;
-      refs.push({
-        section, documentId: ref.documentId, version: ref.version, digest: ref.digest,
-        visibility, title: title ?? ref.documentId, metaSource
-      });
-    }
-  }
-  return refs;
-}
-
 /** World list: ID, name and necessary summary only; no world book or state. */
 export async function v5WorldList(db, owner, input = {}) {
   const stat = stats();
@@ -251,10 +194,6 @@ export async function v5WorldCard(db, owner, input = {}) {
   const worldlineId = firstLine.worldline_id;
   const manifest = await readManifest(db, owner, campaignId, worldlineId, stat);
   if (!manifest) return fail('scope_not_found', '世界元数据缺失');
-  const binding = await readIndex(db, owner, INDEX.binding, v4IndexKey(campaignId, worldlineId), stat);
-  const template = binding && isObject(binding) && SHA_RE.test(binding.digest ?? '')
-    ? await readIndex(db, owner, INDEX.template, v4IndexKey(campaignId, binding.templateId, binding.version), stat)
-    : null;
   const scope = { campaignId, worldlineId };
   const out = attach({
     readOnly: true,
@@ -263,17 +202,14 @@ export async function v5WorldCard(db, owner, input = {}) {
     title: manifest.title ?? campaignId,
     worldId: manifest.worldId ?? campaignId,
     status: manifest.status ?? 'active',
-    settingBinding: binding && isObject(binding) ? {
-      templateId: binding.templateId, version: binding.version, digest: binding.digest,
-      bound: Boolean(template), title: template?.title ?? null
-    } : null,
     model: {
       worldBible: 'class-definition', template: 'constructor',
       worldline: 'instance', worldState: 'current-authority'
     },
     entries: [
-      { id: 'setting', label: '设定目录', nextQuery: nextQuery('listSettingDocuments', scope) },
+      { id: 'setting', label: '设定目录', nextQuery: nextQuery('listSettingDocuments', { campaignId }) },
       { id: 'template', label: '模板目录', nextQuery: nextQuery('listTemplates', { campaignId }) },
+      { id: 'action', label: 'Action 列表', nextQuery: { tool: 'action_manage', arguments: { campaignId, op: 'listConfigs' } } },
       { id: 'worldline', label: '世界线列表', nextQuery: nextQuery('listWorldlines', { campaignId }) },
       { id: 'state', label: '世界线详情', nextQuery: nextQuery('worldlineCard', scope) }
     ],
@@ -309,13 +245,10 @@ export async function v5WorldlineList(db, owner, input = {}) {
   const items = [];
   for (const row of rows.slice(0, limit)) {
     const manifest = await readManifest(db, owner, campaignId, row.worldline_id, stat);
-    const bindingRow = await readIndex(db, owner, INDEX.binding, v4IndexKey(campaignId, row.worldline_id), stat);
     items.push({
       worldlineId: row.worldline_id,
       revision: row.revision,
       v5Enabled: Boolean(manifest?.v5?.enabled),
-      settingBinding: isObject(bindingRow)
-        ? { templateId: bindingRow.templateId, version: bindingRow.version, digest: bindingRow.digest } : null,
       nextQuery: nextQuery('worldlineCard', { campaignId, worldlineId: row.worldline_id })
     });
   }
@@ -344,8 +277,6 @@ export async function v5WorldlineCard(db, owner, input = {}) {
   if (!revision) return fail('scope_not_found', '指定的 Campaign/世界线不存在');
   const manifest = await readManifest(db, owner, campaignId, worldlineId, stat);
   if (!manifest) return fail('scope_not_found', '世界线元数据缺失');
-  const resolved = await resolveBinding(db, owner, { campaignId, worldlineId }, stat);
-  if (resolved.failure) return resolved.failure;
   const scope = { campaignId, worldlineId };
   const partitions = V5_SECTIONS.map(section => ({
     section,
@@ -358,13 +289,6 @@ export async function v5WorldlineCard(db, owner, input = {}) {
     revision: revision.revision,
     memoryRevision: revision.memory_revision,
     v5Enabled: Boolean(manifest.v5?.enabled),
-    settingBinding: {
-      templateId: resolved.binding.templateId,
-      version: resolved.binding.version,
-      digest: resolved.binding.digest,
-      title: resolved.template.title ?? null,
-      documentCount: (await refsOf(db, owner, campaignId, resolved.template, 'gm', stat)).length
-    },
     entries: [
       { id: 'resume', label: '续局摘要', nextQuery: { tool: 'session_bootstrap', arguments: { ...scope, resume: true } } },
       ...partitions.map(entry => ({ id: entry.section, label: entry.section, nextQuery: entry.nextQuery }))
@@ -376,49 +300,35 @@ export async function v5WorldlineCard(db, owner, input = {}) {
 
 /** Setting catalog: one row per version-bound document ref, no content. */
 export async function v5SettingCatalog(db, owner, input = {}) {
-  const stat = stats();
-  const budget = budgetFor('list', input.maxBytes);
-  const { campaignId, worldlineId } = input;
-  if (typeof campaignId !== 'string' || !CAMPAIGN_RE.test(campaignId)
-      || typeof worldlineId !== 'string' || !WORLDLINE_RE.test(worldlineId))
-    return fail('invalid_arguments', 'campaignId/worldlineId 格式不合法');
-  if (input.viewer !== undefined && !['gm', 'player'].includes(input.viewer))
-    return fail('invalid_arguments', 'viewer 仅支持 gm/player');
-  const checked = validateLimit(input);
-  if (checked.failure) return checked.failure;
+  const stat = stats(), budget = budgetFor('list',input.maxBytes);
+  const { campaignId } = input;
+  if (typeof campaignId !== 'string' || !CAMPAIGN_RE.test(campaignId)) return fail('invalid_arguments','campaignId 无效');
+  if (input.viewer !== undefined && !['gm','player'].includes(input.viewer)) return fail('invalid_arguments','viewer 无效');
+  const checked = validateLimit(input); if (checked.failure) return checked.failure;
   const { limit } = checked;
-  const resolved = await resolveBinding(db, owner, { campaignId, worldlineId }, stat);
-  if (resolved.failure) return resolved.failure;
-  const refs = await refsOf(db, owner, campaignId, resolved.template, input.viewer ?? 'player', stat);
-  const binding = bindingHash('settingCatalog', owner, campaignId, worldlineId,
-    resolved.binding.templateId, resolved.binding.version, resolved.binding.digest, input.viewer ?? 'player');
-  const decoded = decodeBoundCursor(input.cursor, binding);
-  if (decoded.failure) return decoded.failure;
-  let offset = 0;
-  if (decoded.cursor) {
-    if (!Number.isSafeInteger(decoded.cursor.o) || decoded.cursor.o < 0 || decoded.cursor.o > refs.length)
-      return fail('invalid_cursor', 'cursor 无效');
-    offset = decoded.cursor.o;
-  }
-  const items = refs.slice(offset, offset + limit).map(ref => ({
-    ...ref,
-    nextQuery: nextQuery('readSettingDocument', {
-      campaignId, worldlineId, documentId: ref.documentId,
-      documentVersion: ref.version, documentDigest: ref.digest, view: 'meta'
-    })
-  }));
-  const nextOffset = offset + items.length;
-  const cursor = nextOffset < refs.length ? encodeBoundCursor(binding, { o: nextOffset }) : null;
-  const out = attach({
-    readOnly: true, view: 'settingCatalog', campaignId, worldlineId,
-    settingBinding: {
-      templateId: resolved.binding.templateId, version: resolved.binding.version, digest: resolved.binding.digest
-    },
-    revision: resolved.revision.revision,
-    items, nextCursor: cursor, complete: cursor === null, truncated: cursor !== null,
-    page: { offset, limit, returned: items.length, nextCursor: cursor, complete: cursor === null }
-  }, stat, budget);
-  return fits(out, budget) ? ok(out) : tooSmall(budget);
+  const exists = await first(db,'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? LIMIT 1',owner,campaignId);
+  if (!exists) return fail('scope_not_found','世界不存在');
+  const head = await first(db,'SELECT version FROM noa_v3_head WHERE owner_id=?',owner);
+  const binding = bindingHash('settingCatalog',owner,campaignId,input.viewer ?? 'player',head.version);
+  const decoded = decodeBoundCursor(input.cursor,binding); if (decoded.failure) return decoded.failure;
+  const [from,to] = v4IndexRange(campaignId);
+  const after = decoded.cursor?.k ?? from;
+  if (typeof after !== 'string' || after < from || after >= to) return fail('invalid_cursor','cursor 无效');
+  const rows = await select(db,`SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>? AND key<? AND
+    (?='gm' OR json_extract(value,'$.visibility')='public') ORDER BY key LIMIT ?`,owner,INDEX.settingMeta,after,to,input.viewer ?? 'player',limit+1);
+  stat.indexReads++; stat.rows+=rows.length; stat.bytesRead+=rows.reduce((n,r)=>n+utf8Length(r.value),0);
+  const make = count => {
+    const items = rows.slice(0,count).map(row=>{ const ref=parse(row.value); return {...ref,metaSource:'index',nextQuery:nextQuery('readSettingDocument',{campaignId, documentId:ref.documentId, viewer:input.viewer ?? 'player',view:'meta'})}; });
+    const cursor=rows.length>count?encodeBoundCursor(binding,{k:rows[count-1].key}):null;
+    return attach({readOnly:true,view:'settingCatalog',campaignId,items,nextCursor:cursor,complete:!cursor,truncated:!!cursor,
+      page:{limit,returned:count,nextCursor:cursor,complete:!cursor}},stat,budget);
+  };
+  let count=Math.min(rows.length,limit), out=make(count);
+  while(count>1 && !fits(out,budget)) out=make(--count);
+  if(!fits(out,budget)) return tooSmall(budget);
+  const end=await first(db,'SELECT version FROM noa_v3_head WHERE owner_id=?',owner);
+  if(end.version!==head.version) return fail('revision_conflict','设定目录读取期间已变化');
+  return ok(out);
 }
 
 function describeEntries(value, base) {
@@ -481,13 +391,9 @@ function stringPage(text, path, pointerKey, cursorValue, budget, outBase, stat) 
 export async function v5SettingDocument(db, owner, input = {}) {
   const stat = stats();
   const budget = budgetFor(input.view === 'value' ? 'value' : 'card', input.maxBytes);
-  const { campaignId, worldlineId, documentId, documentVersion, documentDigest } = input;
-  if (typeof campaignId !== 'string' || !CAMPAIGN_RE.test(campaignId)
-      || typeof worldlineId !== 'string' || !WORLDLINE_RE.test(worldlineId)
-      || typeof documentId !== 'string' || !DOC_ID_RE.test(documentId)
-      || !Number.isSafeInteger(documentVersion) || documentVersion < 1
-      || typeof documentDigest !== 'string' || !SHA_RE.test(documentDigest))
-    return fail('invalid_arguments', '设定文档读取参数无效');
+  const { campaignId, documentId } = input;
+  if (typeof campaignId !== 'string' || !CAMPAIGN_RE.test(campaignId) || typeof documentId !== 'string' || !DOC_ID_RE.test(documentId))
+    return fail('invalid_arguments','设定文档读取参数无效');
   const view = input.view ?? 'meta';
   if (!['meta', 'fields', 'value'].includes(view)) return fail('invalid_arguments', 'view 仅支持 meta/fields/value');
   let path = '';
@@ -498,27 +404,13 @@ export async function v5SettingDocument(db, owner, input = {}) {
     pointer = parsed;
     path = input.path;
   }
-  const resolved = await resolveBinding(db, owner, { campaignId, worldlineId }, stat);
-  if (resolved.failure) return resolved.failure;
-  const ref = (await refsOf(db, owner, campaignId, resolved.template, 'gm', stat)).find(item => item.documentId === documentId
-    && item.version === documentVersion && item.digest === documentDigest);
-  if (!ref) return fail('setting_ref_not_bound', '文档不属于该世界线绑定的设定版本');
-  const document = await readIndex(db, owner, INDEX.libraryDoc,
-    v4IndexKey(campaignId, documentId, documentVersion), stat);
-  if (!isObject(document)) return fail('setting_ref_missing', '设定文档不存在');
-  if (digestOf({ ...document, digest: undefined }) !== documentDigest)
-    return fail('setting_ref_digest_mismatch', '设定文档摘要与绑定不一致');
-  const base = {
-    readOnly: true, view, campaignId, worldlineId,
-    documentId, version: documentVersion, digest: documentDigest,
-    kind: document.kind ?? null, title: document.title ?? null, visibility: document.visibility ?? null,
-    settingBinding: {
-      templateId: resolved.binding.templateId, version: resolved.binding.version, digest: resolved.binding.digest
-    },
-    revision: resolved.revision.revision
-  };
-  const pointerKey = bindingHash('settingDocument', owner, campaignId, worldlineId,
-    resolved.binding.digest, documentId, documentVersion, documentDigest, view, path);
+  const document = await readIndex(db,owner,INDEX.currentSetting,v4IndexKey(campaignId,documentId),stat);
+  if (!isObject(document) || (input.viewer === 'player' && document.visibility !== 'public')) return fail('setting_not_found','设定不存在');
+  const documentDigest=document.digest;
+  if (digestOf({...document,digest:undefined})!==documentDigest) return fail('setting_integrity','设定摘要不匹配');
+  const base={readOnly:true,view,campaignId,documentId,revision:document.revision,digest:documentDigest,
+    kind:document.kind,title:document.title,visibility:document.visibility};
+  const pointerKey=bindingHash('settingDocument',owner,campaignId,documentId,document.revision,documentDigest,view,path);
   if (view === 'meta') {
     const fields = describeEntries(document.content ?? {}, '');
     const out = attach({
@@ -527,7 +419,7 @@ export async function v5SettingDocument(db, owner, input = {}) {
       fieldCount: fields.length,
       entries: [
         { id: 'fields', nextQuery: nextQuery('readSettingDocument', {
-          campaignId, worldlineId, documentId, documentVersion, documentDigest, view: 'fields', path: ''
+          campaignId, documentId, viewer: input.viewer, view: 'fields', path: ''
         }) }
       ],
       contentLoaded: false,

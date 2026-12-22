@@ -4,11 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '../apps/sites/src/shared-hash.ts';
-import { sha256 } from '../packages/core/shared.ts';
+import { sha256, hashText } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
+import { stateFromComponents } from '../apps/sites/src/state-core.js';
 import { bundleDigest } from '../apps/sites/src/v5-migration.js';
 import worker from '../apps/sites/src/worker.js';
 
@@ -200,6 +201,14 @@ test('C2-03 isolated target restores bundle, activates V5 and rejects stale sour
   });
   assert.equal(activated.ok, true, JSON.stringify(activated));
   assert.equal(activated.data.receipt.op, 'v5_migration_activate');
+  assert.equal(activated.data.revision, REVISION + 1);
+  const revision = await target.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER,CAMPAIGN,WL).first();
+  assert.equal(revision.revision,REVISION+1);
+  assert.equal(revision.rng_cursor,5);
+  assert.equal(revision.memory_revision,4);
+  const current = await stateFromComponents(target.db,OWNER,{campaignId:CAMPAIGN,worldlineId:WL});
+  assert.equal(revision.state_hash,hashText(JSON.stringify(current)));
+
   const status = await target.manage('migrationStatus');
   assert.equal(status.data.enabled, true);
   assert.equal(status.data.v5.migrationId, 'mig-target-001');

@@ -1,4 +1,4 @@
-import { hashText, isObject } from '../../../packages/core/shared.ts';
+import { hashText, isObject, sha256 } from '../../../packages/core/shared.ts';
 import { V5_SECTIONS } from './state-core.js';
 
 /**
@@ -79,34 +79,45 @@ function mapLegacyState(state, omissions) {
   return v5;
 }
 
-async function indexRows(db, owner, campaignId, kind) {
+async function indexRows(db, owner, campaignId, kind, omissions) {
   const [from, to] = indexRange(campaignId);
   const rows = await select(db,
-    'SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 500',
+    'SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 501',
     owner, kind, from, to);
-  return rows.map(row => ({ key: row.key, value: parse(row.value) })).filter(row => isObject(row.value));
+  if(rows.length>500 && omissions) omit(omissions,kind,'达到单次导出上限，余量未导出');
+  return rows.slice(0,500).map(row => ({ key: row.key, value: parse(row.value) })).filter(row => isObject(row.value));
 }
 
-async function settingBundle(db, owner, campaignId) {
-  const documents = (await indexRows(db, owner, campaignId, INDEX_KINDS.libraryDoc)).map(row => row.value);
-  const templates = (await indexRows(db, owner, campaignId, INDEX_KINDS.template)).map(row => row.value);
+async function settingBundle(db, owner, campaignId, omissions) {
+  const documents = (await indexRows(db, owner, campaignId, INDEX_KINDS.libraryDoc, omissions)).map(row => row.value);
+  const templates = (await indexRows(db, owner, campaignId, INDEX_KINDS.template, omissions)).map(row => row.value);
   const bindingsRow = await select(db,
     'SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 500',
     owner, INDEX_KINDS.binding, indexPrefix(campaignId), `${indexPrefix(campaignId)}\uffff`);
   return {
     documents, templates,
+    currentDocuments: (await indexRows(db,owner,campaignId,'v5.world.settingCurrent',omissions)).map(row=>row.value),
+    currentTemplates: (await indexRows(db,owner,campaignId,'v5.world.templateCurrent',omissions)).map(row=>row.value),
     bindings: bindingsRow.map(row => ({ key: row.key, value: parse(row.value) })).filter(row => isObject(row.value))
   };
 }
 
-async function actionBundle(db, owner, campaignId) {
+async function actionBundle(db, owner, campaignId, worldlineId, omissions) {
   const out = { keys: {} };
   for (const [name, kind] of Object.entries(INDEX_KINDS)) {
     if (!name.startsWith('action') && !name.startsWith('ui')) continue;
-    const rows = await indexRows(db, owner, campaignId, kind);
+    let rows;
+    if(name==='actionLast'){
+      const prefix=indexPrefix(campaignId)+keyPart(worldlineId)+':';
+      const scoped=await select(db,'SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 501',owner,kind,prefix,prefix+'\uffff');
+      if(scoped.length>500)omit(omissions,kind,'达到单次导出上限，余量未导出');
+      rows=scoped.slice(0,500).map(row=>({key:row.key,value:parse(row.value)})).filter(row=>isObject(row.value));
+    }else rows=await indexRows(db,owner,campaignId,kind,omissions);
     out[name] = rows.map(row => row.value);
     out.keys[name] = rows.map(row => row.key);
   }
+  const presentation=await first(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,'v4.presentation.campaign',keyPart(campaignId));
+  if(presentation){out.campaignPresentation=parse(presentation.value);}
   return out;
 }
 
@@ -179,13 +190,28 @@ export async function buildMigrationBundle(db, owner, input, loadState) {
       v5[section] = section === 'noa' ? {} : {};
     }
   }
-  const setting = await settingBundle(db, owner, campaignId);
-  const action = await actionBundle(db, owner, campaignId);
+  const setting = await settingBundle(db, owner, campaignId, omissions);
+  // Only migration may translate historical immutable records. Unambiguous
+  // single versions are safe; multiple versions are deliberately omitted.
+  if (!manifest.v5?.enabled) {
+    for(const [group,idField,current] of [['documents','documentId','currentDocuments'],['templates','templateId','currentTemplates']]){
+      const byId=new Map();
+      for(const row of setting[group]){if(!byId.has(row[idField])) byId.set(row[idField],[]); byId.get(row[idField]).push(row);}
+      for(const [id,rows] of byId){
+        if(setting[current].some(row=>row[idField]===id)) continue;
+        if(rows.length!==1){omit(omissions,`setting/${group}/${id}`,'存在多个历史版本，未自动选择');continue;}
+        const row=rows[0];
+        const value=group==='documents'?{campaignId,documentId:id,kind:row.kind,title:row.title,visibility:row.visibility,content:row.content,revision:1}
+          :{campaignId,templateId:id,title:row.title,initial:mapLegacyState(row.initial,omissions),revision:1};
+        value.digest=sha256({...value,digest:undefined});setting[current].push(value);
+      }
+    }
+  }
+  const action = await actionBundle(db, owner, campaignId, worldlineId, omissions);
   const memory = await memoryBundle(db, owner, campaignId, worldlineId, omissions);
-  if (!setting.documents.length) omit(omissions, 'setting/documents', ' Campaign 未发布版本化世界书文档');
-  if (!setting.templates.length) omit(omissions, 'setting/templates', ' Campaign 未发布开局模板');
-  if (!setting.bindings.some(row => row.key === `${keyPart(campaignId)}:${keyPart(worldlineId)}`))
-    omit(omissions, 'setting/binding', '该世界线尚未绑定版本化设定');
+  if (!setting.documents.length && !setting.currentDocuments.length) omit(omissions, 'setting/documents', ' Campaign 未发布版本化世界书文档');
+  if (!setting.templates.length && !setting.currentTemplates.length) omit(omissions, 'setting/templates', ' Campaign 未发布开局模板');
+
   const bundle = {
     format: MIGRATION_FORMAT,
     source: {

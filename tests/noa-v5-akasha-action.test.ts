@@ -8,7 +8,7 @@ import { sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 import { page } from '../apps/sites/src/page.js';
 
@@ -98,13 +98,15 @@ async function publish(s: any, actionId: string, adapted: boolean) {
     format: 'html-fragment', html: '<section data-noa-surface="v5.surface">结算</section>', bindings: []
   };
   const config = configOf(actionId, 1, adapted);
-  for (const [op, args] of [
-    ['publishProgram', { program }], ['activateProgram', { programId: program.programId, version: 1 }],
-    ['publishAsset', { asset }], ['activateAsset', { assetId: asset.assetId, version: 1, surface: asset.surface }],
-    ['publishConfig', { config }], ['activateConfig', { actionId, version: 1 }]
-  ] as const) {
-    const result = await s.call('action_manage', { campaignId: CAMPAIGN, op, ...args });
-    assert.equal(result.ok, true, JSON.stringify(result));
+  if(adapted){
+    const result=await s.call('action_manage',{campaignId:CAMPAIGN,op:'saveAction',expectedRevision:0,actionId,config,program,asset});
+    assert.equal(result.ok,true,JSON.stringify(result));
+  }else{
+    for(const [kind,key,value] of [
+      ['v4.action.program',v4IndexKey(CAMPAIGN,program.programId,1),program],
+      ['v4.action.config',v4IndexKey(CAMPAIGN,actionId,1),{...config,digest:sha256({...config,digest:undefined})}],
+      ['v4.action.active',v4IndexKey(CAMPAIGN,actionId),{actionId,version:1,digest:sha256({...config,digest:undefined})}]
+    ])await s.db.prepare('INSERT INTO noa_v3_index VALUES (?,?,?,?)').bind(OWNER,kind,key,JSON.stringify(value)).run();
   }
   return config;
 }
@@ -172,4 +174,20 @@ test('C3-02 unadapted Program and unmapped effects stay fenced with zero partial
   assert.equal(fenced.code, 'v5_action_adaptation_required');
   const after = await s.db.prepare('SELECT revision,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER, CAMPAIGN, WL).first();
   assert.deepEqual(after, before);
+});
+
+test('V5 current Action edit is atomic and needs no publish/activate workflow', async () => {
+  const s=await setup();
+  try {
+    const args={campaignId:CAMPAIGN,actionId:'current.action',expectedRevision:0,config:configOf('current.action',1,true),program:{language:'javascript',source:SOURCE}};
+    const created=await s.call('action_manage',{...args,op:'saveAction'});
+    assert.equal(created.ok,true,JSON.stringify(created)); assert.equal(created.data.revision,1);
+    const legacy=await s.call('action_manage',{campaignId:CAMPAIGN,op:'publishConfig',config:args.config});assert.equal(legacy.code,'v5_definition_required');
+    const stale=await s.call('action_manage',{...args,op:'saveAction'}); assert.equal(stale.ok,false);
+    const listed=await s.call('action_manage',{campaignId:CAMPAIGN,op:'listConfigs'});
+    assert.deepEqual(listed.data.items.map((x:any)=>x.actionId),['current.action']);
+    const disabled=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'disableAction',expectedRevision:1}); assert.equal(disabled.ok,true,JSON.stringify(disabled));
+    const read=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'readConfig'}); assert.equal(read.data.active.enabled,false);
+    const deleted=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'deleteAction',expectedRevision:2}); assert.equal(deleted.ok,true);
+  } finally { s.close(); }
 });

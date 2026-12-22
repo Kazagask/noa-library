@@ -367,6 +367,7 @@ async function readChatGroupAnchorRelations(db, owner, campaignId, worldlineId, 
  */
 export async function syncChatGroupExtension(db, owner, { campaignId, worldlineId }, hints = {}) {
   if (!campaignId || !worldlineId) return { ok: false, code: 'invalid_arguments', message: '缺少作用域' };
+  if(await worldlineV5Enabled(db,owner,{campaignId,worldlineId}))return {ok:true,skipped:'v5_legacy_retired'};
   const state = hints.state ?? await stateFromComponents(db, owner, { campaignId, worldlineId });
   if (!state) return { ok: false, code: 'state_missing', message: '权威状态分片缺失' };
   const working = hints.working ?? (await readDoc(db, owner, wfamily('working', campaignId, worldlineId))) ?? {};
@@ -459,6 +460,7 @@ export async function syncAllChatGroups(db, owner) {
 export async function extensionRefreshV3(db, owner, args = {}) {
   const scope = await resolveV3Scope(db, owner, args);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if(await worldlineV5Enabled(db,owner,scope))return fail('v5_legacy_retired','V5 已退役图谱、派生扩展和旧待办的业务写入');
   const result = await syncChatGroupExtension(db, owner, scope);
   if (!result.ok) return fail('extension_refresh_failed', result.message ?? '派生索引重建失败');
   return ok(result);
@@ -998,6 +1000,7 @@ export async function commitEventV3(db, owner, input, authoritySnapshot = null) 
     const v5Enabled = manifest?.v5?.enabled === true;
     const operations = input.operations;
     const legacyPatch = isObject(input.statePatch) && Object.keys(input.statePatch).length > 0;
+    if(v5Enabled && ((input.entities?.length??0)||(input.relations?.length??0)||(input.pendingEvents?.length??0)))return fail('v5_legacy_retired','V5 不再写入图谱或旧待办队列');
     if (v5Enabled && legacyPatch)
       return { ok: false, code: 'v5_operations_required', message: 'V5 世界线禁止 legacy statePatch 写入' };
     if (!v5Enabled && operations !== undefined)
@@ -1385,9 +1388,6 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
   // Read-only derived projection, not a second queue: working todos stay in
   // their legacy overlay and V5 schedules stay in the V5 partition.
   const waitingOn = [
-    ...(working.pendingEvents ?? []).filter(item => ['open', 'active'].includes(item.status)).slice(0, 8)
-      .map(item => ({ id: item.id, status: item.status, source: 'working',
-        ...(item.action !== undefined ? { action: item.action } : {}) })),
     ...pendingSchedules.map(item => ({ id: item.id, status: item.status, source: 'schedules',
       ...(item.dueAt !== undefined ? { dueAt: item.dueAt } : {}),
       ...(item.clockId !== undefined ? { clockId: item.clockId } : {}) }))
@@ -1424,7 +1424,7 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
     }).filter(ep => !args.asOf || !ep.at || ep.at <= args.asOf),
     revision, memoryRevision, rngCursor: revisionRow?.rng_cursor ?? null,
     scene: working.scene,
-    activeTodos: (working.pendingEvents ?? []).filter(t => ['open', 'active'].includes(t.status)).slice(0, 8),
+    activeTodos: [],
     pendingSchedules,
     waitingOn,
     note: 'V5 状态由 state_read 只读视图按需读取；本摘要不含整卡或导演规则正文。'
@@ -1433,7 +1433,7 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
     const resume = await v4ResumeContext(db, owner, {
       campaignId, worldlineId,
       state: { revision, scene: working.scene, phase: working.phase, rng: { cursor: revisionRow?.rng_cursor ?? null } },
-      working, revisionRow
+      working:{...working,pendingEvents:[]}, revisionRow
     });
     resume.scope = { campaignId, worldlineId, revision, memoryRevision, rngCursor: revisionRow?.rng_cursor ?? null };
     if (resume.available?.readRefs) {
@@ -2981,7 +2981,7 @@ export async function campaignCreateV3(db, owner, input = {}, authoritySnapshot 
 
   const at = new Date().toISOString();
   const manifest = {
-    manifestVersion: 1, id: campaignId, title: input.title.trim(), worldId, worldlineId, status: 'active',
+    manifestVersion: 1, id: campaignId, title: input.title.trim(), worldId, worldlineId, status: 'active', v5:{enabled:true,enabledAtRevision:1},
     paths: {
       state: `campaigns/${campaignId}/${worldlineId}/state`,
       entities: `campaigns/${campaignId}/${worldlineId}/entities`,
@@ -2997,7 +2997,8 @@ export async function campaignCreateV3(db, owner, input = {}, authoritySnapshot 
   const state = {
     schemaVersion: 1, docId: campaignId, worldId, worldlineId, revision: 1, updatedAt: at,
     rng: null, clock: { turn: 0, date: '', period: 'day' },
-    actors: {}, inventory: [], resources: {}, quests: [], flags: {}, extension: {}
+    actors: {}, inventory: [], resources: {}, quests: [], flags: {}, extension: {},
+    v5:{actors:{},factions:{},spaces:{},noa:{},clocks:{main:{id:'main',name:'主时钟',now:0,unit:'day'}},schedules:{}}
   };
   const working = { memoryRevision: 0, scene: '', pendingEvents: [], playerViewer: null };
   const version = head.version + 1;
@@ -3014,7 +3015,7 @@ export async function campaignCreateV3(db, owner, input = {}, authoritySnapshot 
   // 世界线/分片」同时成立，消除先读后写的 TOCTOU 窗口。GLOB 前缀覆盖所有
   // <family>:<campaignId>:<worldlineId> 分片，无需新增表或索引。
   const campaignFamily = `*:${campaignId}:*`;
-  const statements = [
+  const statements = [authority.statement,
     q(db, `INSERT INTO noa_v3_cas_guard SELECT
         EXISTS(SELECT 1 FROM noa_v3_head WHERE owner_id=? AND version=?)
         AND NOT EXISTS(SELECT 1 FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?)
@@ -3263,6 +3264,7 @@ async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if(input.kind!=='episode'&&await worldlineV5Enabled(db,owner,scope))return fail('v5_legacy_retired','V5 已退役图谱、派生扩展和旧待办的业务写入');
   const { campaignId, worldlineId } = scope;
   const txKey = scopedTxKey(campaignId, worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, input.idempotencyKey), { campaignId, worldlineId });
@@ -3326,7 +3328,7 @@ async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
     throw error;
   }
   // A group anchor or member entity may have changed; refresh the derived layer.
-  await syncChatGroupExtension(db, owner, { campaignId, worldlineId });
+  if(!await worldlineV5Enabled(db,owner,scope))await syncChatGroupExtension(db, owner, { campaignId, worldlineId });
   return ok(result);
 }
 
@@ -3355,6 +3357,7 @@ export async function memoryReviseV3(db, owner, input, authoritySnapshot = null)
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if(input.kind!=='episode'&&await worldlineV5Enabled(db,owner,scope))return fail('v5_legacy_retired','V5 已退役图谱、派生扩展和旧待办的业务写入');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey), scope);
   if (prior?.error) return prior.error;
@@ -3485,6 +3488,7 @@ export async function todoStatusV3(db, owner, input, authoritySnapshot = null) {
   if (authority.failure) return authority.failure;
   const scope = await resolveV3Scope(db, owner, input);
   if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  if(await worldlineV5Enabled(db,owner,scope))return fail('v5_legacy_retired','V5 已退役图谱、派生扩展和旧待办的业务写入');
   const txKey = scopedTxKey(scope.campaignId, scope.worldlineId, input.idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(scope.worldlineId, input.idempotencyKey), scope);
   if (prior?.error) return prior.error;
@@ -3996,12 +4000,83 @@ export async function exportActionDefinitionsV4(db, owner, input = {}) {
   return verify({campaignId,records,nextCursor:more?{kind:last.kind,key:last.key}:null,done:!more});
 }
 
+// Current Action edits are one CAS transaction. Internal immutable snapshots
+// remain only so old receipts and UI projections can be recovered.
+async function manageCurrentAction(db, owner, input, authoritySnapshot) {
+  const {campaignId,op,expectedRevision}=input;
+  const actionId=input.actionId??input.config?.actionId;
+  if(!v4Id(actionId,64)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
+    return fail('invalid_arguments','需要 actionId 与 expectedRevision（创建为 0）');
+  if(!await hasV5Campaign(db,owner,campaignId)) return fail('v5_required','仅 V5 Campaign 支持直接编辑');
+  const authority=await writableAuthority(db,owner,authoritySnapshot); if(authority.failure)return authority.failure;
+  const key=v4IndexKey(campaignId,actionId);
+  const prior=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.actionActive,key).first();
+  const current=prior?decode(prior.value):null;
+  const actual=current?.definitionRevision??current?.version??0;
+  if(actual!==expectedRevision)return fail('revision_conflict','Action revision 不匹配',{actual});
+  if(op!=='saveAction'&&(!current||current.deleted))return fail('action_config_not_found','Action 不存在');
+  const at=new Date().toISOString(), inserts=[];
+  let next={...current,actionId,definitionRevision:actual+1,at};
+  if(op==='saveAction'){
+    if(!isObject(input.config)||input.config.actionId!==undefined&&input.config.actionId!==actionId)
+      return fail('invalid_arguments','需要同一 actionId 的 config');
+    // Allocate an immutable snapshot number across all three internal records.
+    const prefix=key+':';
+    const max=await q(db,`SELECT MAX(CAST(json_extract(value,'$.version') AS INTEGER)) AS n FROM noa_v3_index WHERE owner_id=? AND kind IN (?,?,?) AND key>=? AND key<?`,owner,V4_INDEX.actionConfig,V4_INDEX.actionProgram,V4_INDEX.uiAsset,prefix,prefix+'\uffff').first();
+    const version=Math.max(Number(max?.n??0),actual)+1;
+    const {digest:ignored, ...body}=input.config;
+    const raw={...body,schema:V4_ACTION_CONFIG_SCHEMA,campaignId,actionId,version};
+    if(input.program!==undefined){
+      if(!isObject(input.program))return fail('invalid_arguments','program 必须是对象');
+      const {digest:ignoredProgram,...programBody}=input.program;
+      const checked=validateActionProgram({...programBody,schema:V4_ACTION_PROGRAM_SCHEMA,programId:actionId,version});
+      if(checked.failure)return checked.failure;
+      const program=checked.program;
+      raw.rule={...raw.rule,program:{programId:actionId,version,digest:program.digest}};
+      inserts.push([V4_INDEX.actionProgram,v4IndexKey(campaignId,actionId,version),program]);
+    }
+    if(input.asset!==undefined){
+      if(!isObject(input.asset))return fail('invalid_arguments','asset 必须是对象');
+      const {digest:ignoredAsset,...assetBody}=input.asset;
+      const checked=validateUiAsset({...assetBody,schema:V4_UI_ASSET_SCHEMA,assetId:actionId,version});
+      if(checked.failure)return checked.failure;
+      const asset=checked.asset;
+      raw.ui={surface:asset.surface,assetId:actionId,assetVersion:version,assetDigest:asset.digest};
+      inserts.push([V4_INDEX.uiAsset,v4IndexKey(campaignId,actionId,version),asset]);
+    }
+    const checked=validateActionConfig(raw); if(checked.failure)return checked.failure;
+    const config=checked.config;
+    if(input.program===undefined){const r=await resolveActionProgram(db,owner,campaignId,config);if(r.failure)return r.failure;}
+    if(input.asset===undefined){const r=await resolveActionUiAsset(db,owner,campaignId,config);if(r.failure)return r.failure;}
+    if(config.rule.kind!==READ_QUERY_KIND&&config.rule.v5?.adapter!=='noa-v5-operations/v1')
+      return fail('v5_action_adaptation_required','须声明 V5 operations 适配');
+    inserts.push([V4_INDEX.actionConfig,v4IndexKey(campaignId,actionId,version),config]);
+    next={actionId,version,digest:config.digest,surface:config.ui?.surface,definitionRevision:actual+1,enabled:input.active!==false,at};
+  }else{
+    next.enabled=op==='enableAction';
+    if(op==='deleteAction')next.deleted=true;
+  }
+  try{
+    await db.batch([authority.statement,
+      q(db,`INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?`,owner,V4_INDEX.actionActive,key,prior?.value??null),
+      advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard'),
+      ...inserts.map(([kind,k,value])=>q(db,'INSERT INTO noa_v3_index VALUES (?,?,?,?)',owner,kind,k,encode(value))),
+      q(db,'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',owner,V4_INDEX.actionActive,key,encode(next))]);
+    return ok({campaignId,actionId,revision:next.definitionRevision,enabled:next.enabled,deleted:next.deleted??false});
+  }catch(error){
+    if(String(error?.message??'').includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('revision_conflict','Action 编辑期间发生并发修改'));
+    throw error;
+  }
+}
+
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
 export async function actionManageV3(db, owner, input, authoritySnapshot = null) {
   const scopeFailure = v4ScopeFailure(input?.campaignId);
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
+  if(['saveAction','enableAction','disableAction','deleteAction'].includes(op))return manageCurrentAction(db,owner,input,authoritySnapshot);
+  if(['publishProgram','activateProgram','publishConfig','activateConfig','publishAsset','activateAsset','deactivateAsset'].includes(op)&&await hasV5Campaign(db,owner,campaignId))return fail('v5_definition_required','V5 Action 使用 saveAction/enableAction/disableAction/deleteAction');
   const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset', 'readCampaignPresentation', 'setCampaignPresentation']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 action_manage 操作');
 
@@ -4028,10 +4103,15 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
     if (!row) return fail(isConfig ? 'action_config_not_found' : 'action_program_not_found', '版本不存在');
     const record = decode(row.value);
     const presentation = isConfig ? await effectivePresentation(db, owner, campaignId, record) : null;
-    return ok({ [idKey]: id, record, active: active ? { version: active.version, digest: active.digest, at: active.at ?? null } : null, campaignId, readOnly: true,
+    return ok({ [idKey]: id, record, active: active ? { version: active.version, digest: active.digest, at: active.at ?? null, revision:active.definitionRevision??active.version, enabled:active.enabled!==false, deleted:active.deleted===true } : null, campaignId, readOnly: true,
       ...(presentation ? { presentation } : {}) });
   }
 
+  if(op==='listConfigs'&&await hasV5Campaign(db,owner,campaignId)){
+    const [from,to]=v4IndexRange(campaignId);
+    const rows=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 201',owner,V4_INDEX.actionActive,from,to).all();
+    return ok({items:rows.results.slice(0,200).map(row=>decode(row.value)).filter(x=>!x.deleted).map(x=>({actionId:x.actionId,revision:x.definitionRevision??x.version,enabled:x.enabled!==false,surface:x.surface})),truncated:rows.results.length>200});
+  }
   if (op === 'listPrograms' || op === 'listConfigs' || op === 'listAssets') {
     const kind = op === 'listPrograms' ? V4_INDEX.actionProgram : op === 'listConfigs' ? V4_INDEX.actionConfig : V4_INDEX.uiAsset;
     const [fromKey, toKey] = v4IndexRange(campaignId);
@@ -4220,13 +4300,14 @@ async function resolveActiveActionConfig(db, owner, campaignId, actionId) {
   const active = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, V4_INDEX.actionActive, activeKey).first();
   if (!active) return { failure: fail('action_config_not_active', 'Action 没有已激活配置') };
   const pointer = decode(active.value);
+  if(pointer.enabled===false||pointer.deleted)return {failure:fail('action_config_not_active','Action 已停用')};
   const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
     owner, V4_INDEX.actionConfig, v4IndexKey(campaignId, actionId, pointer.version)).first();
   if (!row) return { failure: fail('action_config_not_found', '已激活的 Action 配置缺失') };
   const config = decode(row.value);
   if (config.version !== pointer.version || config.digest !== pointer.digest)
     return { failure: fail('action_config_integrity', '已激活配置摘要不一致') };
-  return { config };
+  return { config, activeValue:active.value };
 }
 
 /**
@@ -4453,6 +4534,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const txBody = { receipt, result, fingerprint };
   const statements = [
     authority.statement,
+    ...(state.v5?[q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,V4_INDEX.actionActive,v4IndexKey(campaignId,actionId),resolved.activeValue)]:[]),
     scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revisionRow)),
     advanceHeadStatement(db, owner),
     q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -4529,6 +4611,13 @@ export async function uiViewV3(db, owner, input) {
   if (scopeFailure) return scopeFailure;
   if (!v4Id(input.surface, 32)) return fail('invalid_arguments', 'surface 无效');
   const { campaignId, worldlineId, surface } = input;
+  if(surface==='v5'){
+    if(input.receiptId!==undefined)return fail('invalid_arguments','V5 默认面板不绑定历史回执');
+    if(!await worldlineV5Enabled(db,owner,{campaignId,worldlineId}))return fail('v5_required','目标世界线未启用 V5');
+    const row=await q(db,'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',owner,campaignId,worldlineId).first();
+    if(!row)return fail('scope_not_found','世界线不存在');
+    return ok({builtin:'v5',surface,campaignId,worldlineId,revision:row.revision});
+  }
   let receiptId = input.receiptId;
   if (receiptId !== undefined && !v4Id(receiptId, 128)) return fail('invalid_arguments', 'receiptId 无效');
   if (!receiptId) {
@@ -4917,8 +5006,9 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
   const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
   if (scopeFailure) return scopeFailure;
   const { campaignId, worldlineId } = input;
-  if (!v4Id(input.templateId, 64) || !v4Version(input.templateVersion) || !v4Sha(input.templateDigest))
-    return fail('invalid_arguments', '必须显式提供模板 ID、版本与摘要');
+  const direct=await hasV5Campaign(db,owner,campaignId);
+  if(!v4Id(input.templateId,64)|| (direct ? !Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1 : !v4Version(input.templateVersion)||!v4Sha(input.templateDigest)))
+    return fail('invalid_arguments',direct?'需要模板 ID 与 expectedRevision':'必须显式提供模板 ID、版本与摘要');
   if (!v4Id(input.idempotencyKey, 128)) return fail('invalid_arguments', 'idempotencyKey 无效');
   if (input.rngSeed !== undefined && (!Number.isSafeInteger(input.rngSeed) || input.rngSeed < 0))
     return fail('invalid_arguments', 'rngSeed 必须是非负安全整数');
@@ -4936,18 +5026,23 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
     return ok({ ...stored.result, receipt: stored.receipt, duplicate: true });
   }
 
-  const templateKey = v4IndexKey(campaignId, input.templateId, input.templateVersion);
+  const templateKind=direct?V5_TEMPLATE:V4_WORLDLINE_INDEX.template;
+  const templateKey = direct?v4IndexKey(campaignId,input.templateId):v4IndexKey(campaignId, input.templateId, input.templateVersion);
   const templateRow = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
-    owner, V4_WORLDLINE_INDEX.template, templateKey).first();
+    owner, templateKind, templateKey).first();
   if (!templateRow) return fail('template_not_found', '开局模板不存在');
   let template;
   try { template = decode(templateRow.value); } catch { return fail('template_integrity', '开局模板不可解析'); }
-  const checked = validateWorldlineTemplate(template);
+  const checked = direct?{template:{...template,version:template.revision,worldId:campaignId,initial:{v5:template.initial},settingRefs:{worldBible:null}}}:validateWorldlineTemplate(template);
   if (checked.failure) return checked.failure;
-  if (checked.template.digest !== input.templateDigest)
-    return fail('template_digest_mismatch', '开局模板摘要与请求不一致');
-  const refs = await verifyWorldlineTemplateRefs(db, owner, checked.template);
-  if (refs) return refs;
+  if(direct){
+    if(template.revision!==input.expectedRevision)return fail('revision_conflict','模板已变化',{actual:template.revision});
+    if(v4Digest({...template,digest:undefined})!==template.digest)return fail('template_integrity','模板摘要不一致');
+    try{validateV5References(template.initial);}catch(error){return fail('invalid_arguments',String(error.message));}
+  }else{
+    if(checked.template.digest!==input.templateDigest)return fail('template_digest_mismatch','开局模板摘要与请求不一致');
+    const refs=await verifyWorldlineTemplateRefs(db,owner,checked.template);if(refs)return refs;
+  }
 
   const existing = await q(db, 'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
     owner, campaignId, worldlineId).first();
@@ -4988,7 +5083,8 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
     inventory: structuredClone(checked.template.initial.inventory ?? []),
     resources: structuredClone(checked.template.initial.resources ?? {}),
     quests: structuredClone(checked.template.initial.quests ?? []),
-    flags, extension
+    flags:direct?{}:flags, extension:direct?{}:extension,
+    ...(direct?{v5:structuredClone(template.initial)}:{})
   };
   const working = {
     memoryRevision: 0, scene: checked.template.initial.scene ?? '',
@@ -4996,7 +5092,7 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
   };
   const manifest = {
     manifestVersion: 1, id: campaignId, title: checked.template.title, worldId: checked.template.worldId,
-    worldlineId, status: 'active', template: templateMeta,
+    worldlineId, status: 'active', ...(direct?{v5:{enabled:true,enabledAtRevision:1}}:{template:templateMeta}),
     paths: {
       state: `campaigns/${campaignId}/${worldlineId}/state`,
       entities: `campaigns/${campaignId}/${worldlineId}/entities`,
@@ -5025,7 +5121,7 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
   const result = {
     campaignId, worldlineId, template: templateMeta, revision: 1, memoryRevision: 0,
     rng: state.rng, rngCursor: 0, eventId, receiptId, receipt,
-    setting: { source: 'library', worldBibleRef: checked.template.settingRefs.worldBible }
+    setting: direct?{source:'campaign'}:{ source: 'library', worldBibleRef: checked.template.settingRefs.worldBible }
   };
 
   const statements = [
@@ -5042,7 +5138,7 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
         AND NOT EXISTS(SELECT 1 FROM noa_v3_doc WHERE owner_id=? AND (family=? OR family=?))
         AND NOT EXISTS(SELECT 1 FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?
           AND json_extract(body,'$.receipt.campaignId')=?)`,
-      owner, head.version, owner, V4_WORLDLINE_INDEX.template, templateKey, templateRow.value,
+      owner, head.version, owner, templateKind, templateKey, templateRow.value,
       owner, campaignId, worldlineId,
       owner, campaignId, worldlineId, owner, campaignId, worldlineId, owner, campaignId, worldlineId,
       owner, campaignId, worldlineId, owner, campaignId, worldlineId,
@@ -5054,9 +5150,9 @@ export async function worldlineRestartV3(db, owner, input = {}, authoritySnapsho
     ...putWorkingStatements(db, owner, workingFamily, working, version),
     q(db, 'INSERT INTO noa_v3_revision VALUES (?,?,?,?,?,?,?)',
       owner, campaignId, worldlineId, 1, 0, 0, hashText(encode(state))),
-    ...worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, checked.template, version),
+    ...(!direct?[...worldlineTemplateMemoryStatements(db, owner, campaignId, worldlineId, checked.template, version),
     q(db, 'INSERT INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.binding,
-      v4IndexKey(campaignId, worldlineId), encode({ campaignId, worldlineId, ...templateMeta, receiptId, createdAt: at })),
+      v4IndexKey(campaignId, worldlineId), encode({ campaignId, worldlineId, ...templateMeta, receiptId, createdAt: at }))]:[]),
     q(db, 'INSERT INTO noa_v3_event VALUES (?,?,?,?,?,?,?)',
       owner, campaignId, worldlineId, eventId, 0, encode(event), hashText(encode(event))),
     q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)',
@@ -5233,11 +5329,6 @@ export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = n
     const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',
       owner, campaignId, worldlineId).first();
     if (!revision) return fail('scope_not_found', '目标世界线不存在');
-    if (input.enforceSourceRevision !== false
-        && (revision.revision !== bundle.source.revision || revision.state_hash !== bundle.source.stateHash))
-      return fail('source_authority_stale', '源权威版本与目标世界线不一致', {
-        expectedRevision: bundle.source.revision, actualRevision: revision.revision
-      });
     const manifestDoc = await q(db, 'SELECT body,digest,version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?',
       owner, wfamily('manifest', campaignId, worldlineId), '').first();
     if (!manifestDoc) return fail('scope_not_found', '世界线元数据缺失');
@@ -5255,22 +5346,43 @@ export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = n
       if (conflict) return conflict;
       return ok({ ...decode(prior.body).result, duplicate: true });
     }
+    if (input.enforceSourceRevision !== false
+        && (revision.revision !== bundle.source.revision || revision.memory_revision !== bundle.source.memoryRevision
+          || revision.rng_cursor !== bundle.source.rngCursor || revision.state_hash !== bundle.source.stateHash))
+      return fail('source_authority_stale', '源权威版本与目标世界线不一致', {
+        expectedRevision: bundle.source.revision, actualRevision: revision.revision
+      });
     const authority = await writableAuthority(db, owner, authoritySnapshot);
     if (authority.failure) return authority.failure;
+    const scope = { campaignId, worldlineId };
+    const [state, working, head] = await Promise.all([
+      stateFromComponents(db, owner, scope), readDoc(db, owner, wfamily('working', campaignId, worldlineId)),
+      q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first()
+    ]);
+    if (!state || !working || !head || state.revision !== revision.revision || state.v5 !== undefined)
+      return fail('migration_state_invalid','目标状态或修订号不可用');
     const at = new Date().toISOString();
-    const nextManifest = { ...manifest, v5: { enabled: true, migrationId, enabledAtRevision: revision.revision, digest } };
+    const nextRevision = revision.revision + 1;
+    const version = head.version + 1;
+    const nextV5 = Object.fromEntries(V5_SECTIONS.map(section => [section, section === 'noa' ? bundle.v5.noa
+      : Object.fromEntries(Object.entries(bundle.v5[section]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0))]));
+    const nextState = { ...state, revision: nextRevision, updatedAt: at, v5: nextV5 };
+    const nextWorking = { ...working, memoryRevision: revision.memory_revision + 1 };
+    const nextManifest = { ...manifest, v5: { enabled: true, migrationId, enabledAtRevision: nextRevision, digest } };
     const manifestBody = encode(nextManifest);
     const eventId = `v5-migration-${hashText(digest).slice(0, 12)}`;
     const receiptId = `v5receipt-${hashText(digest).slice(0, 12)}`;
     const fingerprint = requestFingerprint({ ...input, bundle: { digest } });
     const receipt = { id: receiptId, op: 'v5_migration_activate', status: 'applied', actor: owner, at,
-      campaignId, worldlineId, migrationId, digest, appliedRevision: revision.revision,
+      campaignId, worldlineId, migrationId, digest, appliedRevision: nextRevision, memoryRevision: nextWorking.memoryRevision,
       omissions: bundle.omissions.length };
     const event = { id: eventId, type: 'v5.migration.activated', campaignId, worldlineId, at,
-      migrationId, digest, receiptId, revision: revision.revision, omissions: bundle.omissions };
-    const result = { migrationId, digest, revision: revision.revision, receipt, event };
+      migrationId, digest, receiptId, revision: nextRevision, omissions: bundle.omissions };
+    const result = { migrationId, digest, revision: nextRevision, receipt, event };
     const statements = [
       authority.statement,
+      scopeCasStatement(db, owner, scope, expectedFromRow(revision)),
+      advanceHeadStatement(db, owner),
       q(db, 'INSERT INTO noa_v3_cas_guard SELECT (SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?)=?',
         owner, wfamily('manifest', campaignId, worldlineId), '', manifestDoc.version),
       q(db, 'DELETE FROM noa_v3_cas_guard'),
@@ -5278,34 +5390,51 @@ export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = n
         owner, wfamily('manifest', campaignId, worldlineId), '', manifestDoc.version + 1, manifestBody, hashText(manifestBody)),
       q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, 'v5.migration.active',
         stagingKey(campaignId, worldlineId, 'active'),
-        encode({ migrationId, digest, enabledAt: at, revision: revision.revision }))
+        encode({ migrationId, digest, enabledAt: at, revision: nextRevision })),
+      ...putWorkingStatements(db,owner,wfamily('working',campaignId,worldlineId),nextWorking,version),
+      q(db,'UPDATE noa_v3_revision SET revision=?,memory_revision=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?',nextRevision,nextWorking.memoryRevision,hashText(encode(nextState)),owner,campaignId,worldlineId)
     ];
     const collector = {
       prepare: sql => ({ bind: (...params) => db.prepare(sql).bind(...params) }),
       batch: async collected => { statements.push(...collected); return []; }
     };
-    await writeStateDiffToComponents(collector, owner, { campaignId, worldlineId }, {}, { v5: bundle.v5 }, revision.revision, at);
-    for (const [name, kind] of Object.entries(ACTION_INDEX_KINDS)) {
-      const keys = bundle.action.keys?.[name] ?? [];
-      const items = bundle.action[name] ?? [];
-      for (let i = 0; i < items.length; i++) {
-        statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, kind,
-          keys[i] ?? v4IndexKey(campaignId, JSON.stringify(items[i])), encode(items[i])));
+    // No orphaned rows may leak into the activated partition set.
+    for (const section of V5_SECTIONS) statements.push(q(db, 'DELETE FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=?',owner,campaignId,worldlineId,v5CollectionId(section)));
+    await writeStateDiffToComponents(collector, owner, scope, state, nextState, version, at);
+    // Shared definition imports never overwrite a different existing record.
+    const addDefinition = async (kind,key,value) => {
+      const body=encode(value);
+      const prior=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,kind,key).first();
+      if(prior && v4Digest(decode(prior.value))!==v4Digest(value)) return fail('migration_definition_conflict','共享定义已存在不同内容',{kind,key});
+      statements.push(q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,kind,key,prior?.value??null),
+        q(db,'INSERT OR IGNORE INTO noa_v3_index VALUES (?,?,?,?)',owner,kind,key,body));
+      return null;
+    };
+    for (const [name,kind] of Object.entries(ACTION_INDEX_KINDS)) {
+      const keys=bundle.action.keys?.[name]??[],items=bundle.action[name]??[];
+      for(let i=0;i<items.length;i++){
+        const key=keys[i];
+        if(typeof key!=='string'||!key.startsWith(v4IndexPrefix(campaignId))) return fail('migration_definition_scope_mismatch','Action 定义作用域不一致');
+        if(name==='actionLast'&&!key.startsWith(v4IndexKey(campaignId,worldlineId)+':')) continue;
+        const error=await addDefinition(kind,key,items[i]);if(error)return error;
       }
     }
-    for (const document of bundle.setting.documents ?? []) {
-      const key = v4IndexKey(campaignId, document.documentId, document.version);
-      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.libraryDoc, key, encode(document)));
-      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, 'v5.world.settingMeta', key,
-        encode({ campaignId, documentId: document.documentId, kind: document.kind, version: document.version,
-          visibility: document.visibility, title: document.title, digest: document.digest })));
+    if(bundle.action.campaignPresentation!==undefined){
+      const value=bundle.action.campaignPresentation;
+      if(!isObject(value)||!Number.isSafeInteger(value.revision)||value.revision<1||!(value.instructions===null||presentationText(value.instructions)))return fail('migration_definition_scope_mismatch','Campaign 表现定义无效');
+      const error=await addDefinition(V4_INDEX.campaignPresentation,v4IndexKey(campaignId),value);if(error)return error;
     }
-    for (const template of bundle.setting.templates ?? [])
-      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.template,
-        v4IndexKey(campaignId, template.templateId, template.version), encode(template)));
-    for (const binding of bundle.setting.bindings ?? [])
-      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_WORLDLINE_INDEX.binding,
-        binding.key, encode(binding.value)));
+    for(const document of bundle.setting.currentDocuments??[]){
+      if(document.campaignId!==campaignId||!v4Id(document.documentId,64)||v4Digest({...document,digest:undefined})!==document.digest) return fail('migration_definition_scope_mismatch','设定作用域或摘要不一致');
+      const key=v4IndexKey(campaignId,document.documentId);
+      const error=await addDefinition(V5_SETTING,key,document);if(error)return error;
+      const metaError=await addDefinition(V5_SETTING_META,key,currentSettingMeta(document));if(metaError)return metaError;
+    }
+    for(const template of bundle.setting.currentTemplates??[]){
+      if(template.campaignId!==campaignId||!v4Id(template.templateId,64)||v4Digest({...template,digest:undefined})!==template.digest) return fail('migration_definition_scope_mismatch','模板作用域或摘要不一致');
+      const error=await addDefinition(V5_TEMPLATE,v4IndexKey(campaignId,template.templateId),template);if(error)return error;
+    }
+    statements.push(q(db,'DELETE FROM noa_v3_cas_guard'));
     const memoryFamilies = { episodes: 'episode', entities: 'entity', relations: 'relation' };
     for (const [group, kind] of Object.entries(memoryFamilies)) {
       for (const row of bundle.memory[group] ?? []) {
@@ -5322,15 +5451,77 @@ export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = n
         row.receipt?.eventId ?? row.eventId ?? key, scopedTxKey(campaignId, worldlineId, key),
         row.receipt?.id ?? row.receiptId ?? key, worldlineId, row.seq ?? 0, row.fingerprint ?? '', encode(row)));
     }
-    const seq = (await q(db, 'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?', owner, worldlineId).first())?.seq ?? -1;
+    const seq = Math.max((await q(db, 'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner,campaignId, worldlineId).first())?.seq ?? -1,
+      ...bundle.memory.events.map(row=>Number(row.seq ?? 0)), ...bundle.memory.receipts.map(row=>Number(row.seq ?? 0)));
     statements.push(q(db, 'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)', owner, eventId, txKey, receiptId,
       worldlineId, seq + 1, fingerprint, encode({ receipt, result, fingerprint })));
     statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_event VALUES (?,?,?,?,?,?,?)', owner, campaignId, worldlineId,
       eventId, seq + 1, encode(event), hashText(encode(event))));
-    await db.batch(statements);
+    try { await db.batch(statements); }
+    catch (error) {
+      if (String(error?.message ?? '').includes('CHECK constraint failed: success=1'))
+        return authorityRaceFailure(db,owner,authority,fail('concurrent_write','迁移激活期间权威已变化'));
+      throw error;
+    }
     return ok(result);
   }
   return fail('invalid_arguments', '未知的迁移操作');
+}
+
+// Current shared definitions are one record per Campaign/key, not a version
+// publication plane. The internal revision/digest are CAS tokens only.
+const V5_SETTING = 'v5.world.settingCurrent', V5_SETTING_META = 'v5.world.settingCurrentMeta';
+const V5_TEMPLATE = 'v5.world.templateCurrent';
+function currentSettingMeta(document) {
+  const { campaignId,documentId,kind,title,visibility,revision,digest }=document;
+  return {campaignId,documentId,kind,title,visibility,revision,digest};
+}
+async function hasV5Campaign(db,owner,campaignId) {
+  return Boolean(await q(db,`SELECT 1 AS ok FROM noa_v3_revision r JOIN noa_v3_doc d ON d.owner_id=r.owner_id
+    AND d.family='manifest:'||r.campaign_id||':'||r.worldline_id AND d.slot=''
+    WHERE r.owner_id=? AND r.campaign_id=? AND json_extract(d.body,'$.v5.enabled')=1 LIMIT 1`,owner,campaignId).first());
+}
+async function manageCurrentWorldDefinition(db,owner,input,authoritySnapshot) {
+  const {campaignId,op,expectedRevision}=input;
+  const isSetting=op.endsWith('SettingDocument'), kind=isSetting?V5_SETTING:V5_TEMPLATE;
+  const source=isSetting?input.document:input.template;
+  const idField=isSetting?'documentId':'templateId', id=source?.[idField]??input[idField];
+  if(!v4Id(id,64)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
+    return fail('invalid_arguments','需要业务 ID 与 expectedRevision（创建为 0）');
+  if(!await q(db,'SELECT 1 AS ok FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? LIMIT 1',owner,campaignId).first()) return fail('scope_not_found','世界不存在');
+  const authority=await writableAuthority(db,owner,authoritySnapshot); if(authority.failure) return authority.failure;
+  const key=v4IndexKey(campaignId,id);
+  const prior=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,kind,key).first();
+  const revision=prior?decode(prior.value).revision:0;
+  if(revision!==expectedRevision) return fail('revision_conflict','定义 revision 已变化',{actual:revision});
+  const remove=op.startsWith('delete');
+  if(remove&&!prior) return fail('definition_not_found','定义不存在');
+  let record;
+  if(!remove){
+    if(!isObject(source)||source.campaignId!==undefined&&source.campaignId!==campaignId) return fail('invalid_arguments','定义格式或 Campaign 不一致');
+    if(typeof source.title!=='string'||!source.title.trim()||source.title.length>200) return fail('invalid_arguments','标题无效');
+    if(isSetting){
+      if(!V4_SETTING_SECTIONS.includes(source.kind)||!['public','gm'].includes(source.visibility)||source.content===undefined||encode(source.content).length>262144) return fail('invalid_arguments','设定类型、可见性或正文无效');
+      record={campaignId,documentId:id,kind:source.kind,title:source.title,visibility:source.visibility,content:source.content,revision:revision+1};
+    } else {
+      if(!isObject(source.initial)||encode(source.initial).length>262144) return fail('invalid_arguments','模板初始数据无效');
+      try { validateV5References(source.initial); } catch(error){return fail('invalid_arguments',String(error.message));}
+      record={campaignId,templateId:id,title:source.title,initial:source.initial,revision:revision+1};
+    }
+    record.digest=v4Digest({...record,digest:undefined});
+  }
+  const statements=[authority.statement,
+    q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,kind,key,prior?.value??null),
+    advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard')];
+  if(remove){
+    statements.push(q(db,'DELETE FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,kind,key));
+    if(isSetting) statements.push(q(db,'DELETE FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V5_SETTING_META,key));
+  }else{
+    statements.push(q(db,'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',owner,kind,key,encode(record)));
+    if(isSetting) statements.push(q(db,'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',owner,V5_SETTING_META,key,encode(currentSettingMeta(record))));
+  }
+  try{await db.batch(statements);}catch(error){if(String(error.message).includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('concurrent_write','定义编辑并发冲突'));throw error;}
+  return ok(remove?{[idField]:id,deleted:true}:isSetting?currentSettingMeta(record):{templateId:id,title:record.title,revision:record.revision,digest:record.digest});
 }
 
 /** Minimum MCP-facing business entry for author-managed restart and setting reads. */
@@ -5342,11 +5533,24 @@ export async function worldlineManageToolV3(db, owner, input = {}, authoritySnap
     if (scopeFailure) return scopeFailure;
   }
   const operations = new Set([
-    'publishSettingDocument', 'publishTemplate', 'listTemplates', 'restart', 'readSetting',
+    'publishSettingDocument', 'publishTemplate', 'saveSettingDocument', 'deleteSettingDocument', 'saveTemplate', 'deleteTemplate', 'readTemplate', 'listTemplates', 'restart', 'readSetting',
     'worldList', 'worldCard', 'listWorldlines', 'worldlineCard', 'listSettingDocuments', 'readSettingDocument',
     'migrationDryRun', 'exportMigration', 'importMigration', 'activateMigration', 'migrationStatus'
   ]);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 worldline_manage 操作');
+  if (['saveSettingDocument','deleteSettingDocument','saveTemplate','deleteTemplate'].includes(op)) return manageCurrentWorldDefinition(db,owner,input,authoritySnapshot);
+  if (op === 'readTemplate') {
+    if(!v4Id(input.templateId,64)) return fail('invalid_arguments','templateId 无效');
+    const row=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V5_TEMPLATE,v4IndexKey(campaignId,input.templateId)).first();
+    return row?ok(decode(row.value)):fail('template_not_found','模板不存在');
+  }
+  if (op === 'listTemplates' && await hasV5Campaign(db,owner,campaignId)) {
+    const rows=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? ORDER BY key LIMIT 200',owner,V5_TEMPLATE,...v4IndexRange(campaignId)).all();
+    return ok({items:rows.results.map(row=>{const {initial,...meta}=decode(row.value);return meta;})});
+  }
+  if (['publishSettingDocument','publishTemplate'].includes(op) && await hasV5Campaign(db,owner,campaignId))
+    return fail('v5_definition_required','V5 使用直接保存定义，不再发布版本');
+  if (op === 'readSetting' && await hasV5Campaign(db,owner,campaignId)) return v5SettingCatalog(db,owner,input);
   if (op === 'restart') return worldlineRestartV3(db, owner, { ...input, campaignId }, authoritySnapshot);
   if (op === 'readSetting') return worldlineSettingViewV3(db, owner, { ...input, campaignId });
   // C1 progressive World big-card reads: metadata/index only, strictly read-only.

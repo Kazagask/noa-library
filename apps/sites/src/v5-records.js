@@ -20,7 +20,7 @@ export const V5_SCHEDULE_STATUSES = Object.freeze(['scheduled', 'pending', 'reso
 
 const RICH_CARD_SECTIONS = new Set(V5_RICH_CARD_SECTIONS);
 const SECTIONS = new Set(V5_SECTIONS);
-const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor', '$ref']);
 const ROOT_PROTECTED = new Set(['id', 'worldlineId', 'campaignId', 'revision', 'updatedAt', 'rng', 'memoryRevision']);
 const CLOCK_MACHINE_FIELDS = new Set(['id', 'now']);
 const SCHEDULE_MACHINE_FIELDS = new Set(['id', 'clockId', 'ownerRef', 'dueAt', 'recurrence', 'status', 'lastHandledAt']);
@@ -208,6 +208,7 @@ function assertNoCycles(map, parentOf, label) {
 
 /** Validate only machine-processable core references on the final state. */
 export function validateV5References(v5, deleted = new Set()) {
+  assertSafeObject(v5,'v5');
   for (const section of V5_SECTIONS) {
     if (!isObject(v5[section])) reject('v5_state_missing', `V5 分区 ${section} 缺失或不是对象`);
   }
@@ -244,7 +245,20 @@ export function validateV5References(v5, deleted = new Set()) {
     if (schedule.clockId !== undefined && schedule.clockId !== null) ref('clocks', schedule.clockId, `schedules/${id}.clockId`);
     if (schedule.ownerRef !== undefined && schedule.ownerRef !== null) resolveOwnerRef(v5, schedule.ownerRef, deleted);
   }
-  assertNoCycles(v5.actors, actor => (actor.fatherId ?? actor.motherId) ?? null, 'actors 亲缘');
+  const visited = new Set(), active = new Set();
+  // Both parent pointers are edges; use an explicit stack to avoid recursion limits.
+  for (const id of Object.keys(v5.actors)) {
+    const stack = [[id,false]];
+    while (stack.length) {
+      const [key,exit] = stack.pop();
+      if (exit) { active.delete(key); visited.add(key); continue; }
+      if (active.has(key)) reject('reference_cycle','actors 亲缘存在自引用或环',{ id:key });
+      if (visited.has(key)) continue;
+      active.add(key); stack.push([key,true]);
+      const actor = v5.actors[key];
+      for (const parent of [actor.fatherId,actor.motherId]) if (parent != null) stack.push([parent,false]);
+    }
+  }
   assertNoCycles(v5.factions, faction => faction.parentId ?? null, 'factions 从属');
   assertNoCycles(v5.spaces, space => space.parentId ?? null, 'spaces 层级');
 }

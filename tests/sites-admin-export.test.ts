@@ -113,7 +113,7 @@ test('Action/UI export: immutable versions, active pointers, headless presentati
   await manage('activateConfig',{actionId:config.actionId,version:1});
   await manage('setCampaignPresentation',{expectedRevision:0,instructions:'银白风格'});
   const other=await campaignCreateV3(s.db,owner,{campaignId:'other-test',worldlineId:'wl-main',title:'Other Campaign',idempotencyKey:'ACTION-EXPORT-OTHER'});assert.ok(other.ok,JSON.stringify(other));
-  await manage('publishProgram',{program:{...program(1),programId:'other.scope'}},'other-test');
+  await manage('saveAction',{actionId:'other.scope',expectedRevision:0,program:program(1),config:{rule:{...config.rule,v5:{adapter:'noa-v5-operations/v1',effects:{}}}}},'other-test');
   await manage('publishProgram',{program:{...program(1),programId:'other.owner'}},'demo','other-owner');
   const before=await s.readEvidence();
   const cat=await s.admin({action:'export_actions'});assert.equal(cat.status,200,JSON.stringify(cat));assert.equal(cat.body.totalCounts.programs,19);
@@ -127,7 +127,7 @@ test('Action/UI export: immutable versions, active pointers, headless presentati
   assert.equal(of('activePrograms')[0].version,1);assert.equal(of('activeConfigs')[0].version,1);assert.equal(of('activeAssets')[0].version,1);
   assert.equal(of('configs').find(r=>r.version===2).presentation.instructions,'星夜紫');assert.equal(of('assets').length,2);
   assert.equal(of('campaignPresentation')[0].instructions,'银白风格');assert.ok(all.every(r=>!r.warning));
-  const otherPage=await s.admin({action:'export_actions',campaignId:'other-test',anchor:cat.body.anchor});assert.equal(otherPage.body.records.length,1);assert.equal(otherPage.body.records[0].record.programId,'other.scope');
+  const otherPage=await s.admin({action:'export_actions',campaignId:'other-test',anchor:cat.body.anchor});assert.equal(otherPage.body.records.length,3);assert.equal(otherPage.body.records.find(r=>r.type==='programs').record.programId,'other.scope');
   assert.equal((await s.admin({action:'export_actions',campaignId:'demo',anchor:cat.body.anchor},'other-owner')).status,403);
   assert.equal((await s.admin({action:'export_actions',campaignId:'missing',anchor:cat.body.anchor})).status,404);
   assert.equal((await s.admin({action:'export_actions',campaignId:'demo',anchor:cat.body.anchor,cursor:{kind:'bad',key:'oops'}})).status,400);
