@@ -5226,6 +5226,8 @@ export async function v5MigrationV3(db, owner, input = {}, authoritySnapshot = n
       digest
     };
     if (bundleDigest(bundle) !== digest) return fail('migration_digest_mismatch', '迁移暂存摘要不一致');
+    const invalidBundle = validateBundle(bundle);
+    if (invalidBundle) return fail(invalidBundle, '迁移暂存校验失败');
     try { validateV5References(bundle.v5); }
     catch (error) { return fail('migration_state_invalid', String(error?.message ?? error)); }
     const revision = await q(db, 'SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',

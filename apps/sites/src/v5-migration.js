@@ -130,10 +130,21 @@ async function memoryBundle(db, owner, campaignId, worldlineId, omissions) {
     'SELECT body FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=? ORDER BY seq LIMIT 250',
     owner, campaignId, worldlineId);
   out.events = events.map(row => parse(row.body)).filter(isObject);
+  // worldline_id is not unique across Campaigns. Scope receipts before the
+  // limit, and never infer a missing Campaign from a matching worldline name.
   const receipts = await select(db,
-    'SELECT body FROM noa_v3_tx WHERE owner_id=? AND worldline_id=? ORDER BY seq LIMIT 250',
-    owner, worldlineId);
-  out.receipts = receipts.map(row => parse(row.body)).filter(isObject);
+    `SELECT body FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?
+      AND CASE WHEN json_valid(body) THEN json_extract(body,'$.receipt.campaignId')=? AND json_extract(body,'$.receipt.worldlineId')=? ELSE 0 END
+      ORDER BY seq,idempotency_key LIMIT 251`,
+    owner, worldlineId, campaignId, worldlineId);
+  out.receipts = receipts.slice(0, 250).map(row => parse(row.body)).filter(isObject);
+  if (receipts.length > 250) omit(omissions, 'memory/receipts', '达到单次导出上限，余量未导出');
+  const unscoped = await first(db,
+    `SELECT count(*) AS count FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?
+      AND CASE WHEN json_valid(body) THEN
+        json_extract(body,'$.receipt.campaignId') IS NULL OR json_extract(body,'$.receipt.worldlineId') IS NULL
+        ELSE 1 END`, owner, worldlineId);
+  if (unscoped?.count) omit(omissions, 'memory/receipts', '存在无法证明完整作用域的历史回执，未导入');
   return out;
 }
 
@@ -225,6 +236,9 @@ export function validateBundle(bundle) {
   for (const section of V5_SECTIONS) if (!isObject(bundle.v5[section])) return 'bundle_state_invalid';
   if (!isObject(bundle.action) || !isObject(bundle.setting) || !isObject(bundle.memory)) return 'bundle_parts_invalid';
   if (!Array.isArray(bundle.omissions)) return 'bundle_omissions_invalid';
+  if (!Array.isArray(bundle.memory.receipts) || bundle.memory.receipts.some(row =>
+    !isObject(row?.receipt) || row.receipt.campaignId !== bundle.source.campaignId
+    || row.receipt.worldlineId !== bundle.source.worldlineId)) return 'migration_receipt_scope_mismatch';
   return null;
 }
 

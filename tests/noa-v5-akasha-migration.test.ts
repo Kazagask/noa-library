@@ -233,3 +233,33 @@ test('C2-03 isolated target restores bundle, activates V5 and rejects stale sour
   assert.equal(stale.ok, false);
   assert.equal(stale.code, 'source_authority_stale');
 });
+
+test('FINAL migration scopes receipts before page limit and rejects foreign or unscoped imported receipts', async t => {
+  const s = await environment('receipt-scope');
+  t.after(s.close);
+  const insert = async (campaign: string | null, i: number) => {
+    const key = `scope-${campaign ?? 'unknown'}-${i}`;
+    const body = { receipt: { id: key, eventId: key, worldlineId: WL, ...(campaign ? { campaignId: campaign } : {}) }, result: {} };
+    await s.db.prepare('INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)')
+      .bind(OWNER, key, key, key, WL, i, '', JSON.stringify(body)).run();
+    return body;
+  };
+  // Foreign receipts precede the valid receipt by more than the output limit.
+  for (let i = 0; i < 251; i++) await insert('OTHER-CAMPAIGN', i);
+  const unknown = await insert(null, 251);
+  const own = await insert(CAMPAIGN, 252);
+  const bundle = await exportBundle(s);
+  assert.ok(bundle.memory.receipts.some((row: any) => row.receipt.id === own.receipt.id));
+  assert.ok(bundle.memory.receipts.every((row: any) => row.receipt.campaignId === CAMPAIGN && row.receipt.worldlineId === WL));
+  assert.ok(bundle.omissions.some((row: any) => row.path === 'memory/receipts'));
+  for (const invalid of [unknown, { receipt: { ...own.receipt, campaignId: 'OTHER-CAMPAIGN' } }]) {
+    const forged = structuredClone(bundle);
+    forged.memory.receipts.push(invalid);
+    forged.digest = bundleDigest(forged);
+    const result = await s.manage('importMigration', { bundle: forged, idempotencyKey: 'SCOPE-INVALID' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'migration_receipt_scope_mismatch');
+  }
+  const status = await s.manage('migrationStatus');
+  assert.equal(status.data.staged.state, null);
+});
