@@ -1,0 +1,86 @@
+{
+  "slice": "NOA-V5-AKASHA-001 Slice C",
+  "generatedAt": "2026-12-22T05:15:20.454Z",
+  "sourceCommit": "1d8df5190e1e777b10b46d16e03a02cc4fff5642",
+  "environment": {
+    "kind": "isolated-worker-sqlite",
+    "hosted": false,
+    "campaigns": [
+      "V5C"
+    ],
+    "worldlines": [
+      "wl-main",
+      "wl-alt"
+    ]
+  },
+  "passed": 7,
+  "total": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "C1_world_card_no_full_assembly",
+      "pass": true,
+      "entries": [
+        "setting",
+        "template",
+        "worldline",
+        "state"
+      ],
+      "statements": 5
+    },
+    {
+      "name": "PERF-01_world_card_ab",
+      "pass": true,
+      "worldCardBytes": 2849,
+      "fullSettingBytes": 66515,
+      "ratio": 23.35,
+      "note": "A=worldCard 元数据入口；B=readSetting 全量设定正文；仅记录实测，不预设收益。"
+    },
+    {
+      "name": "C1_long_setting_document_paging",
+      "pass": true,
+      "pages": 36,
+      "maxBytes": 2711,
+      "totalBytes": 97223
+    },
+    {
+      "name": "C4_independent_evolution_and_resume",
+      "pass": true,
+      "main": "甲·改",
+      "alt": "甲",
+      "resumeRevision": 712
+    },
+    {
+      "name": "C2_target_restore_and_activation",
+      "pass": true,
+      "digest": "f857122e7b21bae67daf8c2b5841ecc3563f574ca06656791e8f60707e6b4e94",
+      "omitted": 0,
+      "targetRevision": 711,
+      "crossEnvironment": true,
+      "sourceRevisionEnforced": false,
+      "actor": "甲·改"
+    },
+    {
+      "name": "C4_read_zero_side_effects_and_no_legacy_authority",
+      "pass": true,
+      "legacyCode": "v5_operations_required"
+    },
+    {
+      "name": "C3_tool_surface_unchanged",
+      "pass": true,
+      "tools": 38
+    }
+  ],
+  "hosted": {
+    "status": "BLOCKED",
+    "reason": "没有经授权的隔离测试世界线托管 MCP 端点、owner 身份与会话凭据；未接触正式环境。",
+    "requiredEnv": [
+      "NOA_V5_HOSTED_MCP_URL",
+      "NOA_V5_HOSTED_OWNER",
+      "NOA_V5_HOSTED_CAMPAIGN",
+      "NOA_V5_HOSTED_WORLDLINE",
+      "NOA_V5_HOSTED_ISOLATION_TOKEN"
+    ],
+    "attempted": false
+  }
+}
