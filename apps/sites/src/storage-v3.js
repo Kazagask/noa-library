@@ -3706,11 +3706,14 @@ async function readCampaignPresentation(db, owner, campaignId) {
 }
 
 async function effectivePresentation(db, owner, campaignId, config) {
-  if (!config.presentation) return null;
+  // V5 headless Actions inherit the world's brief without an explicit opt-in.
+  // Keep V4 opt-in and existing HTML asset semantics until the V5.1 UI cut.
+  if (config.ui || (!config.presentation && config.rule?.v5?.adapter !== 'noa-v5-operations/v1')) return null;
   const defaults = await readCampaignPresentation(db, owner, campaignId);
+  if (!config.presentation && !defaults.instructions) return null;
   return { mode: 'native',
     ...(defaults.instructions ? { campaignInstructions: defaults.instructions, campaignPresentationRevision: defaults.revision } : {}),
-    ...(config.presentation.instructions ? { instructions: config.presentation.instructions } : {}) };
+    ...(config.presentation?.instructions ? { instructions: config.presentation.instructions } : {}) };
 }
 
 function validateActionConfig(config) {
@@ -4473,23 +4476,27 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   nextState.updatedAt = new Date().toISOString();
   const firstRoll = vm.draws[0];
   const roll = { value: firstRoll?.value ?? null, threshold: null, success: null, cursor: vm.nextCursor, draws: vm.draws };
-  const previousMatch = v5Adapter ? { v5: structuredClone(state.v5) } : stateView;
+  // Headless V5 receipts describe the committed operation, not a second
+  // copy of the world. Legacy HTML bindings retain their historical snapshot
+  // until the independent Pages/React cut.
+  const compactV5 = Boolean(v5Adapter && !config.ui);
+  const previousMatch = compactV5 ? null : v5Adapter ? { v5: structuredClone(state.v5) } : stateView;
   const program = { programId: config.rule.program.programId, version: config.rule.program.version, digest: config.rule.program.digest };
-  const nextMatch = v5Adapter
+  const nextMatch = compactV5 ? null : v5Adapter
     ? { v5: structuredClone(nextState.v5), program, result: output.projection ?? null }
     : { matchId: null, state: v4ProjectState(nextState, config.rule.stateScope.writes), program, result: output.projection ?? null };
   const outcome = typeof output.outcome === 'string' ? output.outcome.slice(0, 64) : 'APPLIED';
   const scoreDelta = 0;
   const receiptExtras = { program, rngDraws: vm.draws.length,
     ...(v5Adapter ? { v5: v5Detail, adapter: v5Adapter } : {}),
-    ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash']) };
+    ...v4SafeExtras(output.receipt, ['id', 'op', 'status', 'actor', 'actorId', 'at', 'campaignId', 'worldlineId', 'idempotencyKey', 'actionId', 'configVersion', 'configDigest', 'uiAssetDigest', 'appliedRevision', 'outcome', 'hash', ...(compactV5 ? ['program', 'rngDraws', 'v5', 'adapter', 'matchId', 'rollValue', 'rollThreshold'] : [])]) };
   const projectionExtras = { program, data: output.projection ?? {},
-    ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision']) };
+    ...v4SafeExtras(output.projection, ['surface', 'assetId', 'assetVersion', 'assetDigest', 'matchId', 'actorId', 'configVersion', 'configDigest', 'revision', ...(compactV5 ? ['program', 'data', 'outcome', 'score', 'turn', 'scoreDelta', 'match'] : [])]) };
   const eventExtras = { program, effects: vm.effects, rngDraws: vm.draws,
     ...(v5Adapter ? { v5Operations, v5Changed: v5Detail.changed, v5ScheduleProgress: v5Detail.scheduleProgress } : {}),
-    ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) };
+    ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection', ...(compactV5 ? ['program', 'effects', 'rngDraws', 'v5Operations', 'v5Changed', 'v5ScheduleProgress', 'roll', 'outcome', 'scoreDelta', 'skill', 'difficulty'] : [])]) };
   const resultExtras = { program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
-    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView', 'presentation']) };
+    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView', 'presentation', ...(compactV5 ? ['program', 'effects', 'rngDraws', 'cycles', 'receipt', 'duplicate'] : [])]) };
   const deltaKey = `${v5Adapter ? 'v5' : 'v4'}.action.program.${config.rule.program.programId}`;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
@@ -4500,7 +4507,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const fingerprint = requestFingerprint(input);
   const receipt = {
     id: receiptId, op: 'action_execute', status: 'applied', actor: owner, actorId, at: nextState.updatedAt,
-    campaignId, worldlineId, idempotencyKey, actionId, matchId, configVersion: config.version,
+    campaignId, worldlineId, idempotencyKey, actionId, ...(!compactV5 ? { matchId } : {}), configVersion: config.version,
     configDigest: config.digest, ...(config.ui ? { uiAssetDigest: config.ui.assetDigest } : {}),
     appliedRevision: nextState.revision, outcome, rollValue: roll.value,
     rollThreshold: roll.threshold, hash: hashText(encode({ roll, fingerprint })),
@@ -4509,18 +4516,21 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const projection = {
     ...(config.ui ? { surface: config.ui.surface, assetId: config.ui.assetId,
       assetVersion: config.ui.assetVersion, assetDigest: config.ui.assetDigest } : {}),
-    matchId, actorId, score: nextMatch.score, turn: nextMatch.turn,
-    outcome, scoreDelta, configVersion: config.version, configDigest: config.digest,
-    revision: nextState.revision, match: structuredClone(nextMatch),
+    actorId, outcome, configVersion: config.version, configDigest: config.digest,
+    revision: nextState.revision,
+    ...(!compactV5 ? { matchId, score: nextMatch.score, turn: nextMatch.turn,
+      scoreDelta, match: structuredClone(nextMatch) } : {}),
     ...projectionExtras
   };
   const event = {
     id: eventId, type: 'v4.action.executed', campaignId, worldlineId, at: receipt.at,
-    actionId, matchId, actor: owner, actorId, configVersion: config.version, configDigest: config.digest,
+    actionId, actor: owner, actorId, configVersion: config.version, configDigest: config.digest,
     roll: { value: roll.value, threshold: roll.threshold, success: roll.success, cursor: roll.cursor, nextCursor: nextState.rng.cursor },
-    outcome, scoreDelta, skill: null, difficulty: null,
-    delta: { [deltaKey]: { before: previousMatch, after: nextMatch } },
-    projection,
+    outcome,
+    ...(compactV5
+      ? { delta: { [deltaKey]: { beforeRevision: state.revision, afterRevision: nextState.revision } } }
+      : { matchId, scoreDelta, skill: null, difficulty: null,
+        delta: { [deltaKey]: { before: previousMatch, after: nextMatch } }, projection }),
     ...eventExtras
   };
   // REVIEW-010C-A: the committed Action result carries its own authoritative

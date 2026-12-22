@@ -191,3 +191,68 @@ test('V5 current Action edit is atomic and needs no publish/activate workflow', 
     const deleted=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'deleteAction',expectedRevision:2}); assert.equal(deleted.ok,true);
   } finally { s.close(); }
 });
+
+test('V5 FINAL: headless inherits campaign prompt and keeps receipts independent of unrelated rich cards', async t => {
+  const s = await setup();
+  t.after(s.close);
+  const scope = { campaignId: CAMPAIGN, worldlineId: WL };
+  const manage = (op: string, args: any = {}) => s.call('action_manage', { ...scope, op, ...args });
+  const discovery = await worker.fetch(new Request('https://sites.local/mcp', {
+    method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-id':OWNER},
+    body:JSON.stringify({jsonrpc:'2.0',id:90,method:'tools/list',params:{}})
+  }),s.env,{});
+  const listed:any=await discovery.json();
+  assert.match(listed.result.tools.find((x:any)=>x.name==='action_manage').description,/saveAction.*globalThis.noaAction/);
+  const actionId = 'final.headless';
+  const source = `globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:1});return {outcome:'SETTLED',projection:{value:1}}}};`;
+  const config = {rule:{kind:'noa-v4-action-program/v1',params:{},stateScope:{reads:[],writes:['x']},limits:{rngBudget:0,maxEffects:1},v5:{adapter:'noa-v5-operations/v1',effects:{x:{section:'actors',id:'actor.a',path:'/dailyTraining'}}}}};
+  const saved = await manage('saveAction', {actionId,expectedRevision:0,config,program:{language:'javascript',source}});
+  assert.equal(saved.ok,true,JSON.stringify(saved));
+  const withoutPrompt = await manage('readConfig',{actionId});
+  assert.equal(withoutPrompt.data.presentation,undefined);
+  const theme = '星夜紫与银白；只展示权威结果';
+  const prompt = await manage('setCampaignPresentation',{expectedRevision:0,instructions:theme});
+  assert.equal(prompt.ok,true,JSON.stringify(prompt));
+  const read = await manage('readConfig',{actionId});
+  const expected = {mode:'native',campaignInstructions:theme,campaignPresentationRevision:1};
+  assert.deepEqual(read.data.presentation,expected);
+  // A large unrelated extension used to be repeated in event delta and match.
+  const marker = 'UNRELATED-RICH-CARD-正文'.repeat(1500);
+  const extension = await s.call('state_commit',{...scope,expectedRevision:REVISION,idempotencyKey:'large-unrelated-card',operations:[{op:'set',section:'spaces',id:'space.s',path:'/description',value:marker}]});
+  assert.equal(extension.ok,true,JSON.stringify(extension));
+  const input = {...scope,actionId,expectedRevision:REVISION+1,params:{},idempotencyKey:'final-headless-1'};
+  const executed = await s.call('action_execute',input);
+  assert.equal(executed.ok,true,JSON.stringify(executed).slice(0,1000));
+  const d=executed.data;
+  assert.deepEqual(d.presentation,expected);
+  assert.equal(d.revision,REVISION+2);
+  assert.equal(d.projection.value,1);
+  assert.equal(d.projection.match,undefined);
+  assert.equal(d.event.projection,undefined);
+  assert.equal(d.event.matchId,undefined);
+  assert.equal(d.receipt.matchId,undefined);
+  assert.deepEqual(d.event.delta['v5.action.program.final.headless'],{beforeRevision:REVISION+1,afterRevision:REVISION+2});
+  assert.equal(d.event.v5Operations.length,1);
+  assert.equal(d.receipt.v5.changed[0].id,'actor.a');
+  const encoded=JSON.stringify(d);
+  assert.ok(!encoded.includes('UNRELATED-RICH-CARD'));
+  assert.ok(Buffer.byteLength(encoded)<8192, String(Buffer.byteLength(encoded)));
+  const actor=await s.call('state_read',{...scope,section:'actors',view:'value',id:'actor.a',path:'/dailyTraining',expectedRevision:REVISION+2});
+  assert.equal(actor.data.value,1);
+  const updated=await manage('setCampaignPresentation',{expectedRevision:1,instructions:'新风格'});
+  assert.equal(updated.ok,true,JSON.stringify(updated));
+  const replay=await s.call('action_execute',input);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.receipt,d.receipt);
+  assert.deepEqual(replay.data.presentation,expected);
+  const mismatch=await s.call('action_execute',{...input,actorId:'actor.a'});
+  assert.equal(mismatch.code,'idempotency_conflict');
+  const receipt=await s.call('event_receipt',{...scope,lookup:input.idempotencyKey});
+  assert.equal(receipt.ok,true,JSON.stringify(receipt));
+  assert.deepEqual(receipt.data.result.presentation,expected);
+  assert.ok(!JSON.stringify(receipt).includes('UNRELATED-RICH-CARD'));
+  const override=await manage('saveAction',{actionId,expectedRevision:1,config:{...config,presentation:{mode:'native',instructions:'训练专属'}},program:{language:'javascript',source}});
+  assert.equal(override.ok,true,JSON.stringify(override));
+  const readOverride=await manage('readConfig',{actionId});
+  assert.deepEqual(readOverride.data.presentation,{mode:'native',campaignInstructions:'新风格',campaignPresentationRevision:2,instructions:'训练专属'});
+});

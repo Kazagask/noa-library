@@ -60,8 +60,8 @@ const definitions = {
   memory_revise: ['修正记忆。关系使用自身 revision，实体与情景使用 memoryRevision。',{...revision,...idem,kind,id:str,patch:obj},['kind','id','patch','expectedRevision','idempotencyKey'],ops.reviseMemory],
   runtime_execute: ['执行一项 Mulberry32 检定并原子推进 RNG。显式 expectedRevision 校验客户端观察版本；已认证隔离 V3 旧客户端可省略，由服务端取执行时版本。',{...revision,...idem,skill:{type:'number',minimum:-1000,maximum:1000},difficulty:{type:'number',minimum:-1000,maximum:1000}},['skill','difficulty','expectedRevision','idempotencyKey'],ops.executeRoll],
   save_checkpoint: ['持久化权威状态、图谱、工作记忆及 RNG 快照。',{...idem,label:str},['label','idempotencyKey'],ops.checkpoint],
-  action_manage: ['统一发布、激活、停用、读取 Action Program、Config 与动态 HTML UI 资产。',{},[],null],
-  action_execute: ['按已激活配置原子执行一个业务 Action。',{},[],null],
+  action_manage: [`V5：saveAction 直接保存启用，expectedRevision 创建=0、编辑=目录 revision；listConfigs/readConfig/readProgram 独立回读。最小 Headless 参数示例：program={language:"javascript",source:"globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:1});return {outcome:'SETTLED',projection:{value:1}}}};"}；config={rule:{kind:"noa-v4-action-program/v1",params:{},stateScope:{reads:[],writes:["x"]},limits:{rngBudget:0,maxEffects:1},v5:{adapter:"noa-v5-operations/v1",effects:{x:{section:"actors",id:"actor.key",path:"/field"}}}}}。替换实际目标 ID/字段；无需手工 version/digest、发布或激活。可选 config.presentation={mode:"native",instructions:"自然语言"}。世界级 Prompt 用 read/setCampaignPresentation。enableAction/disableAction/deleteAction 管理当前定义；旧发布激活仅适用于旧世界。`,{},[],null],
+  action_execute: ['按当前启用定义原子执行 Action；expectedRevision 是世界线 revision（非 Action revision），幂等重放使用原参数及原键；V5 Headless 返回业务投影与回执，富卡正文另用 state_read。',{},[],null],
   action_query: ['按已激活只读查询配置执行参数化投影（只读、无事务）。',{},[],null],
   ui_view: ['读取已提交 Action 的 UI 资产、绑定投影与声明式操作意图。',{},[],null],
   worldline_manage: ['发布已确认设定与开局模板，并按锁定版本创建/读取世界线。',{},[],null]
