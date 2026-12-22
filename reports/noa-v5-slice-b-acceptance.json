@@ -1,0 +1,200 @@
+{
+  "slice": "NOA-V5-AKASHA-001 Slice B",
+  "sourceCommit": "4fa4a9e3087263dd2f10b32f380436ea7aa302ac",
+  "baseline": "0991b4c0eb5a2b915331f3ba86c7027debcb7f4a",
+  "branch": "feature/noa-v5-akasha-001",
+  "isolated": true,
+  "at": "2026-12-22T04:13:54.211Z",
+  "passed": 13,
+  "failed": 0,
+  "total": 13,
+  "checks": [
+    {
+      "name": "isolated_promote",
+      "pass": true,
+      "revision": 293,
+      "campaign": "V5B",
+      "worldline": "wl-main"
+    },
+    {
+      "name": "WRITE-01_field_local_set",
+      "pass": true,
+      "revision": 294,
+      "changed": [
+        {
+          "section": "actors",
+          "id": "actor.subaru",
+          "op": "set",
+          "paths": [
+            "/equipment/weapon"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WRITE-02_cross_card_atomic",
+      "pass": true,
+      "revision": 295,
+      "changed": 3,
+      "eventOps": 3
+    },
+    {
+      "name": "WRITE-03_idempotency_cas_zero_partial",
+      "pass": true,
+      "replayDuplicate": true,
+      "conflict": "idempotency_conflict",
+      "stale": "revision_conflict",
+      "fail": "record_not_found"
+    },
+    {
+      "name": "WRITE-04_references_and_protection",
+      "pass": true,
+      "rejected": [
+        {
+          "expected": "protected_field",
+          "actual": "protected_field",
+          "clean": true
+        },
+        {
+          "expected": "clock_state_field",
+          "actual": "clock_state_field",
+          "clean": true
+        },
+        {
+          "expected": "reference_not_found",
+          "actual": "reference_not_found",
+          "clean": true
+        },
+        {
+          "expected": "reference_cycle",
+          "actual": "reference_cycle",
+          "clean": true
+        },
+        {
+          "expected": "referenced_record",
+          "actual": "referenced_record",
+          "clean": true
+        },
+        {
+          "expected": "unsafe_path",
+          "actual": "unsafe_path",
+          "clean": true
+        }
+      ]
+    },
+    {
+      "name": "TIME-01_earliest_due_and_stable_pending",
+      "pass": true,
+      "progress": {
+        "clockId": "main",
+        "requestedTicks": 20,
+        "reachedTicks": 7,
+        "remainingTicks": 13,
+        "reachedAt": 300,
+        "pending": [
+          {
+            "id": "sched.heal",
+            "status": "pending",
+            "dueAt": 300,
+            "clockId": "main",
+            "ownerRef": "actor.subaru",
+            "description": "伤势恢复检查"
+          },
+          {
+            "id": "sched.same",
+            "status": "pending",
+            "dueAt": 300,
+            "clockId": "main",
+            "ownerRef": "actor.rem",
+            "description": "同刻到期"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TIME-01_pending_blocks_advance",
+      "pass": true,
+      "progress": {
+        "clockId": "main",
+        "requestedTicks": 5,
+        "reachedTicks": 0,
+        "remainingTicks": 5,
+        "reachedAt": 300,
+        "pending": [
+          {
+            "id": "sched.heal",
+            "status": "pending",
+            "dueAt": 300,
+            "clockId": "main",
+            "ownerRef": "actor.subaru",
+            "description": "伤势恢复检查"
+          },
+          {
+            "id": "sched.same",
+            "status": "pending",
+            "dueAt": 300,
+            "clockId": "main",
+            "ownerRef": "actor.rem",
+            "description": "同刻到期"
+          }
+        ],
+        "reason": "pending_or_overdue"
+      }
+    },
+    {
+      "name": "TIME-01_resolve_recurrence_and_resume",
+      "pass": true,
+      "progress": {
+        "clockId": "main",
+        "requestedTicks": 20,
+        "reachedTicks": 10,
+        "remainingTicks": 10,
+        "reachedAt": 310,
+        "pending": [
+          {
+            "id": "sched.tax",
+            "status": "pending",
+            "dueAt": 310,
+            "clockId": "main",
+            "ownerRef": "faction.crown",
+            "description": "月度结算"
+          }
+        ]
+      },
+      "taxStatus": "pending"
+    },
+    {
+      "name": "TIME-01_recurring_next_period",
+      "pass": true,
+      "status": "scheduled",
+      "dueAt": 340
+    },
+    {
+      "name": "EVENT-COMMIT_operations_with_memory",
+      "pass": true,
+      "revision": 301,
+      "memoryRevision": 14
+    },
+    {
+      "name": "BOUNDARY_legacy_patch_rejected_and_waiting_projection",
+      "pass": true,
+      "legacyCode": "v5_operations_required",
+      "waitingSources": [
+        "working",
+        "schedules",
+        "schedules",
+        "schedules"
+      ]
+    },
+    {
+      "name": "READ_zero_side_effects",
+      "pass": true,
+      "note": "Read calls did not mutate revision, counters or V5 collection rows."
+    },
+    {
+      "name": "REGISTRY_38_tools_and_operations_schema",
+      "pass": true,
+      "tools": 38
+    }
+  ]
+}

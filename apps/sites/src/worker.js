@@ -12,7 +12,7 @@ import { verifyDemo } from './diagnostics.js';
 import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats } from './storage-v2.js';
 import { isQaId, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, actionQueryV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
+import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, exportCampaignV3, exportActionDefinitionsV4, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, actionQueryV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -206,7 +206,8 @@ async function executeTool(env,owner,params) {
       // Persona is a global domain, not a Campaign/Worldline resource; its own
       // personaId/expectedRevision contract is validated by the adapter.
       if (matrix.access === 'write' && name !== 'persona_update' && name !== 'action_manage' && name !== 'worldline_manage' && (!args.campaignId || !args.worldlineId)) return fail('invalid_arguments', 'V3 写入工具必须显式指定 campaignId 与 worldlineId');
-      if (v3Frozen && matrix.access === 'write') return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
+      const worldReadOp = name==='worldline_manage' && ['worldList','worldCard','listWorldlines','worldlineCard','listSettingDocuments','readSettingDocument','readSetting','listTemplates','readTemplate','migrationDryRun','exportMigration','migrationStatus'].includes(args.op);
+      if (v3Frozen && matrix.access === 'write' && !worldReadOp) return fail('authority_frozen', 'V3 权威已冻结，禁止权威写入');
       // archive_export is read-only only in download mode; materialization is a
       // write and must be explicitly authorized while frozen.
       if (v3Frozen && name === 'archive_export' && args.materialize !== false) return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
@@ -222,7 +223,11 @@ async function executeTool(env,owner,params) {
       if (name==='todo_status') { const result=await todoStatusV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_init') { const result=await runtimeInitV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_layers') { const result=await memoryLayersV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='state_commit') { const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='state_commit') {
+        if (args.changes===undefined && args.operations===undefined) return fail('invalid_arguments','state_commit 必须提供 changes 或 operations');
+        const result=await commitEventV3(env.DB,vaultOwner,{...args,eventId:`state-${args.idempotencyKey}`,statePatch:args.changes},authoritySnapshot);
+        return result.ok?ok(withRelease(result.data)):result;
+      }
       if (name==='state_read') { const result=await stateReadV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_recall') { const result=await memoryRecallV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='memory_traverse') { const result=await memoryTraverseV3(env.DB,vaultOwner,args,{allowGM,principal:allowGM?'gm':'player'}); return result.ok?ok(withRelease(result.data)):result; }
@@ -389,6 +394,48 @@ export default {
         }
         if (rule.status !== 'adapted') {
           return json({error:`管理操作 ${input?.action ?? '(未指定)'} 未登记或已拒绝`,code:'unsupported_operation'},409);
+        }
+        // Export is authority-aware and independent of the legacy overview UI.
+        // Keep the same authenticated owner mapping as the MCP V3 archive.
+        if (['export_catalog','export','export_actions','backup'].includes(input.action)) {
+          const isolated = env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER;
+          const allowGM = owner===env.NOA_REPAIR_OWNER;
+          if (isolated && !allowGM) return json({error:'导出需要所有者身份',code:'forbidden'},403);
+          const dataOwner = isolated ? env.NOA_RECOVERY_OWNER : owner;
+          if (await hasV3(env.DB,dataOwner)) {
+            if (!allowGM) return json({error:'导出需要所有者身份',code:'forbidden'},403);
+            let result;
+            if (input.action==='export_catalog') {
+              result=await campaignListV3(env.DB,dataOwner);
+              if (result.ok) return json({...result.data,source:'v3-authority'});
+            } else if (input.action==='export_actions') {
+              result=await exportActionDefinitionsV4(env.DB,dataOwner,input);
+              if(result.ok) return json(result.data);
+            } else if (input.action==='export') {
+              // Legacy direct clients may omit campaignId; the V3 active Campaign
+              // is the only explicit default, never the caller's V2 DEMO.
+              const campaignId=input.campaignId ?? (await campaignListV3(env.DB,dataOwner)).data?.active?.campaignId;
+              result=await exportCampaignV3(env.DB,dataOwner,campaignId);
+              if(result.ok) return json(result.data);
+            } else {
+              const page = input.page;
+              const id = input.archiveId;
+              if (id!==undefined && (typeof id!=='string'||!/^ar-[A-Za-z0-9_-]{1,120}$/.test(id))) return json({error:'归档 ID 无效',code:'invalid_arguments'},400);
+              if (page!==undefined && (!Number.isSafeInteger(page)||page<0||!id)) return json({error:'归档页码或 ID 无效',code:'invalid_arguments'},400);
+              // Download cannot implicitly create a new archive. First click is
+              // an explicit materialization, bound to a fresh browser archive ID.
+              result=await archiveExportV3(env.DB,dataOwner,{archiveId:id,pageBytes:48000,...(page!==undefined?{page,materialize:false}:{materialize:input.materialize!==false})});
+              if(result.ok) return json({...result.data,source:'v3-authority',version:3});
+            }
+            return json({error:result.message,code:result.code,details:result.details},result.code==='campaign_not_found'?404:result.code==='invalid_arguments'?400:409);
+          }
+          // Isolation must not initialize a caller's empty legacy vault.
+          if (isolated) return json({error:'隔离 V3 权威不可用，禁止回退到旧档',code:'authority_not_v3'},409);
+          if (input.action==='export_actions') return json({error:'Action/UI 导出需要 V3 权威',code:'authority_not_v3'},409);
+          if (input.action==='export_catalog') return json(await transactVault(env.DB,owner,(document,version)=>{
+            const {value}=manage(document,version,{action:'overview'},owner);
+            return {value:{active:value.active,source:'legacy',campaigns:value.campaigns.map(c=>({id:c.id,title:c.title,worldlines:c.lines}))}};
+          }));
         }
         if (rule.access === 'write' && await hasV3(env.DB,owner)) {
           return json({error:`管理操作 ${input.action} 尚未适配 V3，已默认拒绝`,code:'unsupported_operation'},409);

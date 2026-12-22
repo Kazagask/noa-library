@@ -56,6 +56,30 @@ globalThis.noaAction = {
 
 纯业务配置直接省略整个 `ui` 字段，无需发布或激活 HTML Asset。传入 `null`、空对象或无效资产引用仍会被拒绝。执行后 GPT 可以用 `projection.data`、`outcome` 和 `revision` 渲染交互内容，以 `receipt.id` 独立核对事务。返回值不含 `uiView`，不会替换任何已挂载面板的最近回执。切换展示模式请发布新的 Config 版本。
 
+
+### GPT 原生表现提示（Native Presentation）
+
+对于 Headless Config，直接添加可选字段，不需要组件 Schema 或 HTML：
+
+```json
+{
+  "presentation": {
+    "mode": "native",
+    "instructions": "紫银配色、移动端优先；使用指标卡展示关键数据，折线图展示历史趋势，表格展示明细。仅显示真实结算数据。"
+  }
+}
+```
+
+该字段和 Config 一起锁定版本和摘要；新的设计发布新 Config 版本。可只填写自然语言 instructions，mode 默认为 native。不得与 ui 同时声明。instructions 为非空文本，最多 2048 UTF-8 字节；不是脚本、组件协议、业务规则或权限授权。
+
+通过现有 action_manage 设置 Campaign 默认风格（独立表现层 revision，不推进世界线时间/RNG）：
+
+- `{op:"readCampaignPresentation",campaignId:"GODS"}` 读取当前 revision 和 instructions。
+- `{op:"setCampaignPresentation",campaignId:"GODS",expectedRevision:0,instructions:"工业风、深蓝与黄铜配色"}` 设置，后续更新使用最新 revision；instructions=null 清除。
+- Config 显式声明 presentation 才继承默认风格；仅声明 mode=native 时只使用 Campaign 默认。Action instructions 优先于 campaignInstructions。旧无 UI Action 与 HTML UI 原样运行。
+
+action_execute 成功结果、幂等重放和有预算的精确回执读取包含执行时的 presentation 快照。readConfig 返回当前有效设计提示；listConfigs 与续局 Action 摘要提供 presentationMode。原生 GPT 自行选择支持的组件与布局，不支持时降级至普通图文。不把表现提示送入 QuickJS，也不根据提示自动执行交易/写入；仅在用户明确选择后，使用既有 Action 参数、expectedRevision、idempotencyKey 和回执完成交互。最终权威以结构化业务数据为准。
+
 Config 示例：
 
 ```json
@@ -207,9 +231,9 @@ UI 不拥有权威状态、不写 D1、不消耗 RNG、不绕过权限与事务�
 
 | kind | 读取内容 | 物理读取 |
 |---|---|---|
-| `path` | `state` 组件路径（如 `extension.business.countries`、`clock.date`）或集合（`actors`/`inventory`/`quests`/`resources`/`flags`，可带 item key） | 只读对应 state 组件或集合分片；不重建完整 state |
-| `component` | 指定 `entityId`/`componentType`/`key` 的组件，可再带 `path` | 单组件点读 |
-| `collection` | 指定集合；有 `itemKey` 为对象查询，否则为有界列表 | `@shape` + 对应集合分片 |
+| `path` | `state` 组件路径（如 `extension.business.countries`、`clock.date`）或集合（`actors`/`inventory`/`quests`/`resources`/`flags`，可带 item key） | 只读对应 state 组件或集合分片；不重建完整 state。V5 启用世界线只解析 V5 分区（`actors/factions/spaces/noa/clocks/schedules`），legacy state 路径源拒绝 |
+| `component` | 指定 `entityId`/`componentType`/`key` 的组件，可再带 `path` | 单组件点读；V5 启用世界线拒绝 legacy 组件源 |
+| `collection` | 指定集合；有 `itemKey` 为对象查询，否则为有界列表 | 未启用 V5：`@shape` + legacy 集合分片；V5 启用：固定 `v5:<section>` 分区，按世界线模式严格二选一，不混读 |
 | `doc` | `entity`/`relation`/`episode`/`extension`/`manifest`/`working` 的单个文档 | 单文档点读（含分片校验） |
 | `docs` | `entity`/`relation`/`episode`/`extension` 的分页列表 | 按 slot 有界键集扫描 |
 

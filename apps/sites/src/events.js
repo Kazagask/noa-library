@@ -48,8 +48,8 @@ export function commitEvent(document,repo,input) {
     (event.eventId===eventId || event.id===eventId)),'event_exists','事件 ID 已存在',409);
   const snapshot=repo.read(campaignId,worldlineId);
   requireData(snapshot.state.revision===expectedRevision,'revision_conflict','状态 revision 不一致，当前 '+snapshot.state.revision,409);
-  const {statePatch={},episodes=[],entities=[],relations=[],pendingEvents=[],runtimeReceipt}=input;
-  requireData(Object.keys(statePatch).length+episodes.length+entities.length+relations.length+pendingEvents.length>0,
+  const {statePatch={},episodes=[],entities=[],relations=[],pendingEvents=[],runtimeReceipt,v5Operations=[]}=input;
+  requireData(Object.keys(statePatch).length+episodes.length+entities.length+relations.length+pendingEvents.length+v5Operations.length>0,
     'empty_event','事件至少包含一种变更');
   requireData(!Object.hasOwn(statePatch,'rngCursor'),'unsupported_state_field','rngCursor 由 runtime_execute 管理');
   let verifiedRoll;
@@ -64,11 +64,21 @@ export function commitEvent(document,repo,input) {
   }
   const at=new Date().toISOString();
   let state;
+  let v5Detail;
   try {
     const changes=normalizePatch(snapshot.state,statePatch);
     state=applyChanges(snapshot.state,changes);
+    if (v5Operations.length) {
+      requireData(typeof repo.applyV5Operations==='function','v5_operations_unsupported','当前提交路径不支持 V5 operations');
+      // Apply against the detached clone only; `previous` stays pristine so
+      // writeStateDiffToComponents can compute an exact per-record diff.
+      const applied=repo.applyV5Operations(state,v5Operations);
+      if (!applied?.ok) throw new VaultError(applied?.code??'v5_operation_failed',applied?.message??'V5 操作失败');
+      state=applied.state;
+      v5Detail={changed:applied.changed??[],scheduleProgress:applied.scheduleProgress??[]};
+    }
   }
-  catch(error) { if (error instanceof VaultError) throw error; throw new VaultError('invalid_patch',error.message); }
+  catch(error) { if (error instanceof VaultError) throw error; throw new VaultError(error?.code??'invalid_patch',error.message); }
   state.revision+=1;
   state.updatedAt=at;
   const conflicts=checkConsistency(state,snapshot.relations,snapshot.manifest.consistencyRules,
@@ -106,11 +116,12 @@ export function commitEvent(document,repo,input) {
   }
   validateSnapshot(snapshot,campaignId,worldlineId);
   repo.write(campaignId,worldlineId,snapshot);
-  const result={eventId,revision:state.revision,counts:{episodes:episodes.length,entities:entities.length,relations:relations.length,pendingEvents:pendingEvents.length}};
+  const result={eventId,revision:state.revision,counts:{episodes:episodes.length,entities:entities.length,relations:relations.length,pendingEvents:pendingEvents.length},
+    ...(v5Detail?{v5:v5Detail}:{})};
   const receipt={id:newId('req',eventKey),eventId,op:'event_commit',status:'applied',actor,at,campaignId,worldlineId,
     idempotencyKey,appliedRevision:state.revision,memoryRevision:snapshot.working.memoryRevision,hash:sha256({fingerprint,result,verifiedRoll}),
     runtimeReceipt:verifiedRoll??null};
-  repo.appendEvent(campaignId,{...receipt,id:eventId,runtimeReceiptId:verifiedRoll?.id,statePatch,counts:result.counts});
+  repo.appendEvent(campaignId,{...receipt,id:eventId,runtimeReceiptId:verifiedRoll?.id,statePatch,v5Operations:v5Operations.length?v5Operations:[],counts:result.counts});
   document.receipts[eventKey]={fingerprint,receipt,result};
   return {write:true,value:ok({...result,receipt})};
 }

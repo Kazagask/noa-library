@@ -1,3 +1,4 @@
+import { V5_BUILTIN_SOURCE } from './mcp-v5-ui.js';
 /**
  * REVIEW-009A minimal interactive UI probe host; REVIEW-009B boundary amendments.
  *
@@ -40,6 +41,7 @@ body{margin:0;padding:12px}
 </main>
 <script type="module">
 ${appImport}
+${V5_BUILTIN_SOURCE}
 const app = new App({ name: 'noa-interactive-probe', version: '1.1.0' }, {});
 const statusEl = document.getElementById('probe-status');
 const assetRoot = document.getElementById('asset-root');
@@ -517,7 +519,8 @@ app.ontoolresult = result => {
   noaMark('host.tool_result');
   try {
     const data = unwrap(result);
-    if (data?.asset?.format === 'html-fragment') renderFragment(data);
+    if(data?.builtin==='v5')renderV5Builtin(app,data,assetRoot);
+    else if (data?.asset?.format === 'html-fragment') renderFragment(data);
     else controller.applyView(data);
   } catch (error) {
     statusEl.textContent = '面板错误：' + String(error?.message ?? error);

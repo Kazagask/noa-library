@@ -1,6 +1,34 @@
 import { hashText, ok, fail } from '../../../packages/core/shared.ts';
 
 /**
+ * NOA-V5-AKASHA-001 logical partitions. These are the only business
+ * partitions for a V5-enabled worldline; they live in the existing
+ * `noa_v3_collection_item` table under fixed collection ids. Legacy business
+ * collections keep their own ids and are retired as a read/write surface once
+ * the worldline manifest enables V5.
+ */
+export const V5_SECTIONS = Object.freeze(['actors', 'factions', 'spaces', 'noa', 'clocks', 'schedules']);
+export const V5_RICH_CARD_SECTIONS = Object.freeze(['actors', 'factions', 'spaces']);
+export const V5_SECTION_PREFIX = 'v5:';
+export const v5CollectionId = section => `${V5_SECTION_PREFIX}${section}`;
+export const V5_NOA_KEY = 'noa';
+export const V5_DEFAULT_CLOCK_ID = 'main';
+
+/**
+ * Minimal rich-card model reference (NOA-V5-AKASHA-001). Only `id` and `name`
+ * are required; `conditions` is an optional free-form field on all three rich
+ * cards for natural-language persistent states and their schedule association.
+ * There is deliberately no status-effect engine behind it. Unknown fields stay
+ * valid and readable/discoverable; this table documents standard slots only.
+ */
+export const V5_CARD_CONDITIONS_FIELD = 'conditions';
+export const V5_RICH_CARD_FIELDS = Object.freeze({
+  actors: Object.freeze(['id', 'name', 'aliases', 'race', 'gender', 'status', 'profile', 'fatherId', 'motherId', 'birth', 'location', 'affiliations', 'attributes', 'skills', 'equipment', 'inventory', 'resources', 'relations', 'knowledge', 'goals', 'rules', 'conditions', 'extensions']),
+  factions: Object.freeze(['id', 'name', 'aliases', 'type', 'status', 'profile', 'parentId', 'leaderIds', 'headquartersId', 'territoryIds', 'foundedAt', 'attributes', 'organization', 'capabilities', 'inventory', 'resources', 'relations', 'knowledge', 'goals', 'rules', 'conditions', 'extensions']),
+  spaces: Object.freeze(['id', 'name', 'aliases', 'type', 'status', 'profile', 'parentId', 'coordinates', 'coordinateSystem', 'clockId', 'attributes', 'map', 'environment', 'resources', 'connections', 'rules', 'conditions', 'extensions'])
+});
+
+/**
  * PROJECT AKASHA 通用状态内核。
  * Entity/Component/Collection/Schema/Index 均为通用原语，不包含任何世界业务类型。
  */
@@ -187,6 +215,49 @@ export async function readCollection(db, owner, scope, collectionId, limit = 100
   return rows.results.map(row => ({ key: row.item_key, value: decode(row.body), digest: row.digest, revision: row.revision }));
 }
 
+/** Single primary-key read of one collection item. Bounded: no range or scan. */
+export async function readCollectionItem(db, owner, scope, collectionId, itemKey) {
+  const checked = validateItemKey(itemKey);
+  if (!checked.ok) throw new Error(checked.code);
+  const row = await q(db, `SELECT item_key,body,digest,revision FROM noa_v3_collection_item
+    WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?`,
+    owner, scope.campaignId, scope.worldlineId, collectionId, itemKey).first();
+  if (!row) return null;
+  if (hashText(row.body) !== row.digest) throw new Error('collection_checksum');
+  return { key: row.item_key, value: decode(row.body), digest: row.digest, revision: row.revision };
+}
+
+/**
+ * Read a worldline manifest document with checksum verification. The manifest
+ * is small and stored inline; chunks are accepted for completeness. Returns
+ * null when no manifest row exists (legacy path keeps its own error handling).
+ */
+export async function readWorldlineManifest(db, owner, scope) {
+  const family = `manifest:${scope.campaignId}:${scope.worldlineId}`;
+  const row = await q(db, 'SELECT body,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, family, '').first();
+  if (!row) return null;
+  let text = row.body;
+  if (!text) {
+    const chunks = await q(db, 'SELECT body FROM noa_v3_doc_chunk WHERE owner_id=? AND family=? AND slot=? ORDER BY ordinal', owner, family, '').all();
+    if (!chunks.results.length) throw new Error('v5_manifest_checksum');
+    const bytes = new Uint8Array(chunks.results.reduce((n, chunk) => n + atob(chunk.body).length, 0));
+    let offset = 0;
+    for (const chunk of chunks.results) {
+      const part = atob(chunk.body);
+      for (let i = 0; i < part.length; i++) bytes[offset++] = part.charCodeAt(i);
+    }
+    text = new TextDecoder().decode(bytes);
+  }
+  if (hashText(text) !== row.digest) throw new Error('v5_manifest_checksum');
+  return decode(text);
+}
+
+/** A worldline enables V5 only through the optional manifest.v5.enabled marker. */
+export async function worldlineV5Enabled(db, owner, scope) {
+  const manifest = await readWorldlineManifest(db, owner, scope);
+  return manifest?.v5?.enabled === true;
+}
+
 const COLLECTION_FIELDS = new Set(['actors', 'inventory', 'quests', 'flags', 'resources']);
 const collectionId = (worldline, field) => `${worldline}:state:${field}`;
 export const STATE_COLLECTION_FIELDS = Object.freeze([...COLLECTION_FIELDS]);
@@ -280,6 +351,37 @@ export async function stateFromComponents(db, owner, scope, options = {}) {
   }));
   for (const [field, value] of loaded) state[field] = value;
   if (profile) profile.stateCollectionsMs = (profile.stateCollectionsMs ?? 0) + clock() - started;
+  // V5 partitions are assembled only when the worldline manifest enables V5.
+  // A legacy worldline never gains a `v5` key, so its state hash stays
+  // byte-identical. Once enabled, the six logical sections are always present
+  // as objects (missing records converge to empty maps / empty director rule).
+  if (await worldlineV5Enabled(db, owner, scope)) {
+    started = clock();
+    const v5Loaded = await Promise.all(V5_SECTIONS.map(async section => {
+      const collection = v5CollectionId(section);
+      const items = [];
+      let cursor = null;
+      for (;;) {
+        const page = await readStateCollectionPage(db, owner, scope, collection, pageSize, cursor);
+        items.push(...page);
+        if (page.length < pageSize) break;
+        cursor = page[page.length - 1].key;
+      }
+      if (section === 'noa') return [section, items.find(item => item.key === V5_NOA_KEY)?.value ?? {}];
+      const map = {};
+      for (const item of items) {
+        if (item.key === '__proto__' || item.key === 'prototype' || item.key === 'constructor') {
+          throw new Error('v5_item_key_unsafe');
+        }
+        map[item.key] = item.value;
+      }
+      return [section, map];
+    }));
+    const v5 = {};
+    for (const [section, value] of v5Loaded) v5[section] = value;
+    state.v5 = v5;
+    if (profile) profile.stateV5Ms = (profile.stateV5Ms ?? 0) + clock() - started;
+  }
   return state;
 }
 
@@ -288,6 +390,22 @@ export async function writeStateDiffToComponents(db, owner, scope, previous, nex
   const keys = new Set([...Object.keys(previous ?? {}), ...Object.keys(next)]);
   // Preflight every identifier before staging or committing any statement.
   for (const key of keys) {
+    if (key === 'v5') {
+      if (previous?.v5 && !next?.v5) throw new Error('v5_state_missing');
+      if (!next?.v5) continue;
+      for (const section of V5_SECTIONS) {
+        const before = previous?.v5?.[section] ?? {};
+        const after = next.v5[section] ?? {};
+        const beforeKeys = section === 'noa'
+          ? (Object.keys(before).length ? [V5_NOA_KEY] : [])
+          : Object.keys(before ?? {});
+        const afterKeys = section === 'noa'
+          ? (Object.keys(after).length ? [V5_NOA_KEY] : [])
+          : Object.keys(after ?? {});
+        for (const itemKey of [...beforeKeys, ...afterKeys]) assertItemKey(itemKey);
+      }
+      continue;
+    }
     if (!COLLECTION_FIELDS.has(key)) { assertComponentKey(key); continue; }
     const before = previous?.[key] ?? (Array.isArray(next[key]) ? [] : {});
     const after = next[key] ?? (Array.isArray(before) ? [] : {});
@@ -297,6 +415,39 @@ export async function writeStateDiffToComponents(db, owner, scope, previous, nex
   }
   const statements = [];
   for (const key of keys) {
+    if (key === 'v5') {
+      if (!next?.v5) continue;
+      // Fixed v5 map partitions; no @shape marker, no legacy collection id.
+      for (const section of V5_SECTIONS) {
+        const before = previous?.v5?.[section] ?? {};
+        const after = next.v5[section] ?? {};
+        const collection = v5CollectionId(section);
+        if (section === 'noa') {
+          const beforeHas = Object.keys(before).length > 0;
+          const afterHas = Object.keys(after).length > 0;
+          if (!beforeHas && !afterHas) continue;
+          if (!afterHas) {
+            statements.push(q(db, `DELETE FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?`,
+              owner, scope.campaignId, scope.worldlineId, collection, V5_NOA_KEY));
+          } else if (!beforeHas || JSON.stringify(before) !== JSON.stringify(after)) {
+            statements.push(putItem(db, owner, scope.campaignId, scope.worldlineId, collection, V5_NOA_KEY, after, version, at));
+          }
+          continue;
+        }
+        const beforeMap = new Map(Object.entries(before ?? {}));
+        const afterMap = new Map(Object.entries(after ?? {}));
+        for (const [itemKey, value] of afterMap) {
+          if (JSON.stringify(beforeMap.get(itemKey)) !== JSON.stringify(value)) {
+            statements.push(putItem(db, owner, scope.campaignId, scope.worldlineId, collection, itemKey, value, version, at));
+          }
+        }
+        for (const itemKey of beforeMap.keys()) if (!afterMap.has(itemKey)) {
+          statements.push(q(db, `DELETE FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id=? AND item_key=?`,
+            owner, scope.campaignId, scope.worldlineId, collection, itemKey));
+        }
+      }
+      continue;
+    }
     if (COLLECTION_FIELDS.has(key)) {
       const shape = Array.isArray(next[key]) ? 'array' : 'map';
       statements.push(putComponent(db, owner, scope.campaignId, scope.worldlineId, scope.worldlineId, 'state', `${key}@shape`, shape, version, at));

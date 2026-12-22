@@ -1,10 +1,11 @@
 import { fail, ok, hashText, isObject } from '../../../packages/core/shared.ts';
-import { readComponent } from './state-core.js';
+import { readComponent, worldlineV5Enabled, V5_SECTIONS } from './state-core.js';
 import {
   readStateCollectionMeta,
   readStateCollectionSlice,
   readStateDocument,
-  STATE_COLLECTIONS
+  STATE_COLLECTIONS,
+  LEGACY_STATE_COLLECTIONS
 } from './state-access.js';
 
 /**
@@ -83,7 +84,7 @@ const SOURCE_KEYS = {
 };
 const DOC_FAMILIES = ['entity', 'relation', 'episode', 'extension'];
 const SINGLE_DOC_FAMILIES = ['entity', 'relation', 'episode', 'extension', 'manifest', 'working'];
-const WHERE_OPS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'contains', 'exists'];
+export const WHERE_OPS = Object.freeze(['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'contains', 'exists']);
 const AGGREGATE_OPS = ['count', 'sum', 'min', 'max', 'avg'];
 
 function validateParamsSchema(params) {
@@ -299,13 +300,13 @@ const readComponentCounted = async (ctx, entityId, componentType, key) => {
   return row;
 };
 const readCollectionMetaCounted = async (ctx, collection) => {
-  const meta = await readStateCollectionMeta(ctx.db, ctx.owner, ctx.scope, collection);
+  const meta = await readStateCollectionMeta(ctx.db, ctx.owner, ctx.scope, collection, { v5Enabled: ctx.v5Enabled === true });
   ctx.stats.componentReads++;
   ctx.stats.bytesRead += bytesOf(meta);
   return meta;
 };
 const readCollectionSliceCounted = async (ctx, collection, options) => {
-  const rows = await readStateCollectionSlice(ctx.db, ctx.owner, ctx.scope, collection, options);
+  const rows = await readStateCollectionSlice(ctx.db, ctx.owner, ctx.scope, collection, { ...options, v5Enabled: ctx.v5Enabled === true });
   ctx.stats.collectionReads++;
   ctx.stats.collectionRows += rows.length;
   for (const row of rows) ctx.stats.bytesRead += bytesOf(row.value);
@@ -339,36 +340,46 @@ function sameValue(left, right) {
   return false;
 }
 
+/**
+ * Reusable bounded where comparison for QUERY-001 and V5 read views. `found`
+ * distinguishes a present undefined/absent path the same way the original
+ * matcher did; `exists` requires a non-null present value.
+ */
+export function compareWhereValue(found, actual, op, expected) {
+  if (op === 'exists') return found && actual !== undefined && actual !== null;
+  const value = found ? actual : undefined;
+  if (op === 'eq') return sameValue(value, expected);
+  if (op === 'ne') return !sameValue(value, expected);
+  if (op === 'in') {
+    const list = Array.isArray(expected) ? expected : [];
+    return list.some(item => sameValue(value, item));
+  }
+  if (op === 'contains') {
+    if (Array.isArray(value)) return value.some(item => sameValue(item, expected));
+    if (typeof value === 'string') return value.includes(String(expected));
+    return false;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || typeof expected !== 'number' || !Number.isFinite(expected)) return false;
+    if (op === 'gt') return value > expected;
+    if (op === 'gte') return value >= expected;
+    if (op === 'lt') return value < expected;
+    return value <= expected;
+  }
+  return false;
+}
+
 function matches(row, where, params) {
   if (!where) return true;
   for (const clause of where) {
     const read = readRowPath(row, clause.path);
     if (clause.op === 'exists') {
-      if (!read.found || read.value === undefined || read.value === null) return false;
+      if (!compareWhereValue(read.found, read.value, 'exists')) return false;
       continue;
     }
     const resolved = resolveParam(clause.value, params, 'where.value');
     if (resolved.failure) return false;
-    const expected = resolved.value;
-    const actual = read.found ? read.value : undefined;
-    if (clause.op === 'eq' && !sameValue(actual, expected)) return false;
-    if (clause.op === 'ne' && sameValue(actual, expected)) return false;
-    if (clause.op === 'in') {
-      const list = Array.isArray(expected) ? expected : [];
-      if (!list.some(item => sameValue(actual, item))) return false;
-    }
-    if (clause.op === 'contains') {
-      if (Array.isArray(actual)) { if (!actual.some(item => sameValue(item, expected))) return false; }
-      else if (typeof actual === 'string') { if (!actual.includes(String(expected))) return false; }
-      else return false;
-    }
-    if (['gt', 'gte', 'lt', 'lte'].includes(clause.op)) {
-      if (typeof actual !== 'number' || !Number.isFinite(actual) || typeof expected !== 'number' || !Number.isFinite(expected)) return false;
-      if (clause.op === 'gt' && !(actual > expected)) return false;
-      if (clause.op === 'gte' && !(actual >= expected)) return false;
-      if (clause.op === 'lt' && !(actual < expected)) return false;
-      if (clause.op === 'lte' && !(actual <= expected)) return false;
-    }
+    if (!compareWhereValue(read.found, read.value, clause.op, resolved.value)) return false;
   }
   return true;
 }
@@ -440,19 +451,28 @@ function aggregateRows(rows, spec) {
 
 const toBase64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const fromBase64 = text => new TextDecoder().decode(Uint8Array.from(atob(text), ch => ch.charCodeAt(0)));
-const encodeCursor = (sourceHash, payload) => `v1:${toBase64(JSON.stringify({ v: 1, s: sourceHash, ...payload }))}`;
-function decodeCursor(cursor, sourceHash) {
+/** Opaque cursor bound to a source/binding hash; shared with V5 read views. */
+export const encodeBoundCursor = (bindingHash, payload) => `v1:${toBase64(JSON.stringify({ v: 1, s: bindingHash, ...payload }))}`;
+export function decodeBoundCursor(cursor, bindingHash) {
   if (cursor === undefined || cursor === null || cursor === '') return { cursor: null };
   if (typeof cursor !== 'string' || !cursor.startsWith('v1:')) return { failure: fail('invalid_cursor', 'cursor 无效') };
   try {
     const payload = JSON.parse(fromBase64(cursor.slice(3)));
-    if (payload.v !== 1 || payload.s !== sourceHash) return { failure: fail('stale_cursor', 'cursor 与当前查询不匹配') };
-    if (payload.k !== undefined && typeof payload.k !== 'string') return { failure: fail('invalid_cursor', 'cursor 无效') };
-    if (payload.o !== undefined && (!Number.isSafeInteger(payload.o) || payload.o < 0)) return { failure: fail('invalid_cursor', 'cursor 无效') };
+    if (payload.v !== 1 || payload.s !== bindingHash) return { failure: fail('stale_cursor', 'cursor 与当前查询不匹配') };
     return { cursor: payload };
   } catch {
     return { failure: fail('invalid_cursor', 'cursor 无效') };
   }
+}
+const encodeCursor = (sourceHash, payload) => encodeBoundCursor(sourceHash, payload);
+function decodeCursor(cursor, sourceHash) {
+  const decoded = decodeBoundCursor(cursor, sourceHash);
+  if (decoded.failure) return decoded;
+  if (decoded.cursor) {
+    if (decoded.cursor.k !== undefined && typeof decoded.cursor.k !== 'string') return { failure: fail('invalid_cursor', 'cursor 无效') };
+    if (decoded.cursor.o !== undefined && (!Number.isSafeInteger(decoded.cursor.o) || decoded.cursor.o < 0)) return { failure: fail('invalid_cursor', 'cursor 无效') };
+  }
+  return decoded;
 }
 
 function materializedArray(values) {
@@ -473,7 +493,13 @@ async function loadSource(ctx, source, params) {
   if (source.kind === 'path') {
     const segments = parsePath(source.path);
     const [first, ...rest] = segments;
+    const allowedCollections = ctx.v5Enabled ? V5_SECTIONS : LEGACY_STATE_COLLECTIONS;
     if (STATE_COLLECTIONS.includes(first)) {
+      if (!allowedCollections.includes(first)) {
+        return fail('invalid_arguments', `当前世界线模式不支持集合 ${first}`, {
+          collection: first, v5: Boolean(ctx.v5Enabled), allowed: [...allowedCollections]
+        });
+      }
       const meta = await readCollectionMetaCounted(ctx, first);
       if (rest.length) {
         const itemKey = String(rest[0]);
@@ -497,6 +523,7 @@ async function loadSource(ctx, source, params) {
         }
       };
     }
+    if (ctx.v5Enabled) return fail('unsupported_source', 'V5 世界线只读查询不支持 legacy 状态组件路径源', { path: source.path, v5: true });
     const row = await readComponentCounted(ctx, ctx.scope.worldlineId, 'state', first);
     if (!row) return sourceResult(null, { found: false });
     if (!rest.length) return sourceResult(row.value);
@@ -504,6 +531,7 @@ async function loadSource(ctx, source, params) {
     return sourceResult(read.found ? read.value : null, { found: read.found });
   }
   if (source.kind === 'component') {
+    if (ctx.v5Enabled) return fail('unsupported_source', 'V5 世界线只读查询不支持 legacy 状态组件源', { v5: true });
     const entity = await resolveParam(source.entityId, params, 'source.entityId');
     if (entity.failure) return entity;
     const key = await resolveParam(source.key, params, 'source.key');
@@ -517,6 +545,12 @@ async function loadSource(ctx, source, params) {
     return sourceResult(read.found ? read.value : null, { found: read.found });
   }
   if (source.kind === 'collection') {
+    const allowedCollections = ctx.v5Enabled ? V5_SECTIONS : LEGACY_STATE_COLLECTIONS;
+    if (!allowedCollections.includes(source.collection)) {
+      return fail('invalid_arguments', `当前世界线模式不支持集合 ${source.collection}`, {
+        collection: source.collection, v5: Boolean(ctx.v5Enabled), allowed: [...allowedCollections]
+      });
+    }
     const meta = await readCollectionMetaCounted(ctx, source.collection);
     if (source.itemKey !== undefined) {
       const item = await resolveParam(source.itemKey, params, 'source.itemKey');
@@ -585,6 +619,9 @@ function queryResponse(meta, values, page) {
 async function runQuery(ctx, spec, params, limits) {
   const beforeSnapshot = { ...ctx.stats };
   const source = await loadSource(ctx, spec.source, params);
+  if (source?.ok === false) return source;
+  if (source?.failure) return source.failure;
+  if (!source?.type) return fail('invalid_arguments', 'query.source 无效');
   const select = spec.select;
   const where = spec.where;
   const pageSpec = spec.page ?? {};
@@ -737,6 +774,33 @@ function decodeOffsetCursor(cursor) {
   } catch { return { failure: fail('invalid_cursor', 'cursor 无效') }; }
 }
 
+/** Canonical revision anchor for a read consistency proof. */
+export const consistencyAnchor = revisionRow => ({
+  revision: Number(revisionRow?.revision ?? 0),
+  memoryRevision: Number(revisionRow?.memory_revision ?? 0),
+  rngCursor: revisionRow?.rng_cursor ?? null
+});
+
+/**
+ * Post-read consistency proof: one primary-key point read of the worldline
+ * revision tuple. If revision, memory_revision or rng_cursor changed while the
+ * read was in flight, fail closed instead of returning a mixed-revision view.
+ */
+export async function verifyReadConsistency(db, owner, scope, expected) {
+  const latest = await db.prepare('SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
+    .bind(owner, scope.campaignId, scope.worldlineId).first();
+  if (!latest) return fail('scope_not_found', '作用域 revision 在只读查询期间消失');
+  const actual = {
+    revision: Number(latest.revision ?? 0),
+    memoryRevision: Number(latest.memory_revision ?? 0),
+    rngCursor: latest.rng_cursor ?? null
+  };
+  if (actual.revision !== expected.revision || actual.memoryRevision !== expected.memoryRevision || actual.rngCursor !== expected.rngCursor) {
+    return fail('revision_conflict', '只读查询期间世界线状态发生变化，拒绝返回可能混合 revision 的投影', { expected, actual });
+  }
+  return ok({ expected, actual });
+}
+
 /**
  * Execute one read-query config. Pure read: no db.batch, no revision change,
  * no RNG, no event/receipt, no memory write.
@@ -747,11 +811,14 @@ export async function executeReadQuery({ db, owner, scope, config, params }) {
   const specs = Object.hasOwn(rule, 'queries')
     ? rule.queries
     : [{ ...rule.query, id: rule.query.id ?? 'result' }];
-  const ctx = { db, owner, scope, stats: newStats() };
   // Captured once by resolveV3Scope before any query read; used for both the
   // reported revision and the post-read consistency proof.
   const captured = scope.revisionRow ?? null;
   if (!captured) return fail('scope_not_found', '作用域 revision 缺失，无法建立只读一致性边界');
+  let v5Enabled = false;
+  try { v5Enabled = await worldlineV5Enabled(db, owner, scope); }
+  catch { return fail('state_corrupt', 'V5 manifest 校验失败'); }
+  const ctx = { db, owner, scope, v5Enabled, stats: newStats() };
   const projection = {};
   let anyTrimmed = false;
   let totalReturned = 0;
@@ -768,22 +835,9 @@ export async function executeReadQuery({ db, owner, scope, config, params }) {
   // point-read of noa_v3_revision. If revision, memory_revision or rng_cursor
   // changed in that window, fail closed: never return a projection that could
   // mix revisions while still reporting the captured one.
-  const expected = {
-    revision: Number(captured.revision ?? 0),
-    memoryRevision: Number(captured.memory_revision ?? 0),
-    rngCursor: captured.rng_cursor ?? null
-  };
-  const latest = await db.prepare('SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?')
-    .bind(owner, scope.campaignId, scope.worldlineId).first();
-  if (!latest) return fail('scope_not_found', '作用域 revision 在只读查询期间消失');
-  const actual = {
-    revision: Number(latest.revision ?? 0),
-    memoryRevision: Number(latest.memory_revision ?? 0),
-    rngCursor: latest.rng_cursor ?? null
-  };
-  if (actual.revision !== expected.revision || actual.memoryRevision !== expected.memoryRevision || actual.rngCursor !== expected.rngCursor) {
-    return fail('revision_conflict', '只读查询期间世界线状态发生变化，拒绝返回可能混合 revision 的投影', { expected, actual });
-  }
+  const expected = consistencyAnchor(captured);
+  const consistency = await verifyReadConsistency(db, owner, scope, expected);
+  if (!consistency.ok) return consistency;
   const payload = {
     mode: 'read',
     readOnly: true,

@@ -168,12 +168,10 @@ test('正式创建原子落库，可被列表发现、独立读取并恢复', as
     const after = await s.call('campaign_list');
     assert.ok(after.data.campaigns.some((c: any) => c.id === 'FADING-STARS' && c.title === '群星亦有黄昏' && c.worldlines.includes('wl-main')), JSON.stringify(after));
 
-    const read = await s.call('state_read', { campaignId: 'FADING-STARS', worldlineId: 'wl-main' });
+    const read = await s.call('state_read', { campaignId: 'FADING-STARS', worldlineId: 'wl-main',section:'actors',view:'list' });
     assert.equal(read.ok, true, JSON.stringify(read));
     assert.equal(read.data.revision, 1);
-    assert.equal(read.data.state.rng, null);
-    assert.deepEqual(read.data.state.actors, {});
-    assert.deepEqual(read.data.state.inventory, []);
+    assert.deepEqual(read.data.items, []);
     const boot = await s.call('session_bootstrap', { campaignId: 'FADING-STARS', worldlineId: 'wl-main', viewer: 'gm' });
     assert.equal(boot.ok, true, JSON.stringify(boot));
     assert.equal(boot.data.campaignId, 'FADING-STARS');
@@ -237,13 +235,13 @@ test('RNG 不隐式初始化；显式 runtime_init 后可通过既有接口继�
     assert.equal(init.data.rng.cursor, 0);
     const roll = await s.call('runtime_execute', { ...scope, skill: 1, difficulty: 1, expectedRevision: 2, idempotencyKey: 'HS001-ROLL-01' });
     assert.equal(roll.ok, true, JSON.stringify(roll));
-    const commit = await s.call('state_commit', { ...scope, expectedRevision: 3, changes: { flags: { hs001Created: true } }, idempotencyKey: 'HS001-STATE-01' });
+    const commit = await s.call('state_commit', { ...scope, expectedRevision: 3, operations:[{op:'set',section:'noa',path:'/hs001Created',value:true}], idempotencyKey: 'HS001-STATE-01' });
     assert.equal(commit.ok, true, JSON.stringify(commit));
-    const read = await s.call('state_read', scope);
-    assert.equal(read.data.state.flags.hs001Created, true);
-    const memory = await s.call('memory_record', { ...scope, kind: 'entity', data: { id: 'person.hs001', type: 'person', name: '试演角色', knownBy: ['*'] }, idempotencyKey: 'HS001-MEM-01' });
+    const read = await s.call('state_read', {...scope,section:'noa',view:'value',path:'/hs001Created'});
+    assert.equal(read.data.value, true);
+    const memory = await s.call('memory_record', { ...scope, kind: 'episode', data: { id: 'ep-hs001', title: '试演角色', summary:'试演角色', knownBy: ['*'] }, idempotencyKey: 'HS001-MEM-01' });
     assert.equal(memory.ok, true, JSON.stringify(memory));
-    const event = await s.call('event_commit', { ...scope, eventId: 'HS001-EVENT-01', expectedRevision: 4, idempotencyKey: 'HS001-EVENT-01', statePatch: { flags: { hs001Event: true } } });
+    const event = await s.call('event_commit', { ...scope, eventId: 'HS001-EVENT-01', expectedRevision: 4, idempotencyKey: 'HS001-EVENT-01', operations:[{op:'set',section:'noa',path:'/hs001Event',value:true}] });
     assert.equal(event.ok, true, JSON.stringify(event));
   } finally { s.close(); }
 });
@@ -258,9 +256,9 @@ test('全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状
     const created = await s.call('campaign_create', { ...NEW, idempotencyKey: 'HS001-CREATE-05' });
     assert.equal(created.ok, true, JSON.stringify(created));
     const scope = { campaignId: NEW.campaignId, worldlineId: NEW.worldlineId };
-    const commit = await s.call('state_commit', { ...scope, expectedRevision: 1, changes: { flags: { onlyNewCampaign: true } }, idempotencyKey: 'HS001-ISO-STATE' });
+    const commit = await s.call('state_commit', { ...scope, expectedRevision: 1, operations:[{op:'set',section:'noa',path:'/onlyNewCampaign',value:true}], idempotencyKey: 'HS001-ISO-STATE' });
     assert.equal(commit.ok, true, JSON.stringify(commit));
-    const memory = await s.call('memory_record', { ...scope, kind: 'entity', data: { id: 'person.hs001-isolated', type: 'person', name: '仅新 Campaign', knownBy: ['*'] }, idempotencyKey: 'HS001-ISO-MEM' });
+    const memory = await s.call('memory_record', { ...scope, kind: 'episode', data: { id: 'ep-hs001-isolated', title: '仅新 Campaign', summary:'仅新 Campaign', knownBy: ['*'] }, idempotencyKey: 'HS001-ISO-MEM' });
     assert.equal(memory.ok, true, JSON.stringify(memory));
 
     const personaAfter = await s.call('persona_load');
@@ -272,7 +270,7 @@ test('全局 Persona、active 与既有 Campaign 数据不变；跨 Campaign 状
     assert.equal(demoAfter.data.state.flags?.onlyNewCampaign, undefined);
     const demoRecall = await s.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', query: '仅新 Campaign', viewer: 'gm' });
     assert.equal(demoRecall.ok, true, JSON.stringify(demoRecall));
-    assert.ok(!JSON.stringify(demoRecall.data).includes('person.hs001-isolated'), '记忆不得跨 Campaign 泄漏');
+    assert.ok(!JSON.stringify(demoRecall.data).includes('ep-hs001-isolated'), '记忆不得跨 Campaign 泄漏');
     const receipts = await s.db.prepare('SELECT count(*) n FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?').bind(s.owner, 'wl-main').all();
     assert.ok(receipts.results.length >= 1);
   } finally { s.close(); }
@@ -469,7 +467,7 @@ test('RNG: 已初始化随机流不得被 state_commit / event_commit 清空、�
     assert.equal(init.ok, true, JSON.stringify(init));
     const roll = await s.call('runtime_execute', { ...scope, skill: 1, difficulty: 1, expectedRevision: 2, idempotencyKey: 'HS001-RNG-PROTECT-ROLL' });
     assert.equal(roll.ok, true, JSON.stringify(roll));
-    const protectedRng = (await s.call('state_read', scope)).data.state.rng;
+    const protectedRng = (await s.call('session_bootstrap', {...scope,viewer:'gm'})).data.state.rng;
     assert.equal(protectedRng.cursor, 1);
     assert.ok(Number.isInteger(protectedRng.seed));
 
@@ -484,9 +482,9 @@ test('RNG: 已初始化随机流不得被 state_commit / event_commit 清空、�
     for (const [name, args] of attempts) {
       const result = await s.call(name, args);
       assert.equal(result.ok, false, `${name} 不得改写 RNG: ${JSON.stringify(result)}`);
-      assert.equal(result.code, 'unsupported_state_field', JSON.stringify(result));
+      assert.equal(result.code, 'v5_operations_required', JSON.stringify(result));
     }
-    const after = await s.call('state_read', scope);
+    const after = await s.call('session_bootstrap', {...scope,viewer:'gm'});
     assert.deepEqual(after.data.state.rng, protectedRng, 'RNG seed 与 cursor 必须保持原值');
     assert.equal(after.data.revision, 3, '所有拒绝路径都不得推进 revision');
   } finally { s.close(); }

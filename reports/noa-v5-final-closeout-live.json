@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-22",
+  "sourceCommit": "3bfe638ec1f61b268472b8bce660f4c4924bc636",
+  "sourceTree": "e9520fac26f3440fd3d30ccf82ed69ff6394f143",
+  "siteSourceCommit": "bd0c9efdae662c8ac930c94ee4155e10fb11ea9f",
+  "deploymentId": "appgdep_6b2a35d187508191bded269bb4e5168b",
+  "versionId": "appgprj_6b0a95c40fd881919ca33e5b0da7235f~appgver_fd3059b657c08191a750ec6359e8637b",
+  "siteVersion": 47,
+  "siteStatus": "succeeded",
+  "scope": {
+    "campaignId": "NOA-V5-RC-SMOKE-1222",
+    "worldlineId": "wl-v5-rc-smoke-1222"
+  },
+  "initialRevision": 15,
+  "finalRevision": 16,
+  "day": 10,
+  "memoryRevision": 0,
+  "rngCursor": 0,
+  "action": "smoke.knight.dailyTraining",
+  "receiptId": "v4receipt-3f29034b39cb",
+  "structuredDataBytes": 3726,
+  "presentationRevision": 1,
+  "delta": {
+    "v5.action.program.smoke.knight.dailyTraining": {
+      "beforeRevision": 15,
+      "afterRevision": 16
+    }
+  },
+  "replay": {
+    "duplicate": true,
+    "receiptEqual": true,
+    "presentationEqual": true
+  },
+  "conflictCode": "idempotency_conflict",
+  "postConflictRevision": 16,
+  "headlessChecks": {
+    "noMatch": true,
+    "noEventProjection": true,
+    "promptInherited": true,
+    "independentTrainingRead": true
+  },
+  "local": {
+    "targetedPass": 59,
+    "fullPass": 381,
+    "fullFail": 27,
+    "fullSkip": 3,
+    "boundary": 4,
+    "typecheckLocalErrors": 0
+  },
+  "limitations": [
+    "V5.1 React/Pages/legacy HTML bindings not changed",
+    "Historical receipts unchanged; no inverse operations yet",
+    "No production deployment or historic migration",
+    "Full test run contains known failures; only count compared against earlier report"
+  ]
+}

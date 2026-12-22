@@ -5,6 +5,7 @@
  * package. The host page loads the official App SDK from a pinned CDN build so
  * the UI uses the standard `ui/*` JSON-RPC bridge instead of a local RPC clone.
  */
+import { V5_BUILTIN_SOURCE } from './mcp-v5-ui.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { dynamicMcpAppHtml } from './mcp-dynamic-ui.js';
 import { interactiveMcpAppHtml, INTERACTIVE_HOST_URI } from './mcp-interactive-ui.js';
@@ -65,8 +66,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(127,127,1
 </main>
 <script type="module">
 ${appImport}
+${V5_BUILTIN_SOURCE}
 
-const out = document.getElementById('out');
+let out = document.getElementById('out');
 const status = document.getElementById('status');
 const refresh = document.getElementById('refresh');
 const app = new App({ name: 'noa-mcp-app-host', version: '1.0.0' }, {});
@@ -78,7 +80,7 @@ const unwrap = result => {
   const text = result?.content?.find?.(entry => entry?.type === 'text')?.text;
   return text ? JSON.parse(text) : null;
 };
-const report = value => { out.textContent = JSON.stringify(value, null, 2); };
+const report = value => { const data=value?.data??value; if(data?.builtin==='v5'){const panel=document.createElement('section');out.replaceWith(panel);out=panel;renderV5Builtin(app,data,panel);return;}out.textContent=JSON.stringify(value,null,2); };
 const setStatus = (text, ok = false) => {
   status.textContent = text;
   status.dataset.state = ok ? 'ok' : 'pending';
@@ -285,6 +287,9 @@ function appToolMeta(env) {
       ui: { resourceUri, visibility: ['model', 'app'] },
       'openai/widgetAccessible': true
     },
+    state_read: {ui:{visibility:['model','app']},'openai/widgetAccessible':true},
+    state_commit: {ui:{visibility:['model','app']},'openai/widgetAccessible':true},
+    worldline_manage: {ui:{visibility:['model','app']},'openai/widgetAccessible':true},
     action_execute: {
       ui: { visibility: ['model', 'app'] },
       'openai/widgetAccessible': true
