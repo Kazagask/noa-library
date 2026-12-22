@@ -17,6 +17,7 @@ import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, b
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
 import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
+import { A2UI_FORMAT, templateFailure, templateObject, templateMessage, storeTemplate, readTemplate } from './a2ui-template.js';
 import { READ_QUERY_KIND, executeReadQuery, validateReadQueryRule } from './read-query.js';
 
 // RPG-03B remediation: cognition is compared against the single viewer that was
@@ -4072,12 +4073,65 @@ async function manageCurrentAction(db, owner, input, authoritySnapshot) {
   }
 }
 
+// Reuse the existing immutable UI asset records and active pointer namespace.
+// Only the A2UI format is allowed through the V5 registration path.
+async function manageA2uiTemplate(db, owner, input, snapshot, bucket) {
+  const {campaignId,op}=input;
+  if(!await hasV5Campaign(db,owner,campaignId))return fail('v5_required','需要 V5 Campaign');
+  if(op==='listA2ui'){
+    const [from,to]=v4IndexRange(campaignId);
+    const rows=await q(db,`SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 101`,owner,V4_INDEX.uiActive,from,to,A2UI_FORMAT).all();
+    return ok({items:rows.results.slice(0,100).map(r=>decode(r.value)),truncated:rows.results.length>100,readOnly:true});
+  }
+  if(op==='readA2ui'){
+    const result=await readUiAssetForManage(db,owner,campaignId,input);if(!result.ok)return result;
+    const asset=result.data.asset;
+    if(asset.format!==A2UI_FORMAT)return fail('ui_asset_format','资产不是 A2UI');
+    try{return ok({...result.data,template:await readTemplate(bucket,asset.objectKey,asset.digest)});}
+    catch(e){return fail('asset_unavailable',String(e.message??e));}
+  }
+  const authority=await writableAuthority(db,owner,snapshot);if(authority.failure)return authority.failure;
+  if(op==='publishA2ui'){
+    const t=input.template;const error=templateFailure(t);if(error)return fail('invalid_arguments',error);
+    const object=templateObject(owner,campaignId,t);
+    const key=v4IndexKey(campaignId,t.assetId,t.version);
+    const prior=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiAsset,key).first();
+    if(prior&&decode(prior.value).digest!==object.digest)return fail('asset_version_conflict','同版本资产不可变');
+    try{await storeTemplate(bucket,object);}catch(e){return fail('asset_unavailable',String(e.message??e));}
+    if(prior)return ok({assetId:t.assetId,version:t.version,digest:object.digest,duplicate:true});
+    const asset={assetId:t.assetId,surface:t.surface,version:t.version,format:A2UI_FORMAT,digest:object.digest,objectKey:object.key,label:t.label,director:t.director,mounts:t.mounts,query:t.query};
+    try{
+      await db.batch([authority.statement,advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard'),q(db,'INSERT INTO noa_v3_index VALUES (?,?,?,?)',owner,V4_INDEX.uiAsset,key,encode(asset))]);
+    }catch(e){if(String(e.message??e).includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('revision_conflict','资产注册冲突'));throw e;}
+    return ok({assetId:t.assetId,version:t.version,digest:object.digest,duplicate:false});
+  }
+  if(!v4Id(input.surface,32)||input.surface==='v5')return fail('invalid_arguments','surface 无效');
+  const activeKey=v4IndexKey(campaignId,input.surface);
+  const previous=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,activeKey).first();
+  const prior=previous?decode(previous.value):null;
+  if(prior&&prior.format!==A2UI_FORMAT)return fail('ui_asset_format','旧 HTML 指针需要先迁移');
+  if((prior?.digest??null)!==input.expectedDigest)return fail('revision_conflict','激活指针发生变化',{actual:prior?.digest??null});
+  let next=null;
+  if(op==='activateA2ui'){
+    const result=await readUiAssetForManage(db,owner,campaignId,{...input,active:false});if(!result.ok)return result;
+    const asset=result.data.asset;if(asset.format!==A2UI_FORMAT)return fail('ui_asset_format','资产不是 A2UI');
+    try{const t=await readTemplate(bucket,asset.objectKey,asset.digest);const error=templateFailure(t);if(error)return fail('invalid_arguments',error);}catch(e){return fail('asset_unavailable',String(e.message??e));}
+    const {assetId,surface,version,digest,format,label,director,mounts,query}=asset;
+    next={assetId,surface,version,digest,format,label,director,mounts,query};
+  }
+  try{
+    await db.batch([authority.statement,q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,V4_INDEX.uiActive,activeKey,previous?.value??null),advanceHeadStatement(db,owner),q(db,'DELETE FROM noa_v3_cas_guard'),next?q(db,'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)',owner,V4_INDEX.uiActive,activeKey,encode(next)):q(db,'DELETE FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,activeKey)]);
+  }catch(e){if(String(e.message??e).includes('CHECK constraint failed: success=1'))return authorityRaceFailure(db,owner,authority,fail('revision_conflict','激活指针冲突'));throw e;}
+  return ok({active:next,previous:prior});
+}
+
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
-export async function actionManageV3(db, owner, input, authoritySnapshot = null) {
+export async function actionManageV3(db, owner, input, authoritySnapshot = null, bucket = null) {
   const scopeFailure = v4ScopeFailure(input?.campaignId);
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
+  if(['publishA2ui','activateA2ui','deactivateA2ui','listA2ui','readA2ui'].includes(op))return manageA2uiTemplate(db,owner,input,authoritySnapshot,bucket);
   if(['saveAction','enableAction','disableAction','deleteAction'].includes(op))return manageCurrentAction(db,owner,input,authoritySnapshot);
   if(['publishProgram','activateProgram','publishConfig','activateConfig','publishAsset','activateAsset','deactivateAsset'].includes(op)&&await hasV5Campaign(db,owner,campaignId))return fail('v5_definition_required','V5 Action 使用 saveAction/enableAction/disableAction/deleteAction');
   const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset', 'readCampaignPresentation', 'setCampaignPresentation']);
@@ -4614,7 +4668,7 @@ function buildUiViewBundle({ asset, projection, receipt, event, receiptId }) {
 }
 
 /** Read-only UI projection. First cut is GM/owner scoped; it never writes state or RNG. */
-export async function uiViewV3(db, owner, input) {
+export async function uiViewV3(db, owner, input, bucket = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
   const scopeFailure = v4ScopeFailure(input.campaignId, input.worldlineId);
@@ -4627,6 +4681,19 @@ export async function uiViewV3(db, owner, input) {
     const row=await q(db,'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',owner,campaignId,worldlineId).first();
     if(!row)return fail('scope_not_found','世界线不存在');
     return ok({builtin:'v5',surface,campaignId,worldlineId,revision:row.revision});
+  }
+  if(input.receiptId===undefined){
+    const row=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,v4IndexKey(campaignId,surface)).first();
+    if(row&&decode(row.value).format===A2UI_FORMAT){
+      const active=decode(row.value);
+      if(!await worldlineV5Enabled(db,owner,{campaignId,worldlineId}))return fail('v5_required','目标世界线未启用 V5');
+      const asset=await readUiAssetForManage(db,owner,campaignId,{surface,active:true});if(!asset.ok)return asset;
+      if(asset.data.asset.digest!==active.digest)return fail('ui_asset_digest_mismatch','激活版本已变化');
+      let t;try{t=await readTemplate(bucket,asset.data.asset.objectKey,active.digest);}catch(e){return fail('asset_unavailable',String(e.message??e));}
+      const value=await stateReadV3(db,owner,{campaignId,worldlineId,...t.query,view:'card'});
+      if(!value.ok)return value;
+      return ok({builtin:'a2ui',campaignId,worldlineId,surface,revision:value.data.revision,asset:active,messages:[templateMessage(t.components,{card:value.data.card})]});
+    }
   }
   let receiptId = input.receiptId;
   if (receiptId !== undefined && !v4Id(receiptId, 128)) return fail('invalid_arguments', 'receiptId 无效');

@@ -80,7 +80,7 @@ const unwrap = result => {
   const text = result?.content?.find?.(entry => entry?.type === 'text')?.text;
   return text ? JSON.parse(text) : null;
 };
-const report = value => { const data=value?.data??value; if(data?.builtin==='v5'){const panel=document.createElement('section');out.replaceWith(panel);out=panel;renderV5Builtin(app,data,panel);return;}out.textContent=JSON.stringify(value,null,2); };
+const report = value => { const data=value?.data??value; if(['v5','a2ui'].includes(data?.builtin)){const panel=document.createElement('section');out.replaceWith(panel);out=panel;renderV5Builtin(app,data,panel);return;}out.textContent=JSON.stringify(value,null,2); };
 const setStatus = (text, ok = false) => {
   status.textContent = text;
   status.dataset.state = ok ? 'ok' : 'pending';

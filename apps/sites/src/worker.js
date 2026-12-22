@@ -4,6 +4,7 @@ import { productionMaintenance } from './production-maintenance.js';
 import { repairSave, verifyRepair } from './repair.js';
 import { fail } from '../../../packages/core/shared.ts';
 import { page } from './page.js';
+import { a2uiWebPage } from './a2ui-web-page.js';
 import { tools, runTool, RETIRED_MCP_TOOLS } from './tools.js';
 import { transact, VaultError } from './vault.js';
 import { manage } from './admin.js';
@@ -237,7 +238,7 @@ async function executeTool(env,owner,params) {
       if (name==='session_recover') { const result=await recoveryV3(env.DB,vaultOwner,args.limit,args); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='session_bootstrap') { const result=await bootstrapV3(env.DB,vaultOwner,args,{allowGM}); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='runtime_execute') { const result=await runtimeExecuteV3(env.DB,vaultOwner,args,{allowServerRevision:legacyRoll&&!isQA},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='action_manage') { const result=await actionManageV3(env.DB,vaultOwner,args,authoritySnapshot,env.NOA_ASSETS); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='action_execute') {
         // REVIEW-010A benchmark hook: an isolated harness may pass a profile
         // sink through env. REVIEW-010B additionally allows an isolated
@@ -257,7 +258,7 @@ async function executeTool(env,owner,params) {
         return result.ok?ok(withRelease(result.data)):result;
       }
       if (name==='action_query') { const result=await actionQueryV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
-      if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args); return result.ok?ok(withRelease(result.data)):result; }
+      if (name==='ui_view') { const result=await uiViewV3(env.DB,vaultOwner,args,env.NOA_ASSETS); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='worldline_manage') { const result=await worldlineManageToolV3(env.DB,vaultOwner,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_checkpoint') { const result=await checkpointV3(env.DB,vaultOwner,{id:args.idempotencyKey,parentId:args.parentId,createdAt:args.at,label:args.label,campaignId:args.campaignId,worldlineId:args.worldlineId},authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
       if (name==='save_restore') { const result=await restoreCheckpointV3(env.DB,vaultOwner,args.checkpointId,args,authoritySnapshot); return result.ok?ok(withRelease(result.data)):result; }
@@ -364,6 +365,10 @@ export default {
         return json(result,result.ok?200:400);
       }
       if (!owner) return json({error:'需要 Sites 登录'},401);
+      if (['/world','/noa','/library','/admin'].includes(url.pathname) && request.method==='GET') return new Response(a2uiWebPage,{headers:{
+        ...headers,'content-type':'text/html; charset=utf-8',
+        'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' https://chatgpt.com; base-uri 'none'; form-action 'none'"
+      }});
       if (url.pathname==='/' && request.method==='GET') return new Response(page,{headers:{
         ...headers,'content-type':'text/html; charset=utf-8',
         'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' https://chatgpt.com; base-uri 'none'; form-action 'none'"

@@ -21,7 +21,23 @@ const uiSdk = await build({
   bundle: true, write: false, format: 'iife', globalName: 'NoaMcpAppSdk',
   platform: 'browser', target: 'es2022', minify: true
 });
-const define = { NOA_BUNDLED_APP_SDK: JSON.stringify(uiSdk.outputFiles[0].text) };
+const a2ui = await build({
+  absWorkingDir: sites,
+  entryPoints: ['src/a2ui-host.jsx'],
+  bundle: true, write: false, format: 'iife', globalName: 'NoaA2uiHost',
+  platform: 'browser', target: 'es2022', minify: true,
+  // Published core 0.19.0 binder inspects Zod 3 typeName and unionErrors.
+  // Scope the compatibility entry point to this browser bundle only.
+  plugins:[{name:'a2ui-zod-compat',setup(b){b.onResolve({filter:/^zod$/},()=>({path:join(sites,'node_modules/zod/v3/index.js')}));}}],
+  define: {'process.env.NODE_ENV': '"production"'}
+});
+const coreZodCompatibility = {name:'a2ui-core-zod-compat',setup(b){
+  b.onResolve({filter:/^zod$/},args=>args.importer.includes('/@a2ui/')?{path:join(sites,'node_modules/zod/v3/index.js')}:undefined);
+}};
+const define = {
+  NOA_BUNDLED_APP_SDK: JSON.stringify(uiSdk.outputFiles[0].text),
+  NOA_BUNDLED_A2UI: JSON.stringify(a2ui.outputFiles[0].text)
+};
 
 // Sites artifact: keep the REVIEW-004B static WebAssembly import intact.
 const externalWasm = {
@@ -37,7 +53,7 @@ await build({
   entryPoints: ['src/worker-sites-entry.js'],
   outfile: 'dist/server/index.js',
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-  define, external: ['node:crypto'], plugins: [externalWasm]
+  define, external: ['node:crypto'], plugins: [externalWasm,coreZodCompatibility]
 });
 copyFileSync(join(sites, 'src', wasmName), join(dist, wasmName));
 
@@ -47,7 +63,7 @@ await build({
   entryPoints: ['src/worker.js'],
   outfile: 'dist/server/index.node.js',
   bundle: true, format: 'esm', platform: 'node', target: 'es2022',
-  define, external: ['node:crypto']
+  define, external: ['node:crypto'], plugins:[coreZodCompatibility]
 });
 
 const sitesBundle = readFileSync(join(dist, 'index.js'), 'utf8');

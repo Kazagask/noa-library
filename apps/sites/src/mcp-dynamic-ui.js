@@ -90,7 +90,7 @@ function copyNode(node, bindings) {
 }
 
 function render(data) {
-  if(data?.builtin==='v5'){scope={campaignId:data.campaignId,worldlineId:data.worldlineId,surface:'v5'};revision=data.revision;actions.replaceChildren();renderV5Builtin(app,data,panel);return;}
+  if(['v5','a2ui'].includes(data?.builtin)){scope={campaignId:data.campaignId,worldlineId:data.worldlineId,surface:data.surface};revision=data.revision;actions.replaceChildren();renderV5Builtin(app,data,panel);return;}
   if (!data?.asset || data.asset.format !== 'html-fragment' || !Number.isSafeInteger(data.revision))
     throw new Error('NOA 未返回有效的面板投影');
   const receipt = data.viewData?.receipt;

@@ -519,7 +519,7 @@ app.ontoolresult = result => {
   noaMark('host.tool_result');
   try {
     const data = unwrap(result);
-    if(data?.builtin==='v5')renderV5Builtin(app,data,assetRoot);
+    if(['v5','a2ui'].includes(data?.builtin))renderV5Builtin(app,data,assetRoot);
     else if (data?.asset?.format === 'html-fragment') renderFragment(data);
     else controller.applyView(data);
   } catch (error) {

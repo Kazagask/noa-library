@@ -275,3 +275,31 @@ test('FINAL current template restarts without binding; default UI needs no Asset
   assert.equal(ui.ok,true,JSON.stringify(ui));assert.equal(ui.data.builtin,'v5');assert.equal(ui.data.revision,1);
   assert.equal(await fingerprint(s),before);
 });
+
+test('V5.1 A2UI registration reuses existing UI index, private object and scoped reads', async t=>{
+  const s=await setup();t.after(s.close);
+  const objects=new Map<string,string>();
+  Object.assign(s.env,{NOA_ASSETS:{
+    put:async (key:string,value:string)=>{objects.set(key,value);},
+    get:async (key:string)=>objects.has(key)?{text:async()=>objects.get(key)}:null
+  }});
+  const before=await s.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER,CAMPAIGN,WL).first();
+  const template={assetId:'actor.card',surface:'actor-card',version:1,label:'人物卡',director:'查看人物',mounts:['inline','page'],query:{section:'actors',id:'actor.a'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};
+  const manage=(op:string,args:Record<string,any>={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const published=await manage('publishA2ui',{template});assert.equal(published.ok,true,JSON.stringify(published));
+  assert.equal(objects.size,1);
+  const duplicate=await manage('publishA2ui',{template});assert.equal(duplicate.data.duplicate,true);
+  const conflict=await manage('publishA2ui',{template:{...template,label:'Changed'}});assert.equal(conflict.code,'asset_version_conflict');
+  const activated=await manage('activateA2ui',{assetId:template.assetId,version:1,surface:template.surface,expectedDigest:null});assert.equal(activated.ok,true,JSON.stringify(activated));
+  const list=await manage('listA2ui');assert.equal(list.data.items[0].director,'查看人物');
+  const read=await s.call('ui_view',{campaignId:CAMPAIGN,worldlineId:WL,surface:template.surface});assert.equal(read.ok,true,JSON.stringify(read));
+  assert.equal(read.data.builtin,'a2ui');assert.equal(read.data.revision,REVISION);
+  assert.match(JSON.stringify(read.data.messages),/甲/);
+  const bad=await manage('publishA2ui',{template:{...template,version:2,components:[{id:'root',component:'Text',text:{'@path':'/card/name'},action:{event:{name:'evil'}}}]}});assert.equal(bad.ok,false);
+  const denied=await s.callAs('other-owner','action_manage',{campaignId:CAMPAIGN,op:'readA2ui',surface:template.surface,active:true});assert.notEqual(denied.ok,true);
+  const stale=await manage('deactivateA2ui',{surface:template.surface,expectedDigest:null});assert.equal(stale.code,'revision_conflict');
+  const key=[...objects.keys()][0];objects.set(key,'{}');
+  const corrupted=await s.call('ui_view',{campaignId:CAMPAIGN,worldlineId:WL,surface:template.surface});assert.equal(corrupted.code,'asset_unavailable');
+  const after=await s.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER,CAMPAIGN,WL).first();
+  assert.deepEqual(after,before);
+});
