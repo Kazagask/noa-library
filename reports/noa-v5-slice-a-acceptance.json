@@ -1,0 +1,203 @@
+{
+  "task": "NOA-V5-AKASHA-001",
+  "slice": "A",
+  "generatedAt": "2026-12-22T02:46:41.642Z",
+  "sourceCommit": "51aaed42d85290ab77b512d608cbac9aa20d8190",
+  "isolated": true,
+  "note": "Real Worker.fetch MCP JSON-RPC over a temp SQLite database; no hosted/formal data access.",
+  "baselineMain": "0991b4c0eb5a2b915331f3ba86c7027debcb7f4a",
+  "checks": [
+    {
+      "name": "isolated_promote",
+      "pass": true,
+      "revision": 293,
+      "campaign": "V5A",
+      "worldline": "wl-main"
+    },
+    {
+      "name": "READ-01_actor_card",
+      "pass": true,
+      "revision": 293,
+      "fullMcpBytes": 2005,
+      "maxBytes": 16384
+    },
+    {
+      "name": "READ-02_unknown_92kb_field",
+      "pass": true,
+      "fieldPages": 2,
+      "valuePages": 19,
+      "longBytes": 94208,
+      "rebuiltBytes": 94208,
+      "fullMcpBytesMax": 13720,
+      "maxBytes": 16384,
+      "failure": null
+    },
+    {
+      "name": "READ-04_pointer_and_empty_values",
+      "pass": true,
+      "weirdValues": {
+        "flag": {
+          "found": true,
+          "type": "boolean",
+          "value": false
+        },
+        "zero": {
+          "found": true,
+          "type": "number",
+          "value": 0
+        },
+        "empty": {
+          "found": true,
+          "type": "string",
+          "value": ""
+        },
+        "nil": {
+          "found": true,
+          "type": "null",
+          "value": null
+        }
+      },
+      "missing": {
+        "release": "2.2.4-storage-reliability",
+        "mode": "read",
+        "readOnly": true,
+        "committed": false,
+        "campaignId": "V5A",
+        "worldlineId": "wl-main",
+        "section": "actors",
+        "view": "value",
+        "revision": 293,
+        "memoryRevision": 13,
+        "id": "actor.rem",
+        "found": false,
+        "path": "/奇怪~1key~0名/missing",
+        "complete": true,
+        "truncated": false,
+        "nextCursor": null,
+        "meta": {
+          "physical": {
+            "componentReads": 0,
+            "collectionReads": 1,
+            "collectionRows": 1,
+            "docReads": 0,
+            "docRows": 0,
+            "bytesRead": 190
+          },
+          "returned": {
+            "bytes": 584
+          },
+          "trimmed": false,
+          "consistency": {
+            "revisionChecked": true,
+            "columns": [
+              "revision",
+              "memory_revision",
+              "rng_cursor"
+            ],
+            "revision": 293,
+            "memoryRevision": 13,
+            "rngCursor": 17
+          }
+        }
+      },
+      "nested": "嵌套值",
+      "tinyCode": "budget_too_small"
+    },
+    {
+      "name": "list_filtered_pagination",
+      "pass": true,
+      "pages": 4,
+      "ids": [
+        "actor.emilia",
+        "actor.puck",
+        "actor.rem",
+        "actor.subaru"
+      ]
+    },
+    {
+      "name": "unique_authority_read_surface",
+      "pass": true,
+      "legacy": {
+        "inventory": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "quests": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "resources": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "flags": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "extension": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "clock": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        },
+        "party": {
+          "ok": false,
+          "code": "unsupported_section",
+          "v5": true
+        }
+      },
+      "full": {
+        "ok": false,
+        "code": "unsupported_section"
+      }
+    },
+    {
+      "name": "bootstrap_v5_summary",
+      "pass": true,
+      "revision": 293,
+      "clock": "main",
+      "pendingSchedules": [
+        "sched.heal",
+        "sched.tax"
+      ],
+      "fullMcpBytes": 5876
+    },
+    {
+      "name": "zero_side_effects",
+      "pass": true,
+      "unchanged": true,
+      "revision": {
+        "revision": 293,
+        "memory_revision": 13,
+        "rng_cursor": 17,
+        "state_hash": "e1a5e1585793f0f1177331c43c3c042b5d4b88a21627639f29134cde6872b65a"
+      },
+      "counts": {
+        "collections": 21,
+        "components": 15,
+        "docs": 23,
+        "tx": 0,
+        "events": 1,
+        "rng": 0
+      }
+    },
+    {
+      "name": "READ-03_revision_and_cursor",
+      "pass": true,
+      "expectedRevisionConflict": "revision_conflict",
+      "staleCursor": "stale_cursor",
+      "simulatedRevision": 294
+    }
+  ],
+  "pass": 9,
+  "fail": 0,
+  "ok": true
+}
