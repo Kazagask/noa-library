@@ -12,7 +12,7 @@ export const a2uiWebPage = `<!doctype html>
 .noa-shell nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,760px);display:flex;background:#1c1729;padding:8px 8px calc(8px + env(safe-area-inset-bottom));gap:6px;border-top:1px solid #514568}
 .noa-shell nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;border:none;gap:3px}
 .noa-shell nav button span{font-size:20px}.noa-shell nav button[aria-current]{background:#463562;color:#fff}
-a{color:#cbbcf6}
+.noa-overlay{width:min(94vw,720px);max-height:85dvh;overflow:auto;color:inherit;background:#211c32;border:1px solid #65538a;border-radius:16px;padding:16px}.noa-overlay.drawer{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,760px);border-radius:16px 16px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}.noa-overlay::backdrop{background:#080611aa}a{color:#cbbcf6}
 </style></head><body><div id="noa-root"></div><script>
 ${typeof NOA_BUNDLED_A2UI === 'string' ? NOA_BUNDLED_A2UI.replace(/<\/script/gi, '<\\/script')+';NoaA2uiHost.renderWebShell(document.getElementById("noa-root"));' : 'document.getElementById("noa-root").textContent="A2UI bundle missing";'}
 </script></body></html>`;

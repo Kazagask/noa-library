@@ -54,6 +54,13 @@ try{
   await page.evaluate(()=>NoaA2uiHost.renderV5Builtin(window.api,{builtin:'a2ui',messages:NoaA2uiHost.wire([{id:'root',component:'Column',children:['prose','progress']},{id:'prose',component:'RichMarkdown','@catalogId':'https://noa.local/catalogs/core/v1',text:'**任务状态**\n\n- 进度正常'},{id:'progress',component:'Progress','@catalogId':'https://noa.local/catalogs/core/v1',label:'任务',value:70}])},document.querySelector('#card')));
   await page.locator('#card strong').filter({hasText:'任务状态'}).waitFor();
   assert.equal(await page.locator('#card progress').getAttribute('value'),'70');
+  await page.evaluate(()=>NoaA2uiHost.renderV5Builtin(window.api,{builtin:'a2ui',messages:NoaA2uiHost.wire([{id:'root',component:'Column',children:['grid','order']},{id:'grid',component:'ItemGrid','@catalogId':'https://noa.local/catalogs/core/v1',label:'背包',columns:2,items:[{id:'a',label:'长剑',detail:'装备'},{id:'b',label:'药水',detail:'消耗品'}]},{id:'order',component:'LocalOrder','@catalogId':'https://noa.local/catalogs/core/v1',label:'出战顺序',items:[{id:'a',label:'甲'},{id:'b',label:'乙'}]}])},document.querySelector('#card')));
+  await page.getByRole('region',{name:'背包'}).getByText('长剑').waitFor();
+  const order=page.getByRole('region',{name:'出战顺序'});
+  await order.getByRole('button',{name:'乙 上移'}).click();
+  assert.match(await order.locator('li').first().innerText(),/乙/);
+  await order.getByRole('button',{name:'乙 下移'}).click();
+  assert.match(await order.locator('li').first().innerText(),/甲/);
   assert.deepEqual(errors,[]);
-  console.log('PASS: four tabs, scoped world switch, A2UI query interaction, NOA profile and skin CAS, Markdown + Progress, SVG allow/reject; synthetic transport only');
+  console.log('PASS: four tabs, scoped world switch, A2UI query interaction, NOA profile and skin CAS, Markdown + Progress, grid, local sort, SVG allow/reject; synthetic transport only');
 }finally{await browser.close();}

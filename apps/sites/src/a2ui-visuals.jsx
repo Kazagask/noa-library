@@ -1,7 +1,7 @@
 import React from 'react';
 import {createComponentImplementation} from '@a2ui/react';
 import {renderMarkdown} from '@a2ui/markdown-it';
-import {SvgApi,ProgressApi,ChartApi,MarkdownApi,coreCatalog} from './a2ui-catalog.js';
+import {SvgApi,ProgressApi,ChartApi,MarkdownApi,GridApi,OrderApi,coreCatalog} from './a2ui-catalog.js';
 
 const tags=new Set(['svg','g','defs','path','circle','ellipse','rect','line','polyline','polygon','text','tspan','linearGradient','radialGradient','stop','title','desc']);
 const attrs=new Set(['viewBox','width','height','x','y','x1','x2','y1','y2','cx','cy','r','rx','ry','fx','fy','d','points','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','fill-opacity','stroke-opacity','opacity','transform','font-size','font-weight','text-anchor','letter-spacing','offset','stop-color','stop-opacity','gradientUnits','gradientTransform','id','xmlns']);
@@ -57,7 +57,18 @@ function SafeMarkdown({text}){
   },[text]);
   return <div style={{overflowWrap:'anywhere'}}>{content??text}</div>;
 }
+// Sorting is a local display draft. No server event or state mutation.
+function LocalOrder({label,items}){
+  const [order,setOrder]=React.useState(items);
+  const dragging=React.useRef(null);
+  function move(from,to){setOrder(xs=>{if(from<0||to<0||from>=xs.length||to>=xs.length)return xs;const next=xs.slice();next.splice(to,0,next.splice(from,1)[0]);return next;});}
+  return <section aria-label={label}><p>{label}（仅本地排序）</p><ol style={{paddingInlineStart:24}}>{order.map((item,i)=><li key={item.id} draggable onDragStart={()=>{dragging.current=i;}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(dragging.current!==null)move(dragging.current,i);dragging.current=null;}} onDragEnd={()=>{dragging.current=null;}}>
+    <span>{item.label}</span> <button aria-label={item.label+' 上移'} disabled={i===0} onClick={()=>move(i,i-1)}>↑</button> <button aria-label={item.label+' 下移'} disabled={i===order.length-1} onClick={()=>move(i,i+1)}>↓</button>
+  </li>)}</ol></section>;
+}
 export const browserCore=coreCatalog([
+  createComponentImplementation(GridApi,({props})=><section aria-label={props.label}><p>{props.label}</p><div style={{display:'grid',gridTemplateColumns:'repeat('+props.columns+',minmax(0,1fr))',gap:6}}>{props.items.map(item=><div key={item.id} style={{border:'1px solid currentColor',borderRadius:8,padding:8,overflowWrap:'anywhere'}}><strong>{item.label}</strong>{item.detail&&<div>{item.detail}</div>}</div>)}</div></section>),
+  createComponentImplementation(OrderApi,({props})=><LocalOrder {...props}/>),
   createComponentImplementation(MarkdownApi,({props})=><SafeMarkdown {...props}/>),
   createComponentImplementation(SvgApi,({props})=><SafeSvg {...props}/>),
   createComponentImplementation(ProgressApi,({props})=><div><label>{props.label} · {props.value}% <progress max={100} value={props.value}/></label></div>),

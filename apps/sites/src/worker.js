@@ -252,7 +252,7 @@ async function executeTool(env,owner,params) {
         const profile = responseProfile ? {} : harnessProfile;
         const clock = () => globalThis.performance?.now?.() ?? Date.now();
         const started = profile ? clock() : 0;
-        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...(profile ? { profile } : {}), authority: authoritySnapshot });
+        const result=await actionExecuteV3(env.DB,vaultOwner,args,{ ...(profile ? { profile } : {}), authority: authoritySnapshot, bucket: env.NOA_ASSETS });
         if (profile) profile.workerTotal = clock() - started;
         if (result.ok && profile) return ok(withRelease({ ...result.data, profile: { ...profile } }));
         return result.ok?ok(withRelease(result.data)):result;

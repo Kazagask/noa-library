@@ -303,3 +303,165 @@ test('V5.1 A2UI registration reuses existing UI index, private object and scoped
   const after=await s.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER,CAMPAIGN,WL).first();
   assert.deepEqual(after,before);
 });
+
+test('V5.1 parameterized surfaces, director index, rollback and mount guards', async t=>{
+  const s=await setup();t.after(s.close);
+  const objects=new Map<string,string>();
+  Object.assign(s.env,{NOA_ASSETS:{put:async(k:string,v:string)=>objects.set(k,v),get:async(k:string)=>objects.has(k)?{text:async()=>objects.get(k)}:null}});
+  const manage=(op:string,args:Record<string,any>={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const template={assetId:'inspect',surface:'inspect',version:1,label:'人物检视',director:'查看人物时使用',mounts:['inline','page','drawer','modal'],query:{section:'actors',idParameter:'characterId'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};
+  const scope={campaignId:CAMPAIGN,worldlineId:WL,surface:template.surface};
+  for(const components of [[{id:'root',component:'Column',children:['root']}],[{id:'root',component:'Column',children:['missing']}],[{id:'root',component:'Text',text:{'@call':'formatString',args:{value:'evil'}}}]]){
+    assert.equal((await manage('publishA2ui',{template:{...template,components}})).ok,false);
+  }
+  const p=await manage('publishA2ui',{template});assert.equal(p.ok,true,JSON.stringify(p));
+  assert.equal((await manage('activateA2ui',{surface:template.surface,assetId:template.assetId,version:1,expectedDigest:null})).ok,true);
+  const base=await fingerprint(s);
+  for(const mount of template.mounts){
+    const r=await s.call('ui_view',{...scope,mount,params:{characterId:'actor.a'},expectedRevision:REVISION});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.data.mount,mount);assert.match(JSON.stringify(r.data.messages),/甲/);
+  }
+  for(const args of [{},{params:{}},{params:{characterId:'actor.a',campaignId:CAMPAIGN}},{params:{characterId:'../etc'}},{params:{characterId:'actor.a'},expectedRevision:REVISION+1}]){
+    assert.equal((await s.call('ui_view',{...scope,...args})).ok,false,JSON.stringify(args));
+  }
+  const minimal=await s.call('session_bootstrap',{campaignId:CAMPAIGN,worldlineId:WL});
+  assert.equal(minimal.data.a2ui,undefined);
+  const director=await s.call('session_bootstrap',{campaignId:CAMPAIGN,worldlineId:WL,includeA2ui:true,maxBytes:20000});
+  assert.equal(director.ok,true,JSON.stringify(director));assert.equal(director.data.a2ui.items[0].parameter,'characterId');
+  const nonGM=await s.call('session_bootstrap',{campaignId:CAMPAIGN,worldlineId:WL,viewer:'person.player',includeA2ui:true,maxBytes:20000});
+  assert.equal(nonGM.data.a2ui,undefined);
+  assert.equal(await fingerprint(s),base);
+  const p2=await manage('publishA2ui',{template:{...template,version:2,mounts:['page']}});assert.equal(p2.ok,true,JSON.stringify(p2));
+  assert.equal((await manage('activateA2ui',{surface:template.surface,assetId:template.assetId,version:2,expectedDigest:p.data.digest})).ok,true);
+  assert.equal((await s.call('ui_view',{...scope,mount:'drawer',params:{characterId:'actor.a'}})).code,'invalid_arguments');
+  assert.equal((await manage('activateA2ui',{surface:template.surface,assetId:template.assetId,version:1,expectedDigest:p2.data.digest})).ok,true);
+  assert.equal((await manage('deactivateA2ui',{surface:template.surface,expectedDigest:p.data.digest})).ok,true);
+  const off=await s.call('session_bootstrap',{campaignId:CAMPAIGN,worldlineId:WL,includeA2ui:true,maxBytes:20000});
+  assert.deepEqual(off.data.a2ui.items,[]);
+  assert.equal((await s.call('ui_view',{...scope,params:{characterId:'actor.a'}})).ok,false);
+});
+
+async function registerSmokeAction(s:any){
+  const actionId='smoke.train';
+  const config={rule:{kind:'noa-v4-action-program/v1',params:{amount:'integer'},stateScope:{reads:[],writes:['x']},limits:{rngBudget:0,maxEffects:1},v5:{adapter:'noa-v5-operations/v1',effects:{x:{section:'actors',id:'actor.a',path:'/training'}}}}};
+  const source="globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:7});return {outcome:'SETTLED',projection:{value:7}}}};";
+  const manage=(op:string,args:any={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const action=await manage('saveAction',{actionId,expectedRevision:0,config,program:{language:'javascript',source}});assert.equal(action.ok,true,JSON.stringify(action));
+  const template={assetId:'training',surface:'training',version:1,label:'训练',director:'训练',mounts:['inline'],query:{section:'actors',id:'actor.a'},actionBindings:{train:actionId},components:[{id:'root',component:'Column',children:['name','button']},{id:'name',component:'Text',text:{'@path':'/card/name'}},{id:'buttonLabel',component:'Text',text:'确认为合成人物训练'},{id:'button',component:'Button',child:'buttonLabel',action:{event:{name:'train',context:{amount:7}}}}]};
+  const p=await manage('publishA2ui',{template});assert.equal(p.ok,true,JSON.stringify(p));
+  assert.equal((await manage('activateA2ui',{assetId:'training',surface:'training',version:1,expectedDigest:null})).ok,true);
+  return {actionId,digest:p.data.digest};
+}
+
+test('V5.1 registered Button uses existing Action CAS and does not bypass activation or params',async t=>{
+  const s=await setup();t.after(s.close);
+  const objects=new Map<string,string>();
+  Object.assign(s.env,{NOA_ASSETS:{put:async(k:string,v:string)=>objects.set(k,v),get:async(k:string)=>objects.has(k)?{text:async()=>objects.get(k)}:null}});
+  const {actionId,digest}=await registerSmokeAction(s);
+  const scope={campaignId:CAMPAIGN,worldlineId:WL};
+  const input={...scope,actionId,expectedRevision:REVISION,params:{amount:7},idempotencyKey:'v51-action-valid',uiBinding:{surface:'training',digest,sourceComponentId:'button',event:'train'}};
+  const before=await fingerprint(s);
+  assert.equal((await s.call('action_execute',{...input,params:{amount:8}})).code,'invalid_arguments');
+  assert.equal((await s.call('action_execute',{...input,uiBinding:{...input.uiBinding,event:'other'}})).code,'permission_denied');
+  assert.equal((await s.call('action_execute',{...input,uiBinding:{...input.uiBinding,digest:'wrong'}})).code,'revision_conflict');
+  assert.equal(await fingerprint(s),before);
+  const r=await s.call('action_execute',input);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.data.receipt.appliedRevision,REVISION+1);
+  const replay=await s.call('action_execute',input);assert.equal(replay.data.duplicate,true);assert.equal(replay.data.receipt.id,r.data.receipt.id);
+  const read=await s.call('state_read',{...scope,section:'actors',id:'actor.a',view:'card'});assert.equal(read.data.card.training,7);
+  assert.equal((await s.call('action_manage',{campaignId:CAMPAIGN,op:'deactivateA2ui',surface:'training',expectedDigest:digest})).ok,true);
+  assert.equal((await s.call('action_execute',{...input,expectedRevision:REVISION+1,idempotencyKey:'v51-action-disabled'})).code,'revision_conflict');
+});
+
+// Opt-in browser smoke against the actual bundled Worker over real HTTP,
+// disposable SQLite and private filesystem object adapter. No production host.
+test('V5.1 bundled Worker browser smoke: four tabs, publish, render, profile, deactivate', {skip:!process.env.PLAYWRIGHT_PATH}, async t=>{
+  const s=await setup();t.after(s.close);
+  const {createServer}=await import('node:http');
+  const {mkdir,writeFile,readFile}=await import('node:fs/promises');
+  const {dirname}=await import('node:path');
+  const bundled=(await import('../apps/sites/dist/server/index.node.js')).default;
+  const {chromium}=await import(process.env.PLAYWRIGHT_PATH!);
+  const objectRoot=join(s.dir,'objects');
+  const objectPath=(key:string)=>{assert.match(key,/^a2ui\/[a-f0-9]+\/[a-f0-9]+\/[a-f0-9]+\.json$/);return join(objectRoot,key);};
+  Object.assign(s.env,{NOA_ASSETS:{put:async(key:string,v:string)=>{const p=objectPath(key);await mkdir(dirname(p),{recursive:true});await writeFile(p,v);},get:async(key:string)=>{try{const text=await readFile(objectPath(key),'utf8');return {text:async()=>text};}catch(e:any){if(e.code==='ENOENT')return null;throw e;}}}});
+  const server=createServer(async(req,res)=>{
+    try{
+      const chunks=[];for await(const c of req)chunks.push(c);
+      const headers=new Headers();for(const [k,v] of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
+      headers.delete('oai-authenticated-user-id');
+      if(!req.url?.startsWith('/unauth'))headers.set('oai-authenticated-user-id',OWNER);
+      const path=req.url?.replace(/^\/unauth/,'')??'/';
+      const r=await bundled.fetch(new Request('http://'+req.headers.host+path,{method:req.method,headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})}),s.env,{});
+      res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
+    }catch(e){console.error(e);res.writeHead(500);res.end('test adapter failed');}
+  });
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>new Promise<void>(r=>server.close(()=>r())));
+  const url='http://127.0.0.1:'+(server.address() as any).port;
+  assert.equal((await fetch(url+'/unauth/world')).status,401);
+  const browser=await chromium.launch({...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}),args:['--no-sandbox']});
+  t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(7000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+  const initial={actors:{'actor.a':{id:'actor.a',name:'另一世界线'}},factions:{},spaces:{},noa:{},clocks:{},schedules:{}};
+  const saved=await s.call('worldline_manage',{campaignId:CAMPAIGN,op:'saveTemplate',expectedRevision:0,template:{templateId:'smoke',title:'冒烟世界',initial}});assert.equal(saved.ok,true,JSON.stringify(saved));
+  const restarted=await s.call('worldline_manage',{campaignId:CAMPAIGN,worldlineId:'wl-alt',op:'restart',templateId:'smoke',expectedRevision:1,idempotencyKey:'smoke-new-worldline',rngSeed:7});assert.equal(restarted.ok,true,JSON.stringify(restarted));
+  const fingerprintBoth=()=>s.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id').bind(OWNER,CAMPAIGN).all();
+  const before=await fingerprintBoth();
+  await page.goto(url+'/world');
+  await page.getByText('R401 · V5W / wl-main',{exact:true}).waitFor();
+  assert.equal(await page.locator('nav button').count(),4);
+  await page.locator('nav').getByText('图书馆',{exact:false}).click();
+  await page.getByText('人物',{exact:true}).click();await page.getByText('甲',{exact:true}).click();
+  await page.getByText('全部字段',{exact:true}).waitFor();
+  await page.locator('nav').getByText('管理',{exact:false}).click();
+  const template={assetId:'smoke.inspect',surface:'smoke-inspect',version:1,label:'合成人物卡',director:'查看人物',mounts:['inline','page','drawer','modal'],query:{section:'actors',idParameter:'characterId'},components:[{id:'root',component:'Column',children:['name','draft']},{id:'name',component:'Text',text:{'@path':'/card/name'}},{id:'draft',component:'TextField',label:'临时备注',value:{'@path':'/draft/note'}}],draft:{note:''}};
+  await page.locator('textarea').fill(JSON.stringify(template));
+  await page.getByText('发布不可变版本',{exact:true}).click();
+  await page.getByText('激活版本 1',{exact:true}).click();
+  await page.getByText('已激活',{exact:true}).waitFor();
+  await page.locator('nav').getByText('世界',{exact:false}).click();
+  await page.getByText('副本页面',{exact:true}).click();
+  await page.locator('input').fill('actor.a');
+  await page.getByText('合成人物卡 · 内嵌',{exact:true}).click();
+  await page.getByRole('article',{name:'合成人物卡 inline'}).getByText('甲',{exact:true}).waitFor();
+  await page.getByRole('article',{name:'合成人物卡 inline'}).locator('input').fill('独立草稿');
+  await page.getByText('合成人物卡 · 页面',{exact:true}).click();
+  await page.getByRole('article',{name:'合成人物卡 page'}).getByText('甲',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('article',{name:'合成人物卡 page'}).locator('input').inputValue(),'');
+  assert.equal(await page.getByRole('article',{name:'合成人物卡 inline'}).locator('input').inputValue(),'独立草稿');
+  await page.getByText('合成人物卡 · 抽屉',{exact:true}).click();
+  await page.getByRole('dialog').getByText('甲',{exact:true}).waitFor();
+  await page.getByRole('dialog').getByText('关闭 合成人物卡').click();
+  await page.getByText('合成人物卡 · 弹窗',{exact:true}).click();
+  await page.getByRole('dialog').getByText('甲',{exact:true}).waitFor();
+  await page.getByRole('dialog').getByText('关闭 合成人物卡').click();
+  await page.locator('select').nth(1).selectOption('wl-alt');
+  await page.getByText('R1 · V5W / wl-alt',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('article',{name:'合成人物卡 inline'}).count(),0);
+  await page.getByText('副本页面',{exact:true}).click();await page.locator('input').fill('actor.a');
+  await page.getByText('合成人物卡 · 内嵌',{exact:true}).click();
+  await page.getByRole('article',{name:'合成人物卡 inline'}).getByText('另一世界线',{exact:true}).waitFor();
+  await page.locator('nav').getByText('诺娅',{exact:false}).click();
+  await page.getByText('权威人格档案已读取',{exact:true}).waitFor();
+  const inputs=page.locator('input');
+  await inputs.nth(0).fill('创世之神');await inputs.nth(1).fill('test-model');await inputs.nth(2).fill('high');
+  await page.getByText('保存人格配置',{exact:true}).click();await page.getByRole('status').waitFor();
+  await inputs.nth(3).fill('pelican');await page.getByText('保存衣装配置',{exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('input')[3]?.value==='pelican');
+  const profile=await s.call('persona_load',{});assert.equal(profile.data.core.preferences.noaHome.personality.name,'创世之神');assert.equal(profile.data.core.preferences.noaHome.skin,'pelican');
+  await page.locator('nav').getByText('管理',{exact:false}).click();
+  await page.getByText('停用 合成人物卡',{exact:true}).click();await page.getByText('已停用',{exact:true}).waitFor();
+  const after=await fingerprintBoth();
+  assert.deepEqual(after,before);assert.deepEqual(errors,[]);
+  // Explicit write scenario only after the zero-side-effect scenario is proven.
+  await registerSmokeAction(s);
+  await page.locator('nav').getByText('世界',{exact:false}).click();
+  await page.locator('select').nth(1).selectOption(WL);
+  await page.getByText('R401 · V5W / wl-main',{exact:true}).waitFor();
+  await page.getByText('副本页面',{exact:true}).click();
+  await page.getByText('训练 · 内嵌',{exact:true}).click();
+  await page.getByText('确认为合成人物训练',{exact:true}).click();
+  await page.getByText('已提交回执',{exact:false}).waitFor();
+  const read=await s.call('state_read',{campaignId:CAMPAIGN,worldlineId:WL,section:'actors',id:'actor.a',view:'card'});
+  assert.equal(read.data.card.training,7);assert.equal(read.data.revision,REVISION+1);
+  assert.deepEqual(errors,[]);
+});

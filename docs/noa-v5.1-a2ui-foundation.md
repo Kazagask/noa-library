@@ -15,3 +15,5 @@ Build: node apps/sites/scripts/build.mjs (run from repo or app cwd). Node regres
 Browser: cd apps/sites; node scripts/a2ui-browser-acceptance.mjs (requires available Playwright and Chromium; optional PLAYWRIGHT_PATH / CHROMIUM_EXECUTABLE). Synthetic transport, 390px viewport; four tabs, scoped world switch, query interaction, NOA skin CAS preserving other preferences, Markdown + Progress in one surface, safe/unsafe SVG. Not Safari, not hosted MCP Apps, not production.
 
 Remaining: real R2 binding and media asset migration, all legacy HTML retirement, complete Catalog including drag/drop/grid, safe dynamic template parameters and Action/Undo interop, director bootstrap exposure, historical snapshots, NOA appearance assets and real configuration workflow validation, full mobile backend migration and independent hosted acceptance. No production data or release touched.
+
+Stage 2 supersedes the limited functionality described above: [functional smoke](./noa-v5.1-stage2-functional-smoke.md). Asset migration remains explicitly deferred.

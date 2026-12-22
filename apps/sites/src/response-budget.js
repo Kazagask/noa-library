@@ -25,7 +25,7 @@ export const SITE_READ_BUDGETS = Object.freeze({
 export const BUDGET_ENVELOPE_RESERVE = 128;
 /** Persona profile/binding are runtime configuration, not append-only history. */
 export const PERSONA_DOCUMENT_LIMITS = Object.freeze({ profile: 16000, binding: 16000 });
-const OPTIONAL_KEYS = ['resume', 'memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary', 'optional', 'binding', 'note', 'sourceRefs', 'read'];
+const OPTIONAL_KEYS = ['a2ui', 'resume', 'memory', 'activeTodos', 'recentReceipts', 'recent', 'history', 'working', 'manifest', 'scene', 'resources', 'party', 'queries', 'gmRules', 'workingSummary', 'optional', 'binding', 'note', 'sourceRefs', 'read'];
 
 const byteLengthJson = value => new TextEncoder().encode(JSON.stringify(value)).length;
 

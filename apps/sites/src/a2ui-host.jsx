@@ -35,12 +35,12 @@ class Boundary extends React.Component {
 
 export function mount(root, element) {
   injectBasicCatalogStyles();
-  if(roots.has(root))roots.get(root).unmount();
-  const r=createRoot(root);roots.set(root,r);r.render(<Boundary>{element}</Boundary>);
+  if(roots.has(root)){const old=roots.get(root);old.observer.disconnect();old.r.unmount();}
+  const r=createRoot(root);r.render(<Boundary>{element}</Boundary>);
   const observer=new MutationObserver(()=>{
-    if(!root.isConnected){observer.disconnect();if(roots.get(root)===r){r.unmount();roots.delete(root);}}
+    if(!root.isConnected){observer.disconnect();if(roots.get(root)?.r===r){r.unmount();roots.delete(root);}}
   });
-  observer.observe(document.body,{childList:true,subtree:true});
+  roots.set(root,{r,observer});observer.observe(document.body,{childList:true,subtree:true});
 }
 
 export const unwrap=reply=>{
@@ -75,11 +75,11 @@ function World({app,data,library=false}){
   const scope={campaignId:data.campaignId,worldlineId:data.worldlineId};
   const revision=React.useRef(data.revision), live=React.useRef(true), busy=React.useRef(false);
   const [screen,setScreen]=useState({entries:[{text:'正在读取…'}]});
-  const [template,setTemplate]=useState(null);
+  const [templates,setTemplates]=useState(null);
   const [error,setError]=useState('');
   const [generation,replace]=useState(0);
   useEffect(()=>{live.current=true;if(library)showLibrary();else run({tool:'worldline_manage',arguments:{...scope,op:'worldCard'}});return()=>{live.current=false;};},[]);
-  const set=(entries,model={})=>{if(live.current){setTemplate(null);setScreen({entries,model});replace(v=>v+1);}};
+  const set=(entries,model={})=>{if(live.current){setTemplates(null);setScreen({entries,model});replace(v=>v+1);}};
   const fail=e=>{if(live.current)setError(String(e.message??e));};
   function guarded(fn){return async context=>{
     if(busy.current||!live.current)return;
@@ -130,20 +130,18 @@ function World({app,data,library=false}){
     {text:'档案导航',click:guarded(showLibrary)},
     {text:'副本页面',click:guarded(async()=>{
       const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'listA2ui'});
-      set((r.items??[]).filter(t=>t.mounts.includes('page')).map(t=>({text:t.label,click:async()=>{
-        const layout=await call(app,'ui_view',{...scope,surface:t.surface});if(live.current){setTemplate(layout);replace(v=>v+1);}
-      }})).concat(r.items?.length?[]:[{text:'尚无已激活 A2UI 页面'}]));
+      if(live.current){setTemplates(r.items??[]);replace(v=>v+1);}
     })},
     {text:'刷新',click:guarded(async()=>{const r=await call(app,'ui_view',{...scope,surface:'v5'});revision.current=r.revision;await run({tool:'worldline_manage',arguments:{...scope,op:'worldCard'}});})}
   ]);
   const view=panel(screen.entries.map(e=>e.click?{...e,click:guarded(e.click)}:e),screen.model);
   return <section aria-label="NOA 世界面板">
     <Surface {...menu}/>{error&&<p role="alert">{error}</p>}
-    <Boundary key={generation}>{template?<Surface messages={template.messages}/>:<Surface {...view}/>}</Boundary>
+    <Boundary key={generation}>{templates?<TemplateBrowser app={app} scope={scope} items={templates}/>:<Surface {...view}/>}</Boundary>
   </section>;
 }
 export function renderV5Builtin(app,data,root){
-  mount(root,data.builtin==='a2ui'?<Surface messages={data.messages}/>:<World app={app} data={data}/>);
+  mount(root,data.builtin==='a2ui'?<RegisteredSurface app={app} layout={data}/>:<World app={app} data={data}/>);
 }
 
 // Host navigation is intentionally outside the protocol; all business panels
@@ -194,10 +192,67 @@ function NoaProfile({app}){
       {text:'个人记忆',click:run(async()=>{const p=await call(app,'persona_load',{part:'episodes',limit:5});if(live.current)setDetail(p);})},
       {text:'个人资产档案',click:run(async()=>{const p=await call(app,'persona_load',{part:'artifacts',limit:5});if(live.current)setDetail(p);})});
   }
-  entries.push({text:'立绘资源、Skill 调用和独立聊天 · 待接入'});
+  entries.push({text:'独立聊天 · 待接入（未连接模型会话）'},{text:'Skill · 待接入（无可调用能力目录）'},{text:'立绘资源 · 等待资产迁移'});
   return <><Boundary key={version}><Surface {...panel(entries,{personality:persona.name??'',model:persona.model??'',reasoning:persona.reasoning??'',skin:home.skin??''})}/></Boundary>
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {detail&&<Boundary key={JSON.stringify(detail).slice(0,250)}><Surface {...panel([{text:JSON.stringify(detail,null,2)}])}/></Boundary>}</>;
+}
+// Same registered layout is mounted in independent processors, not copied into
+// a second page registry. The host alone supplies scope and overlay chrome.
+function RegisteredSurface({app,layout}){
+  const [current,setCurrent]=useState(layout),[status,setStatus]=useState(''),[generation,refresh]=useState(0);
+  const busy=React.useRef(false),live=React.useRef(true),locked=React.useRef(false);
+  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+  async function onAction(event){
+    const actionId=current.actionBindings?.[event.name];
+    if(!actionId||typeof actionId!=='string'||!Object.hasOwn(current.actionBindings??{},event.name)||busy.current||locked.current||!live.current)return;
+    if(!window.confirm('执行 Action '+actionId+'？'))return;
+    busy.current=true;const idempotencyKey='ui-action-'+crypto.randomUUID();
+    const scope={campaignId:current.campaignId,worldlineId:current.worldlineId};
+    try{
+      const r=await call(app,'action_execute',{...scope,actionId,expectedRevision:current.revision,idempotencyKey,params:event.context??{},uiBinding:{surface:current.asset.surface,digest:current.asset.digest,sourceComponentId:event.sourceComponentId,event:event.name}});
+      if(!live.current)return;
+      if(!r.receipt?.id||r.receipt.status!=='applied')throw Error('未收到已提交回执');
+      setStatus('已提交回执 '+r.receipt.id+' · R'+r.receipt.appliedRevision);
+      try{
+        const next=await call(app,'ui_view',{...scope,surface:current.asset.surface,mount:current.mount,params:current.params,expectedRevision:r.receipt.appliedRevision});
+        if(live.current&&next.asset?.digest===current.asset.digest&&next.revision===r.receipt.appliedRevision){setCurrent(next);refresh(n=>n+1);}
+        else{locked.current=true;if(live.current)setStatus(s=>s+'；界面版本已变，请关闭后重新打开');}
+      }catch(e){locked.current=true;if(live.current)setStatus(s=>s+'；刷新失败，请关闭后重新打开');}
+    }catch(e){locked.current=true;if(live.current)setStatus('提交未确认：'+e.message+'；请先查回执 '+idempotencyKey+'，不要重复点击');}
+    finally{busy.current=false;}
+  }
+  return <><Boundary key={generation}><Surface messages={current.messages} onAction={onAction}/></Boundary>{status&&<p role="status">{status}</p>}</>;
+}
+function TemplateBrowser({app,scope,items}){
+  const [instances,setInstances]=useState([]),[notice,setNotice]=useState(''),[overlay,setOverlay]=useState(null);
+  const live=React.useRef(true),busy=React.useRef(false),serial=React.useRef(0);
+  const dialog=React.useRef(null);
+  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+  useEffect(()=>{if(overlay&&!dialog.current?.open)dialog.current?.showModal();},[overlay]);
+  async function open(t,mount,recordId){
+    if(busy.current||!live.current)return;
+    busy.current=true;setNotice('');
+    try{
+      const params=t.query?.idParameter?{[t.query.idParameter]:recordId}:undefined;
+      const r=await call(app,'ui_view',{...scope,surface:t.surface,mount,...(params?{params}:{})});
+      if(!live.current)return;
+      if(r.campaignId!==scope.campaignId||r.worldlineId!==scope.worldlineId||r.asset?.digest!==t.digest)throw Error('布局或世界线已变化，请刷新注册列表');
+      const instance={id:++serial.current,layout:r,label:t.label,mount};
+      if(mount==='drawer'||mount==='modal')setOverlay(instance);
+      else setInstances(current=>mount==='page'?[instance,...current.filter(x=>x.mount!=='page')].slice(0,4):[instance,...current].slice(0,4));
+    }catch(e){if(live.current)setNotice(e.message);}finally{busy.current=false;}
+  }
+  const selector=panel(items.flatMap((t,i)=>{
+    const path='/record_'+i,parameter=t.query?.idParameter;
+    return [{text:t.label},...(parameter?[{text:'参数 '+parameter,bind:path}]:[]),
+      ...t.mounts.map(mount=>({text:t.label+' · '+({inline:'内嵌',page:'页面',drawer:'抽屉',modal:'弹窗'}[mount]),context:parameter?{recordId:{'@path':path}}:{},click:context=>open(t,mount,context?.recordId)}))];
+  }).concat(items.length?[]:[{text:'尚无已激活 A2UI 页面'}]),Object.fromEntries(items.map((_,i)=>['record_'+i,''])));
+  const content=x=><article key={x.id} aria-label={x.label+' '+x.mount}><RegisteredSurface app={app} layout={x.layout}/></article>;
+  return <section><Surface {...selector}/>{notice&&<p role="alert">{notice}</p>}
+    {instances.map(x=><section key={x.id}>{content(x)}<button type="button" onClick={()=>setInstances(xs=>xs.filter(y=>y.id!==x.id))}>关闭 {x.label}</button></section>)}
+    {overlay&&<dialog ref={dialog} className={'noa-overlay '+overlay.mount} onClose={()=>setOverlay(null)}><button type="button" onClick={()=>dialog.current?.close()}>关闭 {overlay.label}</button>{content(overlay)}</dialog>}
+  </section>;
 }
 function AssetAdmin({app,scope}){
   const [generation,tick]=useState(0),[items,setItems]=useState([]),[notice,setNotice]=useState(''),[preview,setPreview]=useState(null);
@@ -219,10 +274,10 @@ function AssetAdmin({app,scope}){
       const t=JSON.parse(template);const r=await manage('publishA2ui',{template:t});if(!live.current)return;
       setNotice('已登记 '+r.assetId+' v'+r.version+' · 尚未激活');
       const read=await manage('readA2ui',{assetId:t.assetId,surface:t.surface,version:t.version});
-      if(live.current){setPreview({template:t,active:read.active});}
+      if(live.current){setPreview({template:read.template,active:read.active});}
     })},
     ...items.flatMap(t=>[{text:t.label+' · v'+t.version+' · '+t.surface},
-      {text:'查看 '+t.label,click:handle(async()=>{const r=await call(app,'ui_view',{...scope,surface:t.surface});if(live.current)setPreview({layout:r});})},
+      {text:'查看 '+t.label,click:handle(async()=>{if(live.current)setPreview({registered:t});})},
       {text:'停用 '+t.label,click:handle(async()=>{if(!window.confirm('停用 '+t.label+'？'))return;await manage('deactivateA2ui',{surface:t.surface,expectedDigest:t.digest});if(live.current){setPreview(null);setNotice('已停用');await refresh();}})}]),
     {text:'刷新激活列表',click:handle(refresh)}];
   const example=JSON.stringify({assetId:'character.card',surface:'character-card',version:1,label:'人物卡',director:'查看人物',mounts:['inline','page'],query:{section:'actors',id:'实际人物ID'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]},null,2);
@@ -232,7 +287,7 @@ function AssetAdmin({app,scope}){
       <Surface {...panel([{text:'已验证布局 · '+preview.template.label},{text:'激活版本 '+preview.template.version,click:handle(async()=>{
         await manage('activateA2ui',{assetId:preview.template.assetId,surface:preview.template.surface,version:preview.template.version,expectedDigest:preview.active?.digest??null});if(live.current){setNotice('已激活');setPreview(null);await refresh();}
       })}])}/></Boundary>}
-    {preview?.layout&&<Boundary key={preview.layout.asset.digest}><Surface messages={preview.layout.messages}/></Boundary>}
+    {preview?.registered&&<Boundary key={preview.registered.digest}><TemplateBrowser app={app} scope={scope} items={[preview.registered]}/></Boundary>}
   </section>;
 }
 function WebHost({app}){

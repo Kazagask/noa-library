@@ -82,3 +82,38 @@ test('Miniflare workerd D1 Binding 复用 Worker 契约', { skip: !Miniflare ? '
     assert.equal(sha256(parsed), header.data.sha256);
   } finally { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('V5.1 workerd D1 + R2 bindings: publish activate read and disable, no world mutation', {skip:!Miniflare}, async()=>{
+  const mf=new Miniflare({modules:true,scriptPath:join(process.cwd(),'apps/sites/dist/server/index.js'),modulesRules:[{type:'CompiledWasm',include:['**/*.wasm']}],d1Databases:['DB'],r2Buckets:['NOA_ASSETS'],bindings:{NOA_REPAIR_OWNER:'v51-smoke-owner',NOA_ALLOW_LEGACY_GOVERNANCE:'0'},compatibilityFlags:['nodejs_compat']});
+  try{
+    const db=await mf.getD1Database('DB'),bucket=await mf.getR2Bucket('NOA_ASSETS');
+    for(const file of ['0000_vault.sql','0001_shards.sql']){
+      const sql=readFileSync(join(process.cwd(),'apps/sites/drizzle',file),'utf8');
+      for(const statement of sql.split('--> statement-breakpoint').flatMap(part=>part.split(/;\s*(?:\n|$)/)))if(statement.trim())await db.exec(statement.replace(/\s+/g,' ').trim()+';');
+    }
+    for(const sql of [...V3_SCHEMA_SQL,...COMPONENT_SCHEMA_SQL])await db.exec(sql.replace(/\s+/g,' ').trim()+';');
+    const {initialVault}=await import('../apps/sites/src/vault.js'),document=initialVault(),base=document.campaigns.demo.lines['wl-main'];
+    base.state.v5={actors:{'actor.a':{id:'actor.a',name:'workerd actor'}},factions:{},spaces:{},noa:{},clocks:{},schedules:{}};
+    base.manifest.v5={enabled:true,migrationId:'fixture-v51-workerd',enabledAtRevision:base.state.revision};
+    document.campaigns.demo.manifest=base.manifest;
+    await promoteVault(db,'v51-smoke-owner',{dryRun:false},null,document);
+    const active=await promoteV3AndActivate(db,'v51-smoke-owner',document,{frozen:false});assert.equal(active.ok,true,JSON.stringify(active));
+    const scope={campaignId:'demo',worldlineId:'wl-main'};
+    const call=async(name:string,args:Record<string,unknown>)=>{
+      const r=await mf.dispatchFetch('http://local/api/tools',{method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-id':'v51-smoke-owner'},body:JSON.stringify({name,arguments:args})});assert.equal(r.status,200);return await r.json() as any;
+    };
+    const manage=(op:string,args:Record<string,unknown>={})=>call('action_manage',{campaignId:'demo',op,...args});
+    const fingerprint=()=>db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind('v51-smoke-owner','demo','wl-main').first();
+    const before=await fingerprint();
+    const template={assetId:'inspect',surface:'inspect',version:1,label:'inspect',director:'inspect actor',mounts:['inline','page'],query:{section:'actors',idParameter:'id'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};
+    const p=await manage('publishA2ui',{template});assert.equal(p.ok,true,JSON.stringify(p));
+    const objects=await bucket.list();assert.equal(objects.objects.length,1);
+    assert.equal((await manage('activateA2ui',{assetId:'inspect',surface:'inspect',version:1,expectedDigest:null})).ok,true);
+    const view=await call('ui_view',{...scope,surface:'inspect',params:{id:'actor.a'},mount:'page'});assert.equal(view.ok,true,JSON.stringify(view));assert.match(JSON.stringify(view.data.messages),/workerd actor/);
+    const boot=await call('session_bootstrap',{...scope,includeA2ui:true,maxBytes:20000});assert.equal(boot.data.a2ui.items[0].parameter,'id');
+    await bucket.delete(objects.objects[0].key);
+    assert.equal((await call('ui_view',{...scope,surface:'inspect',params:{id:'actor.a'}})).code,'asset_unavailable');
+    assert.equal((await manage('deactivateA2ui',{surface:'inspect',expectedDigest:p.data.digest})).ok,true);
+    assert.deepEqual(await fingerprint(),before);
+  }finally{await mf.dispose();}
+});

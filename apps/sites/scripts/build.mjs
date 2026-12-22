@@ -63,6 +63,10 @@ await build({
   entryPoints: ['src/worker.js'],
   outfile: 'dist/server/index.node.js',
   bundle: true, format: 'esm', platform: 'node', target: 'es2022',
+  // Local bundle's package loader otherwise resolves emscripten-module.wasm
+  // relative to dist/server. Use the same pinned WASM already copied there;
+  // do not change the hosted artifact's static import.
+  banner:{js:'import {readFileSync as noaReadWasm} from "node:fs"; globalThis.__NOA_QUICKJS_WASM_MODULE__ ??= new WebAssembly.Module(noaReadWasm(new URL("./RELEASE_SYNC.wasm", import.meta.url)));'},
   define, external: ['node:crypto'], plugins:[coreZodCompatibility]
 });
 

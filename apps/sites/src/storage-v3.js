@@ -17,7 +17,7 @@ import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, b
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
 import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
-import { A2UI_FORMAT, templateFailure, templateObject, templateMessage, storeTemplate, readTemplate } from './a2ui-template.js';
+import { A2UI_FORMAT, templateFailure, templateObject, templateMessage, storeTemplate, readTemplate, resolveTemplateQuery } from './a2ui-template.js';
 import { READ_QUERY_KIND, executeReadQuery, validateReadQueryRule } from './read-query.js';
 
 // RPG-03B remediation: cognition is compared against the single viewer that was
@@ -1430,6 +1430,10 @@ async function bootstrapV5Worldline(db, owner, scope, args, policy) {
     waitingOn,
     note: 'V5 状态由 state_read 只读视图按需读取；本摘要不含整卡或导演规则正文。'
   };
+  if (privileged && args.includeA2ui === true) {
+    const listed=await manageA2uiTemplate(db,owner,{campaignId,op:'listA2ui'},null,null);
+    if(listed.ok)payload.a2ui={items:listed.data.items.slice(0,8).map(t=>({surface:t.surface,label:t.label,director:t.director.slice(0,120),mounts:t.mounts,parameter:t.query.idParameter??null,version:t.version,digest:t.digest})),truncated:listed.data.truncated||listed.data.items.length>8,readRef:{tool:'action_manage',arguments:{campaignId,op:'listA2ui'}}};
+  }
   if (args.resume === true) {
     const resume = await v4ResumeContext(db, owner, {
       campaignId, worldlineId,
@@ -4435,6 +4439,27 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   }
   mark = markProfile(profile, 'idempotencyCheck', mark);
 
+  let uiGuard=null;
+  if(input.uiBinding!==undefined){
+    const b=input.uiBinding;
+    if(!isObject(b)||Object.keys(b).some(k=>!['surface','digest','sourceComponentId','event'].includes(k))||!v4Id(b.surface,32)||typeof b.digest!=='string'||!v4Id(b.sourceComponentId,64)||typeof b.event!=='string')return fail('invalid_arguments','A2UI 事件绑定无效');
+    const key=v4IndexKey(campaignId,b.surface);
+    const row=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.uiActive,key).first();
+    const active=row?decode(row.value):null;
+    if(active?.format!==A2UI_FORMAT||active.digest!==b.digest)return fail('revision_conflict','A2UI 激活版本已变化');
+    if(!await worldlineV5Enabled(db,owner,{campaignId,worldlineId}))return fail('v5_required','目标世界线未启用 V5');
+    const stored=await readUiAssetForManage(db,owner,campaignId,{surface:b.surface,active:true});
+    if(!stored.ok)return stored;
+    let template;try{template=await readTemplate(options.bucket,stored.data.asset.objectKey,b.digest);}catch(e){return fail('asset_unavailable',String(e.message??e));}
+    const component=template.components.find(c=>c.id===b.sourceComponentId&&c.component==='Button');
+    if(component?.action?.event?.name!==b.event||!Object.hasOwn(template.actionBindings??{},b.event)||template.actionBindings[b.event]!==actionId)return fail('permission_denied','A2UI 事件未绑定此 Action');
+    const expectedKeys=Object.keys(component.action.event.context??{}).sort();
+    if(JSON.stringify(Object.keys(params).sort())!==JSON.stringify(expectedKeys))return fail('invalid_arguments','A2UI 事件参数与声明不一致');
+    for(const [key,value] of Object.entries(component.action.event.context??{})){
+      if((value===null||typeof value!=='object')&&params[key]!==value)return fail('invalid_arguments','A2UI 事件常量参数不允许修改');
+    }
+    uiGuard=q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,V4_INDEX.uiActive,key,row.value);
+  }
   const resolved = await resolveActiveActionConfig(db, owner, campaignId, actionId);
   if (resolved.failure) return resolved.failure;
   const config = resolved.config;
@@ -4598,6 +4623,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const txBody = { receipt, result, fingerprint };
   const statements = [
     authority.statement,
+    ...(uiGuard?[uiGuard]:[]),
     ...(state.v5?[q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?) IS ?',owner,V4_INDEX.actionActive,v4IndexKey(campaignId,actionId),resolved.activeValue)]:[]),
     scopeCasStatement(db, owner, { campaignId, worldlineId }, expectedFromRow(revisionRow)),
     advanceHeadStatement(db, owner),
@@ -4676,7 +4702,7 @@ export async function uiViewV3(db, owner, input, bucket = null) {
   if (!v4Id(input.surface, 32)) return fail('invalid_arguments', 'surface 无效');
   const { campaignId, worldlineId, surface } = input;
   if(surface==='v5'){
-    if(input.receiptId!==undefined)return fail('invalid_arguments','V5 默认面板不绑定历史回执');
+    if(input.receiptId!==undefined||input.params!==undefined||input.mount!==undefined||input.expectedRevision!==undefined)return fail('invalid_arguments','V5 默认面板不绑定模板参数或历史回执');
     if(!await worldlineV5Enabled(db,owner,{campaignId,worldlineId}))return fail('v5_required','目标世界线未启用 V5');
     const row=await q(db,'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?',owner,campaignId,worldlineId).first();
     if(!row)return fail('scope_not_found','世界线不存在');
@@ -4690,11 +4716,16 @@ export async function uiViewV3(db, owner, input, bucket = null) {
       const asset=await readUiAssetForManage(db,owner,campaignId,{surface,active:true});if(!asset.ok)return asset;
       if(asset.data.asset.digest!==active.digest)return fail('ui_asset_digest_mismatch','激活版本已变化');
       let t;try{t=await readTemplate(bucket,asset.data.asset.objectKey,active.digest);}catch(e){return fail('asset_unavailable',String(e.message??e));}
-      const value=await stateReadV3(db,owner,{campaignId,worldlineId,...t.query,view:'card'});
+      const query=resolveTemplateQuery(t,input.params);
+      if(!query)return fail('invalid_arguments','模板参数缺失或不合法');
+      const mount=input.mount??(t.mounts.includes('inline')?'inline':t.mounts[0]);
+      if(!t.mounts.includes(mount))return fail('invalid_arguments','模板不允许此挂载位置');
+      const value=await stateReadV3(db,owner,{campaignId,worldlineId,...query,view:'card',...(input.expectedRevision===undefined?{}:{expectedRevision:input.expectedRevision})});
       if(!value.ok)return value;
-      return ok({builtin:'a2ui',campaignId,worldlineId,surface,revision:value.data.revision,asset:active,messages:[templateMessage(t.components,{card:value.data.card})]});
+      return ok({builtin:'a2ui',campaignId,worldlineId,surface,revision:value.data.revision,mount,asset:active,params:input.params??{},actionBindings:t.actionBindings??{},messages:[templateMessage(t.components,{card:value.data.card,draft:t.draft??{}})]});
     }
   }
+  if(input.params!==undefined||input.mount!==undefined||input.expectedRevision!==undefined)return fail('ui_binding_not_found','找不到激活的 A2UI 模板');
   let receiptId = input.receiptId;
   if (receiptId !== undefined && !v4Id(receiptId, 128)) return fail('invalid_arguments', 'receiptId 无效');
   if (!receiptId) {
