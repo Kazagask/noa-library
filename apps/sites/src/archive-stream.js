@@ -29,18 +29,18 @@ export async function writeJson(writer, value) {
 }
 
 export async function writeArchiveDocument(writer, deps) {
-  const { db, q, owner, readDoc, decode, readCheckpointDelta, stateFromComponents, wfamily } = deps;
+  const { db, q, owner, readDoc, decode, hashText, readCheckpointDelta, stateFromComponents, wfamily } = deps;
   const active = await readDoc(db, owner, 'active');
   const revisions = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', owner).all();
   const campaigns = new Map();
-  for (const row of revisions.results) { if (!campaigns.has(row.campaign_id)) campaigns.set(row.campaign_id, []); campaigns.get(row.campaign_id).push(row.worldline_id); writer.mark('campaigns', row.campaign_id); writer.mark('worldlines', `${row.campaign_id}/${row.worldline_id}`); }
+  for (const row of revisions.results) { if (!campaigns.has(row.campaign_id)) { campaigns.set(row.campaign_id, []); writer.mark('campaigns', row.campaign_id); } campaigns.get(row.campaign_id).push(row.worldline_id); writer.mark('worldlines', `${row.campaign_id}/${row.worldline_id}`); }
   const persona = await readDoc(db, owner, 'persona');
   if (persona) writer.mark('persona', 'persona');
-  const pRows = await q(db, "SELECT family,body FROM noa_v3_doc WHERE owner_id=? AND family LIKE 'persona:%'", owner).all();
-  const campaignPersonas = {}; for (const row of pRows.results) { campaignPersonas[row.family.slice(8)] = decode(row.body); writer.mark('persona', row.family); }
+  const pRows = await q(db, "SELECT family FROM noa_v3_doc WHERE owner_id=? AND family LIKE 'persona:%' AND slot=''", owner).all();
+  const campaignPersonas = {}; for (const row of pRows.results) { campaignPersonas[row.family.slice(8)] = await readDoc(db, owner, row.family); writer.mark('persona', row.family); }
   const cpRows = await q(db, `SELECT c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?`, owner).all();
   const checkpoints = {};
-  for (const row of cpRows.results) { const delta = await readCheckpointDelta(db, owner, row); const cid = row.campaign_id ?? active?.campaignId; checkpoints[`${cid}:${row.id}`] = { id: row.id, campaignId: cid, worldlineId: row.worldline_id ?? null, label: row.label ?? null, createdAt: row.created_at ?? null, source: row.source ?? null, version: row.source_version ?? null, format: row.format ?? null, revision: row.revision ?? null, parentId: row.parent_id ?? null, snapshot: delta }; writer.mark('checkpoints', `${cid}:${row.id}`); }
+  for (const row of cpRows.results) { if (row.delta && hashText(row.delta) !== row.digest) throw new Error('checkpoint_checksum'); const delta = await readCheckpointDelta(db, owner, row); const cid = row.campaign_id ?? active?.campaignId; checkpoints[`${cid}:${row.id}`] = { id: row.id, campaignId: cid, worldlineId: row.worldline_id ?? null, label: row.label ?? null, createdAt: row.created_at ?? null, source: row.source ?? null, version: row.source_version ?? null, format: row.format ?? null, revision: row.revision ?? null, parentId: row.parent_id ?? null, snapshot: delta }; writer.mark('checkpoints', `${cid}:${row.id}`); }
   const keys = ['active','campaignPersonas','campaigns','checkpoints','events','format','operations','persona','receipts'];
   await writer.push('{');
   for (let i = 0; i < keys.length; i++) {
@@ -63,7 +63,8 @@ export async function writeArchiveDocument(writer, deps) {
           const state = await stateFromComponents(db, owner, { campaignId: cid, worldlineId: wid });
           const working = await readDoc(db, owner, wfamily('working', cid, wid));
           const manifest = await readDoc(db, owner, wfamily('manifest', cid, wid));
-          const rowsOf = async kind => { const rows = await q(db, `SELECT d.body FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq`, cid, wid, kind, owner, wfamily(kind, cid, wid)).all(); const values = rows.results.map(r => decode(r.body)); for (const value of values) writer.mark(kind === 'entity' ? 'entities' : kind === 'relation' ? 'relations' : 'episodes', `${cid}/${wid}/${value.id}`); return values; };
+          if (!working || !manifest || !state || !Number.isSafeInteger(state.revision)) throw new Error('archive_snapshot_missing');
+          const rowsOf = async kind => { const family = wfamily(kind, cid, wid); const rows = await q(db, `SELECT d.slot,d.body,d.digest FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq,d.slot`, cid, wid, kind, owner, family).all(); const values = []; for (const r of rows.results) { if (r.body && hashText(r.body) !== r.digest) throw new Error('v3_shard_checksum'); const value = r.body ? decode(r.body) : await readDoc(db, owner, family, r.slot); if (!value || value.id !== r.slot) throw new Error('memory_record_missing'); values.push(value); writer.mark(kind === 'entity' ? 'entities' : kind === 'relation' ? 'relations' : 'episodes', `${cid}/${wid}/${value.id}`); } return values; };
           await writer.push('"entities":'); await writeJson(writer, await rowsOf('entity'));
           await writer.push(',"episodes":'); await writeJson(writer, await rowsOf('episode'));
           await writer.push(',"manifest":'); await writeJson(writer, manifest);

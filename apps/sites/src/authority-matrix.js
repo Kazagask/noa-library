@@ -48,6 +48,8 @@ export const ADMIN_API_MATRIX = {
     access: 'write', status: 'adapted',
     actions: {
       overview: { access: 'read', status: 'adapted' },
+      export_catalog: { access: 'read', status: 'adapted' },
+      export_actions: { access: 'read', status: 'adapted' },
       backup: { access: 'read', status: 'adapted' },
       export: { access: 'read', status: 'adapted' },
       persona: { access: 'write', status: 'reject' },

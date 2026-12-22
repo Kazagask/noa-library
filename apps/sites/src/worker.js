@@ -12,7 +12,7 @@ import { verifyDemo } from './diagnostics.js';
 import { verifyToolArguments } from './tools.js';
 import { transactVault, storageStats } from './storage-v2.js';
 import { isQaId, useQaBusinessRules } from './qa-v2.js';
-import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, actionQueryV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
+import { hasV3, commitEventV3, eventReceiptV3, recoveryV3, bootstrapV3, checkpointV3, restoreCheckpointV3, runtimeExecuteV3, stateReadV3, memoryRecallV3, memoryTraverseV3, statsV3, personaLoadV3, personaUpdateV3, campaignListV3, campaignCreateV3, memoryLayersV3, archiveExportV3, exportCampaignV3, exportActionDefinitionsV4, archiveImportV3, authorityFrozen, memoryRecordV3, memoryReviseV3, memorySummarizeV3, todoStatusV3, runtimeInitV3, extensionRefreshV3, actionManageV3, actionExecuteV3, actionQueryV3, uiViewV3, worldlineManageToolV3, readAuthoritySnapshot } from './storage-v3.js';
 import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
@@ -394,6 +394,48 @@ export default {
         }
         if (rule.status !== 'adapted') {
           return json({error:`管理操作 ${input?.action ?? '(未指定)'} 未登记或已拒绝`,code:'unsupported_operation'},409);
+        }
+        // Export is authority-aware and independent of the legacy overview UI.
+        // Keep the same authenticated owner mapping as the MCP V3 archive.
+        if (['export_catalog','export','export_actions','backup'].includes(input.action)) {
+          const isolated = env.NOA_RECOVERY_MODE==='isolated' && env.NOA_RECOVERY_OWNER;
+          const allowGM = owner===env.NOA_REPAIR_OWNER;
+          if (isolated && !allowGM) return json({error:'导出需要所有者身份',code:'forbidden'},403);
+          const dataOwner = isolated ? env.NOA_RECOVERY_OWNER : owner;
+          if (await hasV3(env.DB,dataOwner)) {
+            if (!allowGM) return json({error:'导出需要所有者身份',code:'forbidden'},403);
+            let result;
+            if (input.action==='export_catalog') {
+              result=await campaignListV3(env.DB,dataOwner);
+              if (result.ok) return json({...result.data,source:'v3-authority'});
+            } else if (input.action==='export_actions') {
+              result=await exportActionDefinitionsV4(env.DB,dataOwner,input);
+              if(result.ok) return json(result.data);
+            } else if (input.action==='export') {
+              // Legacy direct clients may omit campaignId; the V3 active Campaign
+              // is the only explicit default, never the caller's V2 DEMO.
+              const campaignId=input.campaignId ?? (await campaignListV3(env.DB,dataOwner)).data?.active?.campaignId;
+              result=await exportCampaignV3(env.DB,dataOwner,campaignId);
+              if(result.ok) return json(result.data);
+            } else {
+              const page = input.page;
+              const id = input.archiveId;
+              if (id!==undefined && (typeof id!=='string'||!/^ar-[A-Za-z0-9_-]{1,120}$/.test(id))) return json({error:'归档 ID 无效',code:'invalid_arguments'},400);
+              if (page!==undefined && (!Number.isSafeInteger(page)||page<0||!id)) return json({error:'归档页码或 ID 无效',code:'invalid_arguments'},400);
+              // Download cannot implicitly create a new archive. First click is
+              // an explicit materialization, bound to a fresh browser archive ID.
+              result=await archiveExportV3(env.DB,dataOwner,{archiveId:id,pageBytes:48000,...(page!==undefined?{page,materialize:false}:{materialize:input.materialize!==false})});
+              if(result.ok) return json({...result.data,source:'v3-authority',version:3});
+            }
+            return json({error:result.message,code:result.code,details:result.details},result.code==='campaign_not_found'?404:result.code==='invalid_arguments'?400:409);
+          }
+          // Isolation must not initialize a caller's empty legacy vault.
+          if (isolated) return json({error:'隔离 V3 权威不可用，禁止回退到旧档',code:'authority_not_v3'},409);
+          if (input.action==='export_actions') return json({error:'Action/UI 导出需要 V3 权威',code:'authority_not_v3'},409);
+          if (input.action==='export_catalog') return json(await transactVault(env.DB,owner,(document,version)=>{
+            const {value}=manage(document,version,{action:'overview'},owner);
+            return {value:{active:value.active,source:'legacy',campaigns:value.campaigns.map(c=>({id:c.id,title:c.title,worldlines:c.lines}))}};
+          }));
         }
         if (rule.access === 'write' && await hasV3(env.DB,owner)) {
           return json({error:`管理操作 ${input.action} 尚未适配 V3，已默认拒绝`,code:'unsupported_operation'},409);

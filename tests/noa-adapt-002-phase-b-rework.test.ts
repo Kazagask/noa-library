@@ -78,6 +78,12 @@ test('P0-1: /api/admin is matrix-driven default-deny at the real Worker route', 
     const v3After = await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(s.owner).first();
     assert.equal(v2After?.version, v2Before?.version, 'V2 head must not move on denied admin writes');
     assert.equal(v3After?.version, v3Before?.version, 'V3 head must not move on denied admin writes');
+    // The synthetic OTHER fixture is only a scope-collision revision, not a
+    // complete worldline. V3 export must refuse an incomplete authority.
+    const incomplete = await s.admin({ action: 'backup' });
+    assert.equal(incomplete.status, 409);
+    assert.equal(incomplete.body.code, 'archive_incomplete');
+    await s.db.prepare('DELETE FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?').bind(s.owner, 'OTHER').run();
     for (const action of ['overview', 'backup', 'export']) {
       const read = await s.admin({ action });
       assert.equal(read.status, 200, `${action}: ${JSON.stringify(read)}`);

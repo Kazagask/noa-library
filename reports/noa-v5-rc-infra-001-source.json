@@ -1,0 +1,11 @@
+{
+  "target": "INFRA-001",
+  "upstreamCandidate": "1d8df5190e1e777b10b46d16e03a02cc4fff5642",
+  "upstreamEvidence": "c5f988813d487ea6fade7123ce0ec97d6ba161be",
+  "upstreamBase": "0991b4c0eb5a2b915331f3ba86c7027debcb7f4a",
+  "siteBase": "a72786a089014ac20e3762218c7540b43787ed8c",
+  "merge": "Apply upstream delta to Site v44; retain Site-only exports, backup navigation and presentation metadata. Resolve page.js and storage-v3.js conflicts.",
+  "localTargetedTests": {"passed": 15, "failed": 0},
+  "workerSha256": "ae5d66d549148febc39136deb9fd69b2a8415e9be496cdb795891cf22131a03c",
+  "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+}

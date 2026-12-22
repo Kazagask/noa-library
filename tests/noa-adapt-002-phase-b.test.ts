@@ -128,6 +128,10 @@ test('ADAPT-B6/B7: checkpoint scope binding, atomic replay, restore CAS and arch
     const unmaterialized = await s.call('archive_export', { materialize: false });
     assert.equal(unmaterialized.ok, false);
     assert.equal(unmaterialized.code, 'archive_not_materialized');
+    const incomplete = await s.call('archive_export', {});
+    assert.equal(incomplete.code, 'archive_incomplete');
+    // OTHER is a synthetic orphan revision for the scope-collision probe above.
+    await s.db.prepare('DELETE FROM noa_v3_revision WHERE owner_id=? AND campaign_id=?').bind(s.owner, 'OTHER').run();
     const materialized = await s.call('archive_export', {});
     assert.equal(materialized.ok, true, JSON.stringify(materialized));
     assert.equal(materialized.data.materialized, true);

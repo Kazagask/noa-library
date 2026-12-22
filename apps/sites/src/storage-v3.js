@@ -1292,7 +1292,8 @@ async function v4ResumeContext(db, owner, { campaignId, worldlineId, state, work
     const match = configRecords.find(record => record.version === entry.version && record.digest === entry.digest);
     const actionId = entry.actionId ?? match?.actionId ?? null;
     if (!actionId) return null;
-    return { actionId, version: entry.version, digest: entry.digest, surface: entry.surface ?? match?.ui?.surface ?? null };
+    return { actionId, version: entry.version, digest: entry.digest, surface: entry.surface ?? match?.ui?.surface ?? null,
+      ...(entry.presentationMode === 'native' || match?.presentation ? { presentationMode: 'native' } : {}) };
   }).filter(Boolean);
   const programs = rawPrograms.map(entry => {
     const programId = entry.programId ?? programRecords.find(record => record.version === entry.version && record.digest === entry.digest)?.programId ?? null;
@@ -3063,6 +3064,68 @@ export async function memoryLayersV3(db, owner, args = {}) {
   });
 }
 
+/** Admin export reads only the selected Campaign from the current V3 authority.
+ * No MCP projection budget, legacy Vault fallback, or narrative-state write.
+ */
+export async function exportCampaignV3(db, owner, campaignId) {
+  if (!v3CampaignId(campaignId)) return fail('invalid_arguments', '请选择有效的 Campaign');
+  const authority = await readAuthoritySnapshot(db, owner);
+  const head = await q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head || (authority && authority.target !== 'v3')) return fail('authority_not_v3', 'V3 权威不可用');
+  const revisions = await q(db, 'SELECT worldline_id,revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id', owner, campaignId).all();
+  if (!revisions.results.length) return fail('campaign_not_found', 'Campaign 不存在于当前权威');
+  try {
+    const snapshots = Object.create(null);
+    const scopeRevisions = Object.create(null);
+    for (const row of revisions.results) {
+      const worldlineId = row.worldline_id;
+      const scope = { campaignId, worldlineId };
+      const [manifest, state, working] = await Promise.all([
+        readDoc(db, owner, wfamily('manifest', campaignId, worldlineId)),
+        stateFromComponents(db, owner, scope),
+        readDoc(db, owner, wfamily('working', campaignId, worldlineId))
+      ]);
+      if (!manifest || !working || !state || state.revision !== row.revision || state.worldlineId !== worldlineId || manifest.id !== campaignId)
+        throw new Error('快照缺失或状态版本不一致');
+      const rowsOf = async kind => {
+        const family = wfamily(kind, campaignId, worldlineId);
+        const rows = await q(db, `SELECT d.slot,d.body,d.digest FROM noa_v3_doc d LEFT JOIN noa_v3_memory_order o ON o.owner_id=d.owner_id AND o.campaign_id=? AND o.worldline_id=? AND o.kind=? AND o.memory_id=d.slot WHERE d.owner_id=? AND d.family=? ORDER BY o.seq,d.slot`, campaignId, worldlineId, kind, owner, family).all();
+        const values = [];
+        for (const record of rows.results) {
+          if (record.body && hashText(record.body) !== record.digest) throw new Error('v3_shard_checksum');
+          const value = record.body ? decode(record.body) : await readDoc(db, owner, family, record.slot);
+          if (!value || value.id !== record.slot) throw new Error('memory_record_missing');
+          values.push(value);
+        }
+        return values;
+      };
+      const [entities, relations, episodes] = await Promise.all(['entity','relation','episode'].map(rowsOf));
+      snapshots[worldlineId] = { manifest, state, working, entities, relations, episodes };
+      scopeRevisions[worldlineId] = { revision: row.revision, memoryRevision: row.memory_revision, rngCursor: row.rng_cursor };
+    }
+    const cpRows = await q(db, `SELECT c.id,c.delta,c.digest,m.campaign_id,m.worldline_id,m.label,m.created_at,m.source,m.source_version,m.format,m.revision,m.parent_id FROM noa_v3_checkpoint c JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=? AND m.campaign_id=? ORDER BY m.created_at,c.id`, owner, campaignId).all();
+    const checkpoints = [];
+    for (const row of cpRows.results) {
+      // V3 checkpoints may be deltas, not legacy v1 restorable snapshots.
+      if (row.delta && hashText(row.delta) !== row.digest) throw new Error('checkpoint_checksum');
+      checkpoints.push({ id: row.id, campaignId, worldlineId: row.worldline_id, label: row.label, createdAt: row.created_at, source: row.source, version: row.source_version, format: row.format, revision: row.revision, parentId: row.parent_id, snapshot: await readCheckpointDelta(db, owner, row) });
+    }
+    const [endHead, endAuthority] = await Promise.all([
+      q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first(), readAuthoritySnapshot(db, owner)
+    ]);
+    if (!endHead || endHead.version !== head.version || endHead.generation !== head.generation || stableStringify(endAuthority) !== stableStringify(authority))
+      return fail('export_revision_conflict', '导出期间权威发生变化，请重新导出');
+    // Also check scope revisions: checkpoints/todo overlays may be committed via
+    // separate paths; export never silently combines conflicting revisions.
+    const finalRevisions = await q(db, 'SELECT worldline_id,revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id', owner, campaignId).all();
+    if (stableStringify(finalRevisions.results) !== stableStringify(revisions.results)) return fail('export_revision_conflict', '导出期间世界线发生变化，请重新导出');
+    const first = snapshots[revisions.results[0].worldline_id];
+    return ok({ format: 'noa-bundle', version: 1, source: 'v3-authority', exportedAt: new Date().toISOString(), campaignId, manifest: first.manifest, snapshots, checkpoints, scopeRevisions });
+  } catch (error) {
+    return fail('export_incomplete', '权威存档记录缺失或损坏，拒绝下载', { reason: String(error?.message ?? error) });
+  }
+}
+
 /** V3 完整归档导出：绑定 revision、稳定序列化、逐页哈希、明确结束标记。 */
 async function buildArchiveManifest(db, owner) {
   const ids = { campaigns: [], worldlines: [], entities: [], relations: [], episodes: [], events: [], receipts: [], checkpoints: [], persona: [] };
@@ -3111,10 +3174,11 @@ export async function archiveExportV3(db, owner, args = {}) {
   if (!meta) {
     await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
     await q(db, 'DELETE FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
+    const startAuthority = await readAuthoritySnapshot(db, owner);
     const writer = makeArchiveWriter(db, q, hashText, owner, archiveId);
     try {
       await writer.push('{"document":');
-      await writeArchiveDocument(writer, { db, q, owner, readDoc, decode, readCheckpointDelta, stateFromComponents, wfamily });
+      await writeArchiveDocument(writer, { db, q, owner, readDoc, decode, hashText, readCheckpointDelta, stateFromComponents, wfamily });
       await writer.push(`,"format":"noa-archive-v3","revision":${JSON.stringify(revision)}}`);
     } catch (error) {
       await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
@@ -3122,6 +3186,12 @@ export async function archiveExportV3(db, owner, args = {}) {
     }
     const closed = await writer.close();
     const expected = await buildArchiveManifest(db, owner);
+    const endHead = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+    const endAuthority = await readAuthoritySnapshot(db, owner);
+    if (endHead?.version !== headRow?.version || stableStringify(endAuthority) !== stableStringify(startAuthority)) {
+      await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
+      return fail('export_revision_conflict', '归档期间权威发生变化，请重新导出');
+    }
     const actualIds = Object.fromEntries(Object.keys(expected.ids).map(key => [key, [...new Set(closed.stats.ids[key] ?? [])].sort()]));
     const actual = { counts: Object.fromEntries(Object.keys(expected.counts).map(key => [key, closed.stats.counts[key] ?? 0])), ids: actualIds };
     const integrity = { counts: expected.counts, idsHash: expected.idsHash, actualIdsHash: sha256(actual.ids), valid: expected.idsHash === sha256(actual.ids) && Object.entries(expected.counts).every(([key, n]) => (actual.counts[key] ?? 0) === n) };
@@ -3473,7 +3543,8 @@ const V4_INDEX = Object.freeze({
   actionProgramActive: 'v4.action.program.active',
   uiAsset: 'v4.ui.asset',
   uiActive: 'v4.ui.active',
-  actionLast: 'v4.action.last'
+  actionLast: 'v4.action.last',
+  campaignPresentation: 'v4.presentation.campaign'
 });
 const v4Id = (value, max = 64) => typeof value === 'string' && value.length > 0 && value.length <= max
   && /^[A-Za-z0-9_.:-]+$/.test(value) && !['__proto__', 'prototype', 'constructor'].includes(value);
@@ -3620,8 +3691,26 @@ function applyProgramEffects(state, effects, allowedWrites, maxEffects) {
   return { nextState };
 }
 
+// A presentation is an owner-authored, inert UI brief, never a Program input.
+const presentationText = value => typeof value === 'string' && value.trim().length > 0
+  && new TextEncoder().encode(value).length <= 2048;
+
+async function readCampaignPresentation(db, owner, campaignId) {
+  const row = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',
+    owner, V4_INDEX.campaignPresentation, v4IndexKey(campaignId)).first();
+  return row ? decode(row.value) : { revision: 0, instructions: null };
+}
+
+async function effectivePresentation(db, owner, campaignId, config) {
+  if (!config.presentation) return null;
+  const defaults = await readCampaignPresentation(db, owner, campaignId);
+  return { mode: 'native',
+    ...(defaults.instructions ? { campaignInstructions: defaults.instructions, campaignPresentationRevision: defaults.revision } : {}),
+    ...(config.presentation.instructions ? { instructions: config.presentation.instructions } : {}) };
+}
+
 function validateActionConfig(config) {
-  if (!v4Keys(config, ['schema', 'actionId', 'version', 'campaignId', 'rule', 'ui', 'digest']))
+  if (!v4Keys(config, ['schema', 'actionId', 'version', 'campaignId', 'rule', 'ui', 'presentation', 'digest']))
     return { failure: fail('invalid_arguments', 'Action 配置含未知字段或不是对象') };
   if (config.schema !== V4_ACTION_CONFIG_SCHEMA) return { failure: fail('invalid_arguments', 'Action 配置 schema 不支持') };
   if (!v4Id(config.actionId, 64)) return { failure: fail('invalid_arguments', 'actionId 无效') };
@@ -3664,6 +3753,14 @@ function validateActionConfig(config) {
     || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
     || !v4Sha(ui.assetDigest)))
     return { failure: fail('invalid_arguments', 'ui 引用无效') };
+  if (Object.hasOwn(config, 'presentation')) {
+    const presentation = config.presentation;
+    if (Object.hasOwn(config, 'ui') || !v4Keys(presentation, ['mode', 'instructions'])
+      || (presentation.mode !== undefined && presentation.mode !== 'native')
+      || (presentation.instructions !== undefined && !presentationText(presentation.instructions))
+      || (presentation.mode !== 'native' && presentation.instructions === undefined))
+      return { failure: fail('invalid_arguments', 'presentation 仅适用于无 HTML UI 的 Action；mode=native，可选 1–2048 UTF-8 字节自然语言 instructions') };
+  }
   const digest = v4Digest({ ...config, digest: undefined });
   if (config.digest !== undefined && config.digest !== digest)
     return { failure: fail('config_digest_mismatch', 'Action 配置摘要不匹配') };
@@ -3816,18 +3913,103 @@ async function resolveActionProgram(db, owner, campaignId, config) {
   );
 }
 
+// Export the complete published definition plane, not execution state/receipts.
+// The cursor is revision-bound and per Campaign; all pages are pure reads.
+const ACTION_EXPORT_TYPES = Object.freeze({
+  [V4_INDEX.actionProgram]: 'programs', [V4_INDEX.actionConfig]: 'configs',
+  [V4_INDEX.uiAsset]: 'assets', [V4_INDEX.actionProgramActive]: 'activePrograms',
+  [V4_INDEX.actionActive]: 'activeConfigs', [V4_INDEX.uiActive]: 'activeAssets',
+  [V4_INDEX.campaignPresentation]: 'campaignPresentation'
+});
+const ACTION_EXPORT_KINDS = Object.keys(ACTION_EXPORT_TYPES).sort();
+const ACTION_EXPORT_LIMIT = 16;
+async function actionExportAnchor(db, owner) {
+  const [head, authority] = await Promise.all([
+    q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first(),
+    readAuthoritySnapshot(db, owner)
+  ]);
+  return head && (!authority || authority.target === 'v3')
+    ? { head, stamp: sha256({head, authority}) } : null;
+}
+export async function exportActionDefinitionsV4(db, owner, input = {}) {
+  const start = await actionExportAnchor(db, owner);
+  if (!start) return fail('authority_not_v3', 'V3 权威不可用');
+  if (input.anchor !== undefined && input.anchor !== start.stamp)
+    return fail('export_revision_conflict', 'Action 定义导出期间权威发生变化，请重新导出');
+  const kinds = ACTION_EXPORT_KINDS;
+  const marks = kinds.map(() => '?').join(',');
+  const verify = async data => {
+    const end = await actionExportAnchor(db, owner);
+    return end?.stamp === start.stamp ? ok({source:'v3-authority', anchor:start.stamp, head:start.head, ...data})
+      : fail('export_revision_conflict', 'Action 定义导出期间权威发生变化，请重新导出');
+  };
+  if (input.campaignId === undefined) {
+    if (input.cursor !== undefined) return fail('invalid_arguments', '目录不接受分页游标');
+    const [campaigns, counts] = await Promise.all([
+      q(db, 'SELECT DISTINCT campaign_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id', owner).all(),
+      q(db, `SELECT kind,count(*) n FROM noa_v3_index WHERE owner_id=? AND kind IN (${marks}) GROUP BY kind`, owner, ...kinds).all()
+    ]);
+    const totalCounts = Object.fromEntries(Object.values(ACTION_EXPORT_TYPES).map(type => [type,0]));
+    for (const row of counts.results) totalCounts[ACTION_EXPORT_TYPES[row.kind]] = row.n;
+    return verify({campaignIds:campaigns.results.map(row=>row.campaign_id),totalCounts});
+  }
+  const campaignId = input.campaignId;
+  if (!v3CampaignId(campaignId) || input.anchor !== start.stamp)
+    return fail('invalid_arguments', '请选择有效 Campaign 并提供导出目录的 anchor');
+  const exists = await q(db, 'SELECT 1 AS present FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? LIMIT 1', owner, campaignId).first();
+  if (!exists) return fail('campaign_not_found', 'Campaign 不存在于当前权威');
+  const base = v4IndexKey(campaignId), [from,to] = v4IndexRange(campaignId);
+  const cursor = input.cursor;
+  if (cursor !== undefined && (!isObject(cursor) || !kinds.includes(cursor.kind) || typeof cursor.key !== 'string'
+    || !(cursor.key === base || (cursor.key.startsWith(from) && cursor.key<to && cursor.key.length<=1024))))
+    return fail('invalid_arguments', 'Action 导出游标无效');
+  const rows = await q(db, `SELECT kind,key,value FROM noa_v3_index WHERE owner_id=? AND kind IN (${marks})
+    AND (key=? OR (key>=? AND key<?))
+    ${cursor ? 'AND (kind>? OR (kind=? AND key>?))' : ''}
+    ORDER BY kind,key LIMIT ${ACTION_EXPORT_LIMIT+1}`, owner, ...kinds, base, from, to,
+    ...(cursor ? [cursor.kind,cursor.kind,cursor.key] : [])).all();
+  const records = [];
+  for (const row of rows.results.slice(0,ACTION_EXPORT_LIMIT)) {
+    const type = ACTION_EXPORT_TYPES[row.kind];
+    let record, warning;
+    try { record=decode(row.value); }
+    catch { record={rawValue:row.value}; warning='unparseable_definition'; }
+    if (!isObject(record)) { record={rawValue:row.value}; warning='invalid_definition_shape'; }
+    if (!warning) try {
+      let expectedKey, digest;
+      if (type==='programs') { expectedKey=v4IndexKey(campaignId,record.programId,record.version); digest=v4Digest(record.source); }
+      else if (type==='configs') { expectedKey=v4IndexKey(campaignId,record.actionId,record.version); digest=v4Digest({...record,digest:undefined}); if(record.campaignId!==campaignId) warning='config_scope_mismatch'; }
+      else if (type==='assets') { expectedKey=v4IndexKey(campaignId,record.assetId,record.version); digest=v4Digest({...record,digest:undefined}); }
+      else if (type==='activePrograms') expectedKey=v4IndexKey(campaignId,record.programId);
+      else if (type==='activeConfigs') expectedKey=v4IndexKey(campaignId,record.actionId);
+      else if (type==='activeAssets') expectedKey=v4IndexKey(campaignId,record.surface);
+      else expectedKey=base;
+      if (expectedKey!==row.key) warning=warning??'legacy_definition_key_mismatch';
+      else if (digest!==undefined&&digest!==record.digest) warning=warning??'stored_digest_mismatch';
+    } catch { warning=warning??'legacy_definition_shape'; }
+    // This is a migration export, not an import or activation. Preserve anomalous
+    // historical records and their source key so they can be repaired offline.
+    records.push({type,record,...(warning?{warning,sourceKey:row.key}:{})});
+  }
+  const more = rows.results.length>ACTION_EXPORT_LIMIT;
+  const last = rows.results[ACTION_EXPORT_LIMIT-1];
+  return verify({campaignId,records,nextCursor:more?{kind:last.kind,key:last.key}:null,done:!more});
+}
+
 /** Owner-only management plane. Versioned definitions are immutable; activation is a pointer swap. */
 export async function actionManageV3(db, owner, input, authoritySnapshot = null) {
   const scopeFailure = v4ScopeFailure(input?.campaignId);
   if (scopeFailure) return scopeFailure;
   const campaignId = input.campaignId;
   const op = input.op;
-  const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset']);
+  const operations = new Set(['publishProgram', 'activateProgram', 'readProgram', 'publishConfig', 'activateConfig', 'readConfig', 'publishAsset', 'activateAsset', 'deactivateAsset', 'listPrograms', 'listConfigs', 'listAssets', 'readAsset', 'readCampaignPresentation', 'setCampaignPresentation']);
   if (!operations.has(op)) return fail('invalid_arguments', '未知的 action_manage 操作');
 
   // Pure reads share the resource namespace with management ops; they must not
   // require a writable authority fence.
   if (op === 'readAsset') return readUiAssetForManage(db, owner, campaignId, input);
+  if (op === 'readCampaignPresentation')
+    return ok({ campaignId, ...(await readCampaignPresentation(db, owner, campaignId)), readOnly: true });
   if (op === 'readConfig' || op === 'readProgram') {
     const isConfig = op === 'readConfig';
     const idKey = isConfig ? 'actionId' : 'programId';
@@ -3845,7 +4027,9 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
       owner, recordKind, v4IndexKey(campaignId, id, version)).first();
     if (!row) return fail(isConfig ? 'action_config_not_found' : 'action_program_not_found', '版本不存在');
     const record = decode(row.value);
-    return ok({ [idKey]: id, record, active: active ? { version: active.version, digest: active.digest, at: active.at ?? null } : null, campaignId, readOnly: true });
+    const presentation = isConfig ? await effectivePresentation(db, owner, campaignId, record) : null;
+    return ok({ [idKey]: id, record, active: active ? { version: active.version, digest: active.digest, at: active.at ?? null } : null, campaignId, readOnly: true,
+      ...(presentation ? { presentation } : {}) });
   }
 
   if (op === 'listPrograms' || op === 'listConfigs' || op === 'listAssets') {
@@ -3857,7 +4041,7 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
       const value = decode(row.value);
       if (op === 'listPrograms') return { key: row.key, programId: value.programId, version: value.version, digest: value.digest, language: value.language };
       return { key: row.key, version: value.version, digest: value.digest, ...(op === 'listConfigs'
-        ? { actionId: value.actionId, ruleKind: value.rule?.kind }
+        ? { actionId: value.actionId, ruleKind: value.rule?.kind, ...(value.presentation ? { presentationMode: 'native' } : {}) }
         : { assetId: value.assetId, surface: value.surface }) };
     }) });
   }
@@ -3866,6 +4050,28 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
   if (authority.failure) return authority.failure;
   const at = new Date().toISOString();
   try {
+    if (op === 'setCampaignPresentation') {
+      if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0
+        || !(input.instructions === null || presentationText(input.instructions)))
+        return fail('invalid_arguments', '需提供 expectedRevision 和自然语言 instructions（null 清除，最多 2048 UTF-8 字节）');
+      const prior = await readCampaignPresentation(db, owner, campaignId);
+      if (prior.revision !== input.expectedRevision)
+        return fail('revision_conflict', 'Campaign 表现提示 revision 不匹配', { actual: prior.revision });
+      if (prior.instructions === input.instructions)
+        return ok({ campaignId, ...prior, duplicate: true });
+      const key = v4IndexKey(campaignId);
+      const next = { revision: prior.revision + 1, instructions: input.instructions };
+      await db.batch([
+        authority.statement,
+        q(db, `INSERT INTO noa_v3_cas_guard SELECT COALESCE(
+          (SELECT json_extract(value,'$.revision') FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?),0)=?`,
+          owner, V4_INDEX.campaignPresentation, key, prior.revision),
+        advanceHeadStatement(db, owner),
+        q(db, 'DELETE FROM noa_v3_cas_guard'),
+        q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.campaignPresentation, key, encode(next))
+      ]);
+      return ok({ campaignId, ...next, duplicate: false });
+    }
     if (op === 'publishProgram') {
       const checked = validateActionProgram(input.program);
       if (checked.failure) return checked.failure;
@@ -3962,7 +4168,8 @@ export async function actionManageV3(db, owner, input, authoritySnapshot = null)
         advanceHeadStatement(db, owner),
         q(db, 'DELETE FROM noa_v3_cas_guard'),
         q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, V4_INDEX.actionActive, activeKey,
-          encode({ actionId: input.actionId, surface: config.ui?.surface, version: input.version, digest: config.digest, at }))
+          encode({ actionId: input.actionId, surface: config.ui?.surface, version: input.version, digest: config.digest, at,
+            ...(config.presentation ? { presentationMode: 'native' } : {}) }))
       ]);
       return ok({ actionId: input.actionId, version: input.version, digest: config.digest, duplicate: false, at });
     }
@@ -4102,11 +4309,12 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     markProfile(profile, label, started);
     return value;
   };
-  const [reference, programReference, revisionRow, state] = await Promise.all([
+  const [reference, programReference, revisionRow, state, presentation] = await Promise.all([
     timedRead('uiAssetLoad', () => resolveActionUiAsset(db, owner, campaignId, config)),
     timedRead('programLoad', () => resolveActionProgram(db, owner, campaignId, config)),
     timedRead('revisionRead', () => q(db, 'SELECT revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first()),
-    timedRead('stateRebuild', () => stateFromComponents(db, owner, { campaignId, worldlineId }, profile ? { profile } : {}))
+    timedRead('stateRebuild', () => stateFromComponents(db, owner, { campaignId, worldlineId }, profile ? { profile } : {})),
+    effectivePresentation(db, owner, campaignId, config)
   ]);
   mark = markProfile(profile, 'dependentReads', mark);
   if (reference.failure) return reference.failure;
@@ -4200,7 +4408,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
     ...(v5Adapter ? { v5Operations, v5Changed: v5Detail.changed, v5ScheduleProgress: v5Detail.scheduleProgress } : {}),
     ...v4SafeExtras(output.event, ['id', 'type', 'campaignId', 'worldlineId', 'at', 'actionId', 'matchId', 'actor', 'actorId', 'configVersion', 'configDigest', 'delta', 'projection']) };
   const resultExtras = { program, effects: vm.effects, rngDraws: vm.draws, cycles: vm.cycles,
-    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView']) };
+    ...v4SafeExtras(output.result, ['event', 'roll', 'outcome', 'projection', 'revision', 'uiView', 'presentation']) };
   const deltaKey = `${v5Adapter ? 'v5' : 'v4'}.action.program.${config.rule.program.programId}`;
 
   const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
@@ -4238,6 +4446,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   // UI bundle. A host may render this directly instead of paying another full
   // MCP ui_view round trip; the same bundle is stored for idempotent replay.
   const result = { event, roll, outcome, projection, revision: nextState.revision,
+    ...(presentation ? { presentation } : {}),
     ...(config.ui ? { uiView: buildUiViewBundle({ asset: reference.asset, projection, receipt, event, receiptId }) } : {}),
     ...resultExtras };
   mark = markProfile(profile, 'projectionAndResponseBuild', mark);
