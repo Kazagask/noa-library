@@ -484,6 +484,12 @@ test('CF-04 bearer mode rejects unauthenticated and spoofed-identity requests; v
   const init = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rw2', version: '1' } } } });
   assert.equal(init.status, 200);
   assert.equal(init.json.result.serverInfo.name, 'noa-library');
+  // A legacy client offering a supported protocol version gets the same version echoed back.
+  assert.equal(init.json.result.protocolVersion, '2025-06-18');
+  const initLatest = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 11, method: 'initialize', params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'rw2', version: '1' } } } });
+  assert.equal(initLatest.json.result.protocolVersion, '2026-07-28');
+  const initUnknown = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 12, method: 'initialize', params: { protocolVersion: '1999-01-01', capabilities: {}, clientInfo: { name: 'rw2', version: '1' } } } });
+  assert.equal(initUnknown.json.result.protocolVersion, '2026-07-28');
   const list = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'campaign_list', arguments: {} } } });
   assert.equal(list.status, 200);
   const parsed = JSON.parse(list.json.result.content[0].text);

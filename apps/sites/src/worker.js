@@ -36,6 +36,11 @@ const toolResult = result => ({
   isError:!result.ok
 });
 const modernMcpVersion = '2026-07-28';
+// Legacy initialize must negotiate: a client that offers a protocol version we
+// still speak (e.g. mcp-remote's 2025 handshake) gets its own version echoed
+// back per the MCP spec; only an unknown/absent offer falls back to the modern
+// version. Without this, conforming clients reject the initialize result.
+const legacyMcpVersions = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const protocolVersionKey = 'io.modelcontextprotocol/protocolVersion';
 
 async function callMcpTool(env, owner, params) {
@@ -95,7 +100,11 @@ async function mcp(request,env,owner) {
   if (request.headers.get('MCP-Protocol-Version') === modernMcpVersion || params?._meta?.[protocolVersionKey] !== undefined)
     return modernMcp(request,message,env,owner);
   if (method==='server/discover') return rpc(id,{supportedVersions:['2026-07-28'],capabilities:MCP_APP_SERVER_CAPABILITIES});
-  if (method==='initialize') return rpc(id,{protocolVersion:'2026-07-28',capabilities:MCP_APP_SERVER_CAPABILITIES,serverInfo:{name:'noa-library',version:release}});
+  if (method==='initialize') {
+    const offered = params?.protocolVersion;
+    const negotiated = typeof offered==='string' && legacyMcpVersions.includes(offered) ? offered : modernMcpVersion;
+    return rpc(id,{protocolVersion:negotiated,capabilities:MCP_APP_SERVER_CAPABILITIES,serverInfo:{name:'noa-library',version:release}});
+  }
   if (method==='notifications/initialized') return new Response(null,{status:202,headers});
   if (method==='ping') return rpc(id,{});
   if (method==='tools/list') return rpc(id,{tools:decorateMcpAppTools(tools,env)});
