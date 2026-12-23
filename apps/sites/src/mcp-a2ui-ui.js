@@ -25,6 +25,7 @@ export function a2uiMcpAppHtml(appImport) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="noa-mcp-resource" content="${A2UI_MCP_APP_URI}">
 <title>NOA · A2UI</title>
 <style>
 html,body{margin:0;padding:0;background:transparent}
@@ -35,7 +36,7 @@ body{font-family:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Noto 
 </style>
 </head>
 <body>
-<div id="noa-mcp-root" data-noa-mcp-phase="booting"><p class="noa-boot" role="status">正在加载 NOA A2UI…</p></div>
+<div id="noa-mcp-root" data-noa-mcp-phase="booting" data-noa-resource-uri="${A2UI_MCP_APP_URI}"><p class="noa-boot" role="status">正在加载 NOA A2UI…</p></div>
 <script>
 window.__noaMcpFail=function(message){var root=document.getElementById('noa-mcp-root');if(!root)return;root.setAttribute('data-noa-mcp-phase','fallback');var p=document.createElement('p');p.className='noa-mcp-fallback';p.setAttribute('role','alert');p.textContent='A2UI 宿主加载失败：'+String(message||'未知错误');root.replaceChildren(p);};
 window.addEventListener('error',function(event){var root=document.getElementById('noa-mcp-root');if(root&&root.getAttribute('data-noa-mcp-phase')==='booting')window.__noaMcpFail(event.message||'脚本错误');});

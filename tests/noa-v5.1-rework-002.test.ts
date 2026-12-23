@@ -168,6 +168,9 @@ test('HOST-01 independent A2UI MCP App resource is registered, readable, cached 
   assert.match(html, /noa-a2ui-mcp-host/);
   assert.match(html, /bootMcpApp\(app,root\)/);
   assert.match(html, /NoaA2uiHost/);
+  // The host document declares which resource it serves (standalone UI resource identity).
+  assert.match(html, /<meta name="noa-mcp-resource" content="ui:\/\/noa\/a2ui\/v1\.html">/);
+  assert.match(html, /data-noa-resource-uri="ui:\/\/noa\/a2ui\/v1\.html"/);
   // Source Worker without the bundled A2UI chunk must still boot into an explicit failure, never blank.
   assert.match(html, /A2UI bundle missing/);
   // It is a host adapter only: no legacy probe, no arbitrary asset/HTML execution bridge.
