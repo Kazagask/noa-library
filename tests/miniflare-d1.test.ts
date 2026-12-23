@@ -14,6 +14,12 @@ import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
 let Miniflare: any = null;
 try { ({ Miniflare } = await import('miniflare')); } catch {}
 
+const TOOL_NAMES = [
+  'session_bootstrap', 'worldline_manage', 'state_read', 'memory_recall', 'memory_record',
+  'action_manage', 'action_query', 'action_execute', 'event_receipt', 'a2ui_manage',
+  'director_query', 'ui_view', 'persona_manage'
+];
+
 test('Miniflare workerd D1 Binding 复用 Worker 契约', { skip: !Miniflare ? 'miniflare 未安装' : false }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-miniflare-'));
   const mf = new Miniflare({ modules: true, scriptPath: join(process.cwd(), 'apps/sites/dist/server/index.js'), modulesRules: [{ type: 'CompiledWasm', include: ['**/*.wasm'] }], d1Databases: ['DB'], bindings: { NOA_REPAIR_OWNER: 'miniflare-owner', NOA_ALLOW_LEGACY_GOVERNANCE: '0' }, compatibilityFlags: ['nodejs_compat'], persist: join(dir, 'd1') });
@@ -31,55 +37,88 @@ test('Miniflare workerd D1 Binding 复用 Worker 契约', { skip: !Miniflare ? '
     const response = await mf.dispatchFetch('http://local/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': 'miniflare-owner' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     const json: any = await response.json();
     assert.equal(response.status, 200);
-    assert.ok(Array.isArray(json.result.tools));
+    assert.deepEqual(json.result.tools.map((tool: any) => tool.name), TOOL_NAMES);
     const boot = await mf.dispatchFetch('http://local/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': 'miniflare-owner' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'session_bootstrap', arguments: { campaignId: 'demo', worldlineId: 'wl-main' } } }) });
     const bootJson: any = await boot.json();
     assert.equal(JSON.parse(bootJson.result.content[0].text).ok, true);
-    const call = async (id: number, name: string, args: Record<string, unknown>) => {
+    let nextId = 2;
+    const call = async (name: string, args: Record<string, unknown>) => {
       const response = await mf.dispatchFetch('http://local/mcp', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': 'miniflare-owner' },
-        body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++nextId, method: 'tools/call', params: { name, arguments: args } })
       });
       assert.equal(response.status, 200);
       const json: any = await response.json();
       assert.ok(json.result?.content?.[0]?.text, JSON.stringify(json));
       return JSON.parse(json.result.content[0].text);
     };
-    // 真实业务写入 → 回执 → 状态推进 → 归档分页/摘要，全部经 workerd D1 绑定与 Worker 入口。
-    const read = await call(3, 'state_read', { campaignId: 'demo', worldlineId: 'wl-main' });
+    const admin = async (action: Record<string, unknown>) => {
+      const r = await mf.dispatchFetch('http://local/api/admin', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': 'miniflare-owner' }, body: JSON.stringify(action) });
+      assert.equal(r.status, 200);
+      return await r.json() as any;
+    };
+
+    // CUTOVER-001: retired tools are rejected on real workerd D1 as well.
+    const retired = await call('event_commit', { campaignId: 'demo', worldlineId: 'wl-main', eventId: 'X', expectedRevision: 1, idempotencyKey: 'X-K', statePatch: { flags: { x: true } } });
+    assert.equal(retired.ok, false);
+    assert.equal(retired.code, 'unknown_tool');
+
+    // 真实业务写入（V5 Action Runtime）→ 回执 → 状态推进 → 归档分页/摘要，全部经 workerd D1 绑定与 Worker 入口。
+    const created = await call('worldline_manage', { op: 'createCampaign', campaignId: 'MINIFLARE', worldlineId: 'wl-main', title: 'workerd 契约世界', worldId: 'miniflare', idempotencyKey: 'miniflare-create' });
+    assert.equal(created.ok, true, JSON.stringify(created));
+    const template = await call('worldline_manage', { op: 'saveTemplate', campaignId: 'MINIFLARE', templateId: 'opening', expectedRevision: 0, template: { title: 'workerd 开局', initial: { actors: { 'actor.a': { id: 'actor.a', name: 'workerd 甲' } }, factions: {}, spaces: {}, noa: {}, clocks: { main: { id: 'main', name: '主时钟', now: 0, unit: 'day' } }, schedules: {} } } });
+    assert.equal(template.ok, true, JSON.stringify(template));
+    const restarted = await call('worldline_manage', { op: 'restart', campaignId: 'MINIFLARE', worldlineId: 'wl-write', templateId: 'opening', expectedRevision: template.data.revision, idempotencyKey: 'miniflare-restart', rngSeed: 20261223 });
+    assert.equal(restarted.ok, true, JSON.stringify(restarted));
+    assert.equal(restarted.data.revision, 1);
+    assert.deepEqual(restarted.data.rng, { algorithm: 'mulberry32', seed: 20261223, cursor: 0 });
+    const config = {
+      rule: {
+        kind: 'noa-v4-action-program/v1', params: { amount: 'integer' },
+        stateScope: { reads: [], writes: ['x'] }, limits: { rngBudget: 1, maxEffects: 1 },
+        v5: { adapter: 'noa-v5-operations/v1', effects: { x: { section: 'actors', id: 'actor.a', path: '/training' } } }
+      }
+    };
+    const source = "globalThis.noaAction={run:function(ctx){var r=ctx.rng.draw();ctx.emit({op:'set',path:'x',value:r+ctx.params.amount});return {outcome:'SETTLED',projection:{draw:r}};}};";
+    const saved = await call('action_manage', { campaignId: 'MINIFLARE', op: 'saveAction', actionId: 'miniflare.train', expectedRevision: 0, config, program: { language: 'javascript', source } });
+    assert.equal(saved.ok, true, JSON.stringify(saved));
+    const read = await call('state_read', { campaignId: 'MINIFLARE', worldlineId: 'wl-write', section: 'actors', view: 'list' });
     assert.equal(read.ok, true, JSON.stringify(read));
-    const revision = Number(read.data.state.revision);
-    assert.ok(Number.isFinite(revision));
-    const commit = await call(4, 'event_commit', {
-      campaignId: 'demo', worldlineId: 'wl-main', eventId: 'MINIFLARE-EVENT',
-      expectedRevision: revision, idempotencyKey: 'MINIFLARE-EVENT-K',
-      statePatch: { flags: { miniflareWrite: true } }
-    });
-    assert.equal(commit.ok, true, JSON.stringify(commit));
-    const receipt = await call(5, 'event_receipt', { campaignId: 'demo', worldlineId: 'wl-main', lookup: 'MINIFLARE-EVENT' });
+    const revision = Number(read.data.revision);
+    assert.equal(revision, 1);
+    const exec = await call('action_execute', { campaignId: 'MINIFLARE', worldlineId: 'wl-write', actionId: 'miniflare.train', expectedRevision: revision, idempotencyKey: 'MINIFLARE-EVENT-K', params: { amount: 7 } });
+    assert.equal(exec.ok, true, JSON.stringify(exec));
+    assert.equal(exec.data.outcome, 'SETTLED');
+    assert.equal(exec.data.revision, revision + 1);
+    const draw = exec.data.roll.draws[0].value;
+    assert.ok(draw >= 1 && draw <= 100, JSON.stringify(exec.data.roll));
+    const receipt = await call('event_receipt', { campaignId: 'MINIFLARE', worldlineId: 'wl-write', lookup: 'MINIFLARE-EVENT-K' });
     assert.equal(receipt.ok, true, JSON.stringify(receipt));
-    assert.equal(receipt.data.receipt?.eventId, 'MINIFLARE-EVENT');
-    const after = await call(6, 'state_read', { campaignId: 'demo', worldlineId: 'wl-main' });
-    assert.ok(Number(after.data.state.revision) > revision, '业务写入必须推进 revision');
-    assert.equal(after.data.state.flags?.miniflareWrite, true);
-    const header = await call(7, 'archive_export', { pageBytes: 12000 });
-    assert.equal(header.ok, true, JSON.stringify(header));
+    assert.equal(receipt.data.receipt.id, exec.data.receipt.id);
+    assert.equal(receipt.data.receipt.appliedRevision, revision + 1);
+    const after = await call('state_read', { campaignId: 'MINIFLARE', worldlineId: 'wl-write', section: 'actors', id: 'actor.a', view: 'card' });
+    assert.equal(after.ok, true, JSON.stringify(after));
+    assert.ok(after.data.revision > revision, '业务写入必须推进 revision');
+    assert.equal(after.data.card.training, draw + 7);
+    const header = await admin({ action: 'backup' });
+    assert.equal(header.format, 'noa-archive-v3', JSON.stringify(header));
+    assert.equal(header.source, 'v5-authority');
+    assert.ok(Number.isSafeInteger(header.pages) && header.pages >= 1, JSON.stringify(header));
     const chunks: Buffer[] = [];
-    for (let page = 0; page < header.data.pages; page++) {
-      const part = await call(8 + page, 'archive_export', { pageBytes: 12000, page, archiveId: header.data.archiveId });
-      assert.equal(part.ok, true, `${page}:${JSON.stringify(part)}`);
-      const bytes = Buffer.from(part.data.base64, 'base64');
-      const expected = Math.min(header.data.pageBytes, header.data.bytes - page * header.data.pageBytes);
-      assert.equal(part.data.page, page);
+    for (let page = 0; page < header.pages; page++) {
+      const part = await admin({ action: 'backup', archiveId: header.archiveId, page });
+      const bytes = Buffer.from(part.base64, 'base64');
+      const expected = Math.min(header.pageBytes, header.bytes - page * header.pageBytes);
+      assert.equal(part.page, page);
       assert.equal(bytes.length, expected);
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), part.data.pageHash);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), part.pageHash);
       chunks.push(bytes);
     }
     const archiveBytes = Buffer.concat(chunks);
-    assert.equal(archiveBytes.length, header.data.bytes);
+    assert.equal(archiveBytes.length, header.bytes);
     const parsed = JSON.parse(archiveBytes.toString('utf8'));
-    assert.equal(sha256(parsed), header.data.sha256);
+    assert.equal(sha256(parsed), header.sha256);
   } finally { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -102,7 +141,7 @@ test('V5.1 workerd D1 + R2 bindings: publish activate read and disable, no world
     const call=async(name:string,args:Record<string,unknown>)=>{
       const r=await mf.dispatchFetch('http://local/api/tools',{method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-id':'v51-smoke-owner'},body:JSON.stringify({name,arguments:args})});assert.equal(r.status,200);return await r.json() as any;
     };
-    const manage=(op:string,args:Record<string,unknown>={})=>call('action_manage',{campaignId:'demo',op,...args});
+    const manage=(op:string,args:Record<string,unknown>={})=>call('a2ui_manage',{campaignId:'demo',op,...args});
     const fingerprint=()=>db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind('v51-smoke-owner','demo','wl-main').first();
     const before=await fingerprint();
     const template={assetId:'inspect',surface:'inspect',version:1,label:'inspect',director:'inspect actor',mounts:['inline','page'],query:{section:'actors',idParameter:'id'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};

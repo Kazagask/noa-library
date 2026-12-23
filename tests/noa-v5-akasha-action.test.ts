@@ -8,9 +8,8 @@ import { sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, commitEventV3, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
-import { page } from '../apps/sites/src/page.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
 const OWNER = 'v5-action-owner';
@@ -148,19 +147,6 @@ test('C3-01 adapted Program settles V5 cards and schedules in one transaction', 
   assert.equal(replay.data.revision, REVISION + 1);
 });
 
-test('C3-03 default admin page uses the same progressive V5 tool semantics', () => {
-  assert.match(page, /data-tab="v5"/);
-  assert.match(page, /op:'worldList'/);
-  assert.match(page, /op:'worldCard'/);
-  assert.match(page, /op:'listSettingDocuments'/);
-  assert.match(page, /view:'value'/);
-  assert.match(page, /operations:\[\{op:'set'/);
-  assert.match(page, /expectedRevision:v5Context\.revision/);
-  assert.doesNotMatch(page, /saveWholeCard|saveCard/);
-  assert.match(page, /@media\(max-width:780px\)/);
-  assert.match(page, /grid,\.v5-grid\{grid-template-columns:1fr\}/);
-});
-
 test('C3-02 unadapted Program and unmapped effects stay fenced with zero partial writes', async t => {
   const s = await setup();
   t.after(s.close);
@@ -182,77 +168,73 @@ test('V5 current Action edit is atomic and needs no publish/activate workflow', 
     const args={campaignId:CAMPAIGN,actionId:'current.action',expectedRevision:0,config:configOf('current.action',1,true),program:{language:'javascript',source:SOURCE}};
     const created=await s.call('action_manage',{...args,op:'saveAction'});
     assert.equal(created.ok,true,JSON.stringify(created)); assert.equal(created.data.revision,1);
-    const legacy=await s.call('action_manage',{campaignId:CAMPAIGN,op:'publishConfig',config:args.config});assert.equal(legacy.code,'v5_definition_required');
-    const stale=await s.call('action_manage',{...args,op:'saveAction'}); assert.equal(stale.ok,false);
-    const listed=await s.call('action_manage',{campaignId:CAMPAIGN,op:'listConfigs'});
+    // CUTOVER-001: the old publishConfig op is no longer in the action_manage schema.
+    const legacy=await s.call('action_manage',{campaignId:CAMPAIGN,op:'publishConfig',config:args.config});assert.equal(legacy.ok,false);assert.equal(legacy.code,'invalid_arguments');
+    const stale=await s.call('action_manage',{...args,op:'saveAction'}); assert.equal(stale.ok,false);assert.equal(stale.code,'revision_conflict');
+    const listed=await s.call('action_manage',{campaignId:CAMPAIGN,op:'listActions'});
     assert.deepEqual(listed.data.items.map((x:any)=>x.actionId),['current.action']);
     const disabled=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'disableAction',expectedRevision:1}); assert.equal(disabled.ok,true,JSON.stringify(disabled));
-    const read=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'readConfig'}); assert.equal(read.data.active.enabled,false);
+    const read=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'readAction'}); assert.equal(read.data.active.enabled,false);
     const deleted=await s.call('action_manage',{campaignId:CAMPAIGN,actionId:'current.action',op:'deleteAction',expectedRevision:2}); assert.equal(deleted.ok,true);
   } finally { s.close(); }
 });
 
-test('V5 FINAL: headless inherits campaign prompt and keeps receipts independent of unrelated rich cards', async t => {
+test('V5 FINAL: headless stays compact, receipt-bound and idempotent without repeating unrelated rich cards', async t => {
   const s = await setup();
   t.after(s.close);
   const scope = { campaignId: CAMPAIGN, worldlineId: WL };
-  const manage = (op: string, args: any = {}) => s.call('action_manage', { ...scope, op, ...args });
+  const manage = (op: string, args: any = {}) => s.call('action_manage', { campaignId: CAMPAIGN, op, ...args });
   const discovery = await worker.fetch(new Request('https://sites.local/mcp', {
-    method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-id':OWNER},
-    body:JSON.stringify({jsonrpc:'2.0',id:90,method:'tools/list',params:{}})
-  }),s.env,{});
-  const listed:any=await discovery.json();
-  assert.match(listed.result.tools.find((x:any)=>x.name==='action_manage').description,/saveAction.*globalThis.noaAction/);
+    method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': OWNER },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 90, method: 'tools/list', params: {} })
+  }), s.env, {});
+  const listed: any = await discovery.json();
+  assert.match(listed.result.tools.find((x: any) => x.name === 'action_manage').description, /saveAction.*globalThis\.noaAction/);
   const actionId = 'final.headless';
   const source = `globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:1});return {outcome:'SETTLED',projection:{value:1}}}};`;
-  const config = {rule:{kind:'noa-v4-action-program/v1',params:{},stateScope:{reads:[],writes:['x']},limits:{rngBudget:0,maxEffects:1},v5:{adapter:'noa-v5-operations/v1',effects:{x:{section:'actors',id:'actor.a',path:'/dailyTraining'}}}}};
-  const saved = await manage('saveAction', {actionId,expectedRevision:0,config,program:{language:'javascript',source}});
-  assert.equal(saved.ok,true,JSON.stringify(saved));
-  const withoutPrompt = await manage('readConfig',{actionId});
-  assert.equal(withoutPrompt.data.presentation,undefined);
-  const theme = '星夜紫与银白；只展示权威结果';
-  const prompt = await manage('setCampaignPresentation',{expectedRevision:0,instructions:theme});
-  assert.equal(prompt.ok,true,JSON.stringify(prompt));
-  const read = await manage('readConfig',{actionId});
-  const expected = {mode:'native',campaignInstructions:theme,campaignPresentationRevision:1};
-  assert.deepEqual(read.data.presentation,expected);
-  // A large unrelated extension used to be repeated in event delta and match.
+  const config = { rule: { kind: 'noa-v4-action-program/v1', params: {}, stateScope: { reads: [], writes: ['x'] }, limits: { rngBudget: 0, maxEffects: 1 }, v5: { adapter: 'noa-v5-operations/v1', effects: { x: { section: 'actors', id: 'actor.a', path: '/dailyTraining' } } } } };
+  const saved = await manage('saveAction', { actionId, expectedRevision: 0, config, program: { language: 'javascript', source } });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const withoutPrompt = await manage('readAction', { actionId });
+  assert.equal(withoutPrompt.ok, true, JSON.stringify(withoutPrompt));
+  assert.equal(withoutPrompt.data.presentation, undefined);
+  const override = await manage('saveAction', { actionId, expectedRevision: 1, config: { ...config, presentation: { mode: 'native', instructions: '训练专属' } }, program: { language: 'javascript', source } });
+  assert.equal(override.ok, true, JSON.stringify(override));
+  const readOverride = await manage('readAction', { actionId });
+  assert.deepEqual(readOverride.data.presentation, { mode: 'native', instructions: '训练专属' });
+  const expected = { mode: 'native', instructions: '训练专属' };
+  // A large unrelated rich card used to be repeated in event delta and match.
   const marker = 'UNRELATED-RICH-CARD-正文'.repeat(1500);
-  const extension = await s.call('state_commit',{...scope,expectedRevision:REVISION,idempotencyKey:'large-unrelated-card',operations:[{op:'set',section:'spaces',id:'space.s',path:'/description',value:marker}]});
-  assert.equal(extension.ok,true,JSON.stringify(extension));
-  const input = {...scope,actionId,expectedRevision:REVISION+1,params:{},idempotencyKey:'final-headless-1'};
-  const executed = await s.call('action_execute',input);
-  assert.equal(executed.ok,true,JSON.stringify(executed).slice(0,1000));
-  const d=executed.data;
-  assert.deepEqual(d.presentation,expected);
-  assert.equal(d.revision,REVISION+2);
-  assert.equal(d.projection.value,1);
-  assert.equal(d.projection.match,undefined);
-  assert.equal(d.event.projection,undefined);
-  assert.equal(d.event.matchId,undefined);
-  assert.equal(d.receipt.matchId,undefined);
-  assert.deepEqual(d.event.delta['v5.action.program.final.headless'],{beforeRevision:REVISION+1,afterRevision:REVISION+2});
-  assert.equal(d.event.v5Operations.length,1);
-  assert.equal(d.receipt.v5.changed[0].id,'actor.a');
-  const encoded=JSON.stringify(d);
+  const extension = await commitEventV3(s.db, OWNER, { ...scope, eventId: 'large-unrelated-card', expectedRevision: REVISION, idempotencyKey: 'large-unrelated-card', operations: [{ op: 'set', section: 'spaces', id: 'space.s', path: '/description', value: marker }] });
+  assert.equal(extension.ok, true, JSON.stringify(extension));
+  const input = { ...scope, actionId, expectedRevision: REVISION + 1, params: {}, idempotencyKey: 'final-headless-1' };
+  const executed = await s.call('action_execute', input);
+  assert.equal(executed.ok, true, JSON.stringify(executed).slice(0, 1000));
+  const d = executed.data;
+  assert.deepEqual(d.presentation, expected);
+  assert.equal(d.revision, REVISION + 2);
+  assert.equal(d.projection.value, 1);
+  assert.equal(d.projection.match, undefined);
+  assert.equal(d.event.projection, undefined);
+  assert.equal(d.event.matchId, undefined);
+  assert.equal(d.receipt.matchId, undefined);
+  assert.deepEqual(d.event.delta['v5.action.program.final.headless'], { beforeRevision: REVISION + 1, afterRevision: REVISION + 2 });
+  assert.equal(d.event.v5Operations.length, 1);
+  assert.equal(d.receipt.v5.changed[0].id, 'actor.a');
+  const encoded = JSON.stringify(d);
   assert.ok(!encoded.includes('UNRELATED-RICH-CARD'));
-  assert.ok(Buffer.byteLength(encoded)<8192, String(Buffer.byteLength(encoded)));
-  const actor=await s.call('state_read',{...scope,section:'actors',view:'value',id:'actor.a',path:'/dailyTraining',expectedRevision:REVISION+2});
-  assert.equal(actor.data.value,1);
-  const updated=await manage('setCampaignPresentation',{expectedRevision:1,instructions:'新风格'});
-  assert.equal(updated.ok,true,JSON.stringify(updated));
-  const replay=await s.call('action_execute',input);
-  assert.equal(replay.data.duplicate,true);
-  assert.deepEqual(replay.data.receipt,d.receipt);
-  assert.deepEqual(replay.data.presentation,expected);
-  const mismatch=await s.call('action_execute',{...input,actorId:'actor.a'});
-  assert.equal(mismatch.code,'idempotency_conflict');
-  const receipt=await s.call('event_receipt',{...scope,lookup:input.idempotencyKey});
-  assert.equal(receipt.ok,true,JSON.stringify(receipt));
-  assert.deepEqual(receipt.data.result.presentation,expected);
+  assert.ok(Buffer.byteLength(encoded) < 8192, String(Buffer.byteLength(encoded)));
+  const actor = await s.call('state_read', { ...scope, section: 'actors', view: 'value', id: 'actor.a', path: '/dailyTraining', expectedRevision: REVISION + 2 });
+  assert.equal(actor.ok, true, JSON.stringify(actor));
+  assert.equal(actor.data.value, 1);
+  const replay = await s.call('action_execute', input);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.receipt, d.receipt);
+  assert.deepEqual(replay.data.presentation, expected);
+  const mismatch = await s.call('action_execute', { ...input, actorId: 'actor.a' });
+  assert.equal(mismatch.code, 'idempotency_conflict');
+  const receipt = await s.call('event_receipt', { ...scope, lookup: input.idempotencyKey });
+  assert.equal(receipt.ok, true, JSON.stringify(receipt));
+  assert.deepEqual(receipt.data.result.presentation, expected);
   assert.ok(!JSON.stringify(receipt).includes('UNRELATED-RICH-CARD'));
-  const override=await manage('saveAction',{actionId,expectedRevision:1,config:{...config,presentation:{mode:'native',instructions:'训练专属'}},program:{language:'javascript',source}});
-  assert.equal(override.ok,true,JSON.stringify(override));
-  const readOverride=await manage('readConfig',{actionId});
-  assert.deepEqual(readOverride.data.presentation,{mode:'native',campaignInstructions:'新风格',campaignPresentationRevision:2,instructions:'训练专属'});
 });

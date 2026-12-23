@@ -708,7 +708,7 @@ test('V5-A action_query: collection sources resolve V5 partitions and reject leg
   assert.equal(component.code, 'unsupported_source');
 });
 
-test('V5-A tool registry keeps 38 tools and exposes extended state_read schema', async t => {
+test('CUTOVER-001 tool registry exposes the 13 converged tools and extended state_read schema', async t => {
   const s = await setup();
   t.after(s.close);
   const request = new Request('https://sites.local/mcp', {
@@ -716,7 +716,11 @@ test('V5-A tool registry keeps 38 tools and exposes extended state_read schema',
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
   });
   const json = await (await worker.fetch(request, s.env, {})).json();
-  assert.equal(json.result.tools.length, 38);
+  assert.deepEqual(json.result.tools.map(item => item.name), [
+    'session_bootstrap', 'worldline_manage', 'state_read', 'memory_recall', 'memory_record',
+    'action_manage', 'action_query', 'action_execute', 'event_receipt', 'a2ui_manage',
+    'director_query', 'ui_view', 'persona_manage'
+  ]);
   const tool = json.result.tools.find(item => item.name === 'state_read');
   assert.ok(tool);
   for (const field of ['view', 'id', 'path', 'where', 'expectedRevision']) {

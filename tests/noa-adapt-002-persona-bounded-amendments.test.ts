@@ -59,14 +59,18 @@ test('P1 growth: default core and artifact pages never issue COUNT(*) and stay f
       let capture = coreSql;
       const basePrepare = s.db.prepare.bind(s.db);
       s.db.prepare = ((statement: string) => { if (/noa_v3_collection_item/.test(statement)) capture.push(statement); return basePrepare(statement); }) as typeof s.db.prepare;
-      const core = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: 4000 });
+      // CUTOVER-001: persona readRefs/partRefs now carry the explicit
+      // persona_manage arguments ({op:'load',part}), so the minimal legal core
+      // grew from ~3.9KB to ~4.3KB; the budget is calibrated, still bounded and flat.
+      const coreBudget = 4600;
+      const core = await personaLoadV3(s.db, s.owner, { campaignId: 'demo', maxBytes: coreBudget });
       assert.equal(core.ok, true, JSON.stringify(core));
       assert.equal(core.data.history.mode, 'collection');
       assert.equal(core.data.history.bounded, true);
       assert.equal(core.data.refs.ledger.nonEmpty, true);
       assert.equal(core.data.refs.ledger.total, null);
       assert.equal(core.data.read.sqlRows, 3);
-      assert.ok(bytes(core.data) <= 4000);
+      assert.ok(bytes(core.data) <= coreBudget);
       assert.ok(!JSON.stringify(core.data).includes('LARGE-ASSET-CONTENT'));
       assert.equal(coreSql.length, 3);
       assert.ok(coreSql.every(sql => /LIMIT \?/.test(sql) && !/count\s*\(\s*\*\s*\)/i.test(sql)), JSON.stringify(coreSql));

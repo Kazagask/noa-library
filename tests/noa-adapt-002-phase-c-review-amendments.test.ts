@@ -151,8 +151,10 @@ test('A1/A3: valid protocol alias writes canonical voice and MCP schema requires
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
     });
     const listed: any = await (await worker.fetch(listReq, s.env, {})).json();
-    const tool = listed.result.tools.find((t: any) => t.name === 'persona_update');
-    assert.ok(tool, 'persona_update must be exposed');
-    assert.ok(tool.inputSchema.required.includes('personaId'));
+    const tool = listed.result.tools.find((t: any) => t.name === 'persona_manage');
+    assert.ok(tool, 'persona_manage must be exposed');
+    assert.equal(listed.result.tools.some((t: any) => t.name === 'persona_update'), false);
+    assert.ok(tool.inputSchema.properties.personaId, 'personaId must be declared for op=update');
+    assert.ok(tool.inputSchema.required.includes('op'));
   } finally { s.close(); }
 });

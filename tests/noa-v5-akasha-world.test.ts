@@ -285,7 +285,7 @@ test('V5.1 A2UI registration reuses existing UI index, private object and scoped
   }});
   const before=await s.db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind(OWNER,CAMPAIGN,WL).first();
   const template={assetId:'actor.card',surface:'actor-card',version:1,label:'人物卡',director:'查看人物',mounts:['inline','page'],query:{section:'actors',id:'actor.a'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};
-  const manage=(op:string,args:Record<string,any>={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const manage=(op:string,args:Record<string,any>={})=>s.call('a2ui_manage',{campaignId:CAMPAIGN,op,...args});
   const published=await manage('publishA2ui',{template});assert.equal(published.ok,true,JSON.stringify(published));
   assert.equal(objects.size,1);
   const duplicate=await manage('publishA2ui',{template});assert.equal(duplicate.data.duplicate,true);
@@ -296,7 +296,7 @@ test('V5.1 A2UI registration reuses existing UI index, private object and scoped
   assert.equal(read.data.builtin,'a2ui');assert.equal(read.data.revision,REVISION);
   assert.match(JSON.stringify(read.data.messages),/甲/);
   const bad=await manage('publishA2ui',{template:{...template,version:2,components:[{id:'root',component:'Text',text:{'@path':'/card/name'},action:{event:{name:'evil'}}}]}});assert.equal(bad.ok,false);
-  const denied=await s.callAs('other-owner','action_manage',{campaignId:CAMPAIGN,op:'readA2ui',surface:template.surface,active:true});assert.notEqual(denied.ok,true);
+  const denied=await s.callAs('other-owner','a2ui_manage',{campaignId:CAMPAIGN,op:'readA2ui',surface:template.surface,active:true});assert.notEqual(denied.ok,true);
   const stale=await manage('deactivateA2ui',{surface:template.surface,expectedDigest:null});assert.equal(stale.code,'revision_conflict');
   const key=[...objects.keys()][0];objects.set(key,'{}');
   const corrupted=await s.call('ui_view',{campaignId:CAMPAIGN,worldlineId:WL,surface:template.surface});assert.equal(corrupted.code,'asset_unavailable');
@@ -308,7 +308,7 @@ test('V5.1 parameterized surfaces, director index, rollback and mount guards', a
   const s=await setup();t.after(s.close);
   const objects=new Map<string,string>();
   Object.assign(s.env,{NOA_ASSETS:{put:async(k:string,v:string)=>objects.set(k,v),get:async(k:string)=>objects.has(k)?{text:async()=>objects.get(k)}:null}});
-  const manage=(op:string,args:Record<string,any>={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const manage=(op:string,args:Record<string,any>={})=>s.call('a2ui_manage',{campaignId:CAMPAIGN,op,...args});
   const template={assetId:'inspect',surface:'inspect',version:1,label:'人物检视',director:'查看人物时使用',mounts:['inline','page','drawer','modal'],query:{section:'actors',idParameter:'characterId'},components:[{id:'root',component:'Text',text:{'@path':'/card/name'}}]};
   const scope={campaignId:CAMPAIGN,worldlineId:WL,surface:template.surface};
   for(const components of [[{id:'root',component:'Column',children:['root']}],[{id:'root',component:'Column',children:['missing']}],[{id:'root',component:'Text',text:{'@call':'formatString',args:{value:'evil'}}}]]){
@@ -345,10 +345,11 @@ async function registerSmokeAction(s:any){
   const config={rule:{kind:'noa-v4-action-program/v1',params:{amount:'integer'},stateScope:{reads:[],writes:['x']},limits:{rngBudget:0,maxEffects:1},v5:{adapter:'noa-v5-operations/v1',effects:{x:{section:'actors',id:'actor.a',path:'/training'}}}}};
   const source="globalThis.noaAction={run(ctx){ctx.emit({op:'set',path:'x',value:7});return {outcome:'SETTLED',projection:{value:7}}}};";
   const manage=(op:string,args:any={})=>s.call('action_manage',{campaignId:CAMPAIGN,op,...args});
+  const manageA2ui=(op:string,args:any={})=>s.call('a2ui_manage',{campaignId:CAMPAIGN,op,...args});
   const action=await manage('saveAction',{actionId,expectedRevision:0,config,program:{language:'javascript',source}});assert.equal(action.ok,true,JSON.stringify(action));
   const template={assetId:'training',surface:'training',version:1,label:'训练',director:'训练',mounts:['inline'],query:{section:'actors',id:'actor.a'},actionBindings:{train:actionId},components:[{id:'root',component:'Column',children:['name','button']},{id:'name',component:'Text',text:{'@path':'/card/name'}},{id:'buttonLabel',component:'Text',text:'确认为合成人物训练'},{id:'button',component:'Button',child:'buttonLabel',action:{event:{name:'train',context:{amount:7}}}}]};
-  const p=await manage('publishA2ui',{template});assert.equal(p.ok,true,JSON.stringify(p));
-  assert.equal((await manage('activateA2ui',{assetId:'training',surface:'training',version:1,expectedDigest:null})).ok,true);
+  const p=await manageA2ui('publishA2ui',{template});assert.equal(p.ok,true,JSON.stringify(p));
+  assert.equal((await manageA2ui('activateA2ui',{assetId:'training',surface:'training',version:1,expectedDigest:null})).ok,true);
   return {actionId,digest:p.data.digest};
 }
 
@@ -367,7 +368,7 @@ test('V5.1 registered Button uses existing Action CAS and does not bypass activa
   const r=await s.call('action_execute',input);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.data.receipt.appliedRevision,REVISION+1);
   const replay=await s.call('action_execute',input);assert.equal(replay.data.duplicate,true);assert.equal(replay.data.receipt.id,r.data.receipt.id);
   const read=await s.call('state_read',{...scope,section:'actors',id:'actor.a',view:'card'});assert.equal(read.data.card.training,7);
-  assert.equal((await s.call('action_manage',{campaignId:CAMPAIGN,op:'deactivateA2ui',surface:'training',expectedDigest:digest})).ok,true);
+  assert.equal((await s.call('a2ui_manage',{campaignId:CAMPAIGN,op:'deactivateA2ui',surface:'training',expectedDigest:digest})).ok,true);
   assert.equal((await s.call('action_execute',{...input,expectedRevision:REVISION+1,idempotencyKey:'v51-action-disabled'})).code,'revision_conflict');
 });
 
@@ -454,7 +455,7 @@ test('V5.1 bundled Worker browser smoke: four tabs, publish, render, profile, de
   await noa.getByRole('radio',{name:'鹈鹕羽衣'}).click();
   await noa.getByRole('button',{name:'保存衣装配置',exact:true}).click();
   await page.getByText('衣装配置已提交并独立回读。模型执行仍待接入。',{exact:true}).waitFor();
-  const profile=await s.call('persona_load',{});assert.equal(profile.data.core.preferences.noaHome.personality.name,'夜巡者');assert.equal(profile.data.core.preferences.noaHome.skin,'pelican');
+  const profile=await s.call('persona_manage',{op:'load'});assert.equal(profile.data.core.preferences.noaHome.personality.name,'夜巡者');assert.equal(profile.data.core.preferences.noaHome.skin,'pelican');
   await page.locator('nav').getByText('管理',{exact:false}).click();
   const admin2=page.locator('section[aria-label="管理"]');
   await admin2.getByRole('button',{name:'A2UI 注册',exact:true}).click();

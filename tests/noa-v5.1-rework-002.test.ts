@@ -82,7 +82,8 @@ async function setup(extraEnv: Record<string, any> = {}) {
   };
   const call = (name: string, args: Record<string, any> = {}) => callAs(OWNER, name, args);
   const manage = (op: string, args: Record<string, any> = {}) => call('action_manage', { campaignId: CAMPAIGN, op, ...args });
-  return { dir, db, env, objects, rpc, rpcWith, call, callAs, manage, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
+  const manageA2ui = (op: string, args: Record<string, any> = {}) => call('a2ui_manage', { campaignId: CAMPAIGN, op, ...args });
+  return { dir, db, env, objects, rpc, rpcWith, call, callAs, manage, manageA2ui, close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 function cardTemplate(over: Record<string, any> = {}) {
@@ -119,9 +120,9 @@ async function registerSmokeAction(s: any, actionId = 'smoke.train') {
 }
 
 async function publishActive(s: any, template: any) {
-  const published = await s.manage('publishA2ui', { template });
+  const published = await s.manageA2ui('publishA2ui', { template });
   assert.equal(published.ok, true, JSON.stringify(published));
-  const activated = await s.manage('activateA2ui', { surface: template.surface, assetId: template.assetId, version: template.version, expectedDigest: null });
+  const activated = await s.manageA2ui('activateA2ui', { surface: template.surface, assetId: template.assetId, version: template.version, expectedDigest: null });
   assert.equal(activated.ok, true, JSON.stringify(activated));
   return { digest: published.data.digest, published: published.data };
 }
@@ -147,7 +148,9 @@ test('HOST-01 independent A2UI MCP App resource is registered, readable, cached 
   assert.equal(init.result.capabilities.resources !== undefined, true);
   const listed = await s.rpc('resources/list', {}, null);
   const uris: string[] = listed.result.resources.map((r: any) => r.uri);
-  for (const legacy of LEGACY_URIS) assert.ok(uris.includes(legacy), 'legacy resource must stay registered: ' + legacy);
+  // CUTOVER-001: A2UI is the only UI resource; the legacy hosts are retired.
+  for (const legacy of LEGACY_URIS) assert.equal(uris.includes(legacy), false, 'legacy resource must be retired: ' + legacy);
+  assert.deepEqual(uris, [A2UI_URI]);
   const a2ui = listed.result.resources.find((r: any) => r.uri === A2UI_URI);
   assert.ok(a2ui, 'independent A2UI MCP App resource must be listed');
   assert.equal(a2ui.mimeType, MIME);
@@ -185,14 +188,21 @@ test('HOST-01 independent A2UI MCP App resource is registered, readable, cached 
 
   const unknown = await s.rpc('resources/read', { uri: 'ui://noa/a2ui/v0.html' }, null);
   assert.equal(unknown.error.code, -32602);
+  for (const legacy of LEGACY_URIS) {
+    const retired = await s.rpc('resources/read', { uri: legacy }, null);
+    assert.equal(retired.error?.code, -32602, 'retired legacy resource must not be readable: ' + legacy);
+    assert.equal(retired.result, undefined);
+  }
 });
 
-test('HOST-01b deployment opts into the A2UI host explicitly without changing the default binding', async t => {
+test('HOST-01b the A2UI host is the single binding; retired env selection no longer changes it', async t => {
   const defaultSetup = await setup();
   t.after(defaultSetup.close);
   const defTools = await defaultSetup.rpc('tools/list', {}, null);
   const defView = defTools.result.tools.find((tool: any) => tool.name === 'ui_view');
-  assert.equal(defView._meta.ui.resourceUri, 'ui://noa/host/v1.html', 'default stays legacy until env opts in');
+  assert.equal(defView._meta.ui.resourceUri, A2UI_URI, 'A2UI host is the default and only binding');
+  assert.deepEqual({ ...defView._meta.ui }, { resourceUri: A2UI_URI, visibility: ['model', 'app'] });
+  assert.equal(defTools.result.tools.length, 13);
 
   const opted = await setup({ NOA_MCP_APP_RESOURCE_URI: A2UI_URI, NOA_UI_TIMING: '1' });
   t.after(opted.close);
@@ -202,7 +212,7 @@ test('HOST-01b deployment opts into the A2UI host explicitly without changing th
   assert.deepEqual({ ...view._meta.ui }, { resourceUri: A2UI_URI, visibility: ['model', 'app'] });
   const exec = tools.result.tools.find((tool: any) => tool.name === 'action_execute');
   assert.equal(exec._meta.ui.resourceUri, undefined, 'execution tool must not be bound to a UI resource');
-  assert.equal(tools.result.tools.length, 38);
+  assert.equal(tools.result.tools.length, 13);
   const timed1 = (await opted.rpc('resources/read', { uri: A2UI_URI }, null)).result.contents[0].text;
   const timed2 = (await opted.rpc('resources/read', { uri: A2UI_URI }, null)).result.contents[0].text;
   assert.equal(timed1, timed2, 'timing flag must not change cached host bytes');
@@ -210,19 +220,21 @@ test('HOST-01b deployment opts into the A2UI host explicitly without changing th
   const unsupported = await setup({ NOA_MCP_APP_RESOURCE_URI: 'ui://noa/a2ui/evil.html' });
   t.after(unsupported.close);
   const fallback = await unsupported.rpc('tools/list', {}, null);
-  assert.equal(fallback.result.tools.find((tool: any) => tool.name === 'ui_view')._meta.ui.resourceUri, 'ui://noa/host/v1.html');
+  assert.equal(fallback.result.tools.find((tool: any) => tool.name === 'ui_view')._meta.ui.resourceUri, A2UI_URI);
+  const evil = await unsupported.rpc('resources/read', { uri: 'ui://noa/a2ui/evil.html' }, null);
+  assert.equal(evil.error?.code, -32602, 'env override cannot register an arbitrary resource');
 });
 
-test('HOST-09 old MCP App resources remain readable and compatible', async t => {
+test('HOST-09 old MCP App resources are retired; A2UI ui_view returns structured messages, never HTML', async t => {
   const s = await setup();
   t.after(s.close);
-  const v1 = (await s.rpc('resources/read', { uri: 'ui://noa/host/v1.html' }, null)).result.contents[0].text;
-  assert.match(v1, /callServerTool\(\{ name: 'ui_view'/);
-  const v2 = (await s.rpc('resources/read', { uri: 'ui://noa/host/v2.html' }, null)).result.contents[0].text;
-  assert.match(v2, /renderV5Builtin/);
-  const v3 = (await s.rpc('resources/read', { uri: 'ui://noa/host/v3.html' }, null)).result.contents[0].text;
-  assert.match(v3, /受信任资产专用探针/);
-  assert.match(v3, /renderV5Builtin/);
+  for (const legacy of LEGACY_URIS) {
+    const gone = await s.rpc('resources/read', { uri: legacy }, null);
+    assert.equal(gone.error?.code, -32602, legacy);
+    assert.equal(gone.result, undefined);
+  }
+  const listed = await s.rpc('resources/list', {}, null);
+  assert.equal(listed.result.resources.some((r: any) => r.uri === 'ui://noa/host/v3.html'), false);
   // V5 A2UI ui_view never returns exec-able HTML to the A2UI host.
   const objects = s.objects;
   await registerSmokeAction(s);
@@ -233,6 +245,7 @@ test('HOST-09 old MCP App resources remain readable and compatible', async t => 
   assert.equal(view.data.builtin, 'a2ui');
   assert.equal(view.data.asset.digest, digest);
   assert.equal(view.data.asset.html, undefined, 'A2UI view must not carry legacy HTML');
+  assert.equal(view.data.asset.format, 'a2ui/v1');
   assert.equal(objects.size >= 1, true);
 });
 
@@ -245,7 +258,8 @@ test('ADMIN-01 worldList/worldlineList shrink to fit maxBytes and expose a resum
   const world = (op: string, args: Record<string, any> = {}) => s.call('worldline_manage', { campaignId: CAMPAIGN, worldlineId: WL, op, ...args });
   // worldList enumerates campaigns: create a dozen synthetic campaigns.
   for (let i = 0; i < 11; i++) {
-    const created = await s.call('campaign_create', {
+    const created = await s.call('worldline_manage', {
+      op: 'createCampaign',
       campaignId: `RW2-CAMPAIGN-${String(i).padStart(2, '0')}`, worldlineId: WL,
       title: `合成世界 ${String(i).padStart(2, '0')}`, worldId: `rw2-world-${i}`, idempotencyKey: `rw2-campaign-${i}`
     });
@@ -324,15 +338,15 @@ test('ADMIN-01 worldList/worldlineList shrink to fit maxBytes and expose a resum
   assert.deepEqual([...lineSeen].sort(), lineAll.data.items.map((w: any) => w.worldlineId).sort());
 });
 
-test('ADMIN-01b worldCard/worldlineCard stay metadata-only and campaign_list exposes per-worldline V5 flags without writes', async t => {
+test('ADMIN-01b worldCard/worldlineCard stay metadata-only and listCampaigns exposes per-worldline V5 flags without writes', async t => {
   const s = await setup();
   t.after(s.close);
   const before = await fingerprint(s);
-  const list = await s.call('campaign_list', {});
+  const list = await s.call('worldline_manage', { op: 'listCampaigns' });
   assert.equal(list.ok, true, JSON.stringify(list));
   const c = list.data.campaigns.find((x: any) => x.id === CAMPAIGN);
   assert.ok(c, JSON.stringify(list.data));
-  assert.equal(c.v5ByWorldline[WL], true, 'campaign_list must expose per-worldline V5 marker for explicit compat hints');
+  assert.equal(c.v5ByWorldline[WL], true, 'listCampaigns must expose per-worldline V5 marker for explicit compat hints');
   assert.deepEqual(c.worldlines, [WL]);
 
   const ran = new Set<string>();
@@ -356,7 +370,7 @@ test('PERSONA-01 personality, outfit, pendant and model preferences persist in i
   t.after(s.close);
   const worldBefore = await fingerprint(s);
   const load = async () => {
-    const r = await s.call('persona_load', {});
+    const r = await s.call('persona_manage', { op: 'load' });
     assert.equal(r.ok, true, JSON.stringify(r));
     return r.data;
   };
@@ -366,7 +380,8 @@ test('PERSONA-01 personality, outfit, pendant and model preferences persist in i
   const patchHome = async (changes: Record<string, any>, key: string) => {
     const cur = (await load()).core.preferences ?? {};
     const home = cur.noaHome ?? {};
-    const r = await s.call('persona_update', {
+    const r = await s.call('persona_manage', {
+      op: 'update',
       personaId, expectedRevision: (await load()).revision,
       patch: { parts: { preferences: { ...cur, noaHome: { ...home, ...changes } } } },
       idempotencyKey: `rw2-persona-${stamp}-${key}`
@@ -405,12 +420,13 @@ test('PERSONA-01 personality, outfit, pendant and model preferences persist in i
   assert.equal(home.skin, 'starlight');
   assert.equal(home.pendant, 'halo');
   // 5. persistence after a fresh Worker call (simulated refresh)
-  const reread = (await s.rpc('tools/call', { name: 'persona_load', arguments: {} })).result;
+  const reread = (await s.rpc('tools/call', { name: 'persona_manage', arguments: { op: 'load' } })).result;
   const rereadData = JSON.parse(reread.content[0].text).data;
   assert.equal(rereadData.core.preferences.noaHome.skin, 'starlight');
   assert.equal(rereadData.core.preferences.noaHome.persona, undefined);
   // 6. stale revision is still rejected (CAS intact)
-  const stale = await s.call('persona_update', {
+  const stale = await s.call('persona_manage', {
+    op: 'update',
     personaId, expectedRevision: 1,
     patch: { parts: { preferences: { noaHome: { skin: 'stale' } } } }, idempotencyKey: `rw2-persona-${stamp}-stale`
   });
@@ -457,7 +473,7 @@ test('CF-04 bearer mode rejects unauthenticated and spoofed-identity requests; v
   const spoofedMcp = await http(s, '/mcp', { headers: { 'oai-authenticated-user-id': OWNER }, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
   assert.equal(spoofedMcp.status, 401);
   assert.match(spoofedMcp.headers.get('www-authenticate') ?? '', /^Bearer/);
-  const spoofedTools = await http(s, '/api/tools', { headers: { 'oai-authenticated-user-id': OWNER }, body: { name: 'campaign_list', arguments: {} } });
+  const spoofedTools = await http(s, '/api/tools', { headers: { 'oai-authenticated-user-id': OWNER }, body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(spoofedTools.status, 401);
   // Wrong and missing tokens fail closed everywhere.
   const wrong = await http(s, '/mcp', { token: 'not-the-token', body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
@@ -467,7 +483,7 @@ test('CF-04 bearer mode rejects unauthenticated and spoofed-identity requests; v
     assert.equal(r.status, 401, path + ' must reject unauthenticated access');
   }
   // A wrong token never reaches a tool.
-  const wrongTools = await http(s, '/api/tools', { token: 'not-the-token', body: { name: 'campaign_list', arguments: {} } });
+  const wrongTools = await http(s, '/api/tools', { token: 'not-the-token', body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(wrongTools.status, 401);
   assert.equal(wrongTools.json?.ok, undefined);
 
@@ -490,13 +506,13 @@ test('CF-04 bearer mode rejects unauthenticated and spoofed-identity requests; v
   assert.equal(initLatest.json.result.protocolVersion, '2026-07-28');
   const initUnknown = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 12, method: 'initialize', params: { protocolVersion: '1999-01-01', capabilities: {}, clientInfo: { name: 'rw2', version: '1' } } } });
   assert.equal(initUnknown.json.result.protocolVersion, '2026-07-28');
-  const list = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'campaign_list', arguments: {} } } });
+  const list = await http(s, '/mcp', { token: TOKEN, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } } });
   assert.equal(list.status, 200);
   const parsed = JSON.parse(list.json.result.content[0].text);
   assert.equal(parsed.ok, true);
   assert.ok(parsed.data.campaigns.some((c: any) => c.id === CAMPAIGN));
   // A spoofed identity header alongside a valid token is ignored, not honoured.
-  const withSpoof = await http(s, '/api/tools', { token: TOKEN, headers: { 'oai-authenticated-user-id': 'attacker-id' }, body: { name: 'campaign_list', arguments: {} } });
+  const withSpoof = await http(s, '/api/tools', { token: TOKEN, headers: { 'oai-authenticated-user-id': 'attacker-id' }, body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(withSpoof.status, 200);
   assert.equal(withSpoof.json.ok, true);
   // The real page is served to the holder of the token.
@@ -515,10 +531,10 @@ test('CF-04b bearer mode fails closed when the deployment secret is missing and 
 
   const sites = await setup();
   t.after(sites.close);
-  const viaSites = await http(sites, '/api/tools', { headers: { 'oai-authenticated-user-id': OWNER }, body: { name: 'campaign_list', arguments: {} } });
+  const viaSites = await http(sites, '/api/tools', { headers: { 'oai-authenticated-user-id': OWNER }, body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(viaSites.status, 200);
   assert.equal(viaSites.json.ok, true);
-  const noIdentity = await http(sites, '/api/tools', { body: { name: 'campaign_list', arguments: {} } });
+  const noIdentity = await http(sites, '/api/tools', { body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(noIdentity.status, 401);
   assert.equal(noIdentity.json.error, '需要 Sites 登录');
 });
@@ -535,9 +551,11 @@ test('CF-02b synthetic bootstrap initializes an empty D1 once, with recorded ini
   const fresh = { env };
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 
-  // A read on an empty deployment follows the legacy read path and never
-  // creates the synthetic fixture.
-  const before = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'campaign_list', arguments: {} } });
+  // A read on an empty deployment fails closed with the V5-only authority
+  // gate and never creates the synthetic fixture or a legacy vault.
+  const before = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
+  assert.equal(before.json.ok, false);
+  assert.equal(before.json.code, 'v3_governance_not_adapted');
   assert.equal(JSON.stringify(before.json).includes('NOA-CF-V51-UAT-001'), false);
 
   // Invalid fixture ids are rejected before any write.
@@ -573,7 +591,7 @@ test('CF-02b synthetic bootstrap initializes an empty D1 once, with recorded ini
   assert.equal(rev.revision, initial.revision, 'second bootstrap must be a no-op');
 
   // The synthetic vault is a real V3/V5 authority: campaign_list, state_read, persona_load.
-  const list = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'campaign_list', arguments: {} } });
+  const list = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'worldline_manage', arguments: { op: 'listCampaigns' } } });
   assert.equal(list.json.ok, true, JSON.stringify(list.json));
   const campaign = list.json.data.campaigns.find((c: any) => c.id === 'NOA-CF-V51-UAT-001');
   assert.ok(campaign, JSON.stringify(list.json.data));
@@ -585,7 +603,7 @@ test('CF-02b synthetic bootstrap initializes an empty D1 once, with recorded ini
   assert.equal(read.json.data.revision, initial.revision);
   assert.equal(read.json.data.card.name, '甲');
 
-  const persona = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'persona_load', arguments: {} } });
+  const persona = await http(fresh, '/api/tools', { token: TOKEN, body: { name: 'persona_manage', arguments: { op: 'load' } } });
   assert.equal(persona.json.ok, true, JSON.stringify(persona.json));
   const core = persona.json.data.core;
   assert.equal(core.identity.name, '合成验收诺娅');
@@ -868,8 +886,10 @@ test('HOST-05/06/08 real A2UI host: action receipt, authoritative refresh, idemp
   await page.evaluate((r: any) => window.__pushResult(r), { content: [{ type: 'text', text: JSON.stringify({ ok: true, data: legacyBundle }) }], structuredContent: legacyBundle, isError: false });
   await frameOf(page).locator('[data-noa-history][data-noa-revision="9"]').waitFor();
   const legacyText = await frameOf(page).locator('[data-noa-history]').innerText();
-  assert.match(legacyText, /旧版 HTML 资产未在此宿主运行/);
-  assert.match(legacyText, /ui:\/\/noa\/host\/v3\.html/);
+  // CUTOVER-001: legacy HTML assets are retired; the host shows a read-only retirement notice.
+  assert.match(legacyText, /旧版 HTML 资产已退役/);
+  assert.match(legacyText, /html-fragment/);
+  assert.match(legacyText, /A2UI 是唯一业务组件协议/);
   assert.equal(await frameOf(page).locator('[data-noa-history] [id="x"]').count(), 0, 'legacy HTML must not be mounted in the A2UI host');
   assert.equal(await frame.evaluate(() => window.NoaA2uiHost?.renderV5Builtin !== undefined), true);
   // A2UI history bundles render their stored snapshot only.
@@ -917,7 +937,7 @@ async function startWebHost(t: any, s: any) {
 }
 
 async function createLegacyCampaign(s: any, campaignId = 'RW2-LEGACY-01') {
-  const c = await s.call('campaign_create', { campaignId, worldlineId: WL, title: '旧模式世界（合成）', worldId: 'rw2-legacy-world', idempotencyKey: 'rw2-web-legacy' });
+  const c = await s.call('worldline_manage', { op: 'createCampaign', campaignId, worldlineId: WL, title: '旧模式世界（合成）', worldId: 'rw2-legacy-world', idempotencyKey: 'rw2-web-legacy' });
   assert.equal(c.ok, true, JSON.stringify(c));
   // Simulate a pre-V5 save: the worldline manifest exists but V5 is not enabled.
   const family = `manifest:${campaignId}:${WL}`;
@@ -932,7 +952,7 @@ test('ADMIN-02/Web shell: admin loads bounded world pages without maxBytes error
   const s = await setup();
   t.after(s.close);
   for (let i = 0; i < 11; i++) {
-    const r = await s.call('campaign_create', { campaignId: `RW2-CAMPAIGN-${String(i).padStart(2, '0')}`, worldlineId: WL, title: `合成世界 ${String(i).padStart(2, '0')} · 长标题验收`, worldId: `rw2-world-${i}`, idempotencyKey: `rw2-web-camp-${i}` });
+    const r = await s.call('worldline_manage', { op: 'createCampaign', campaignId: `RW2-CAMPAIGN-${String(i).padStart(2, '0')}`, worldlineId: WL, title: `合成世界 ${String(i).padStart(2, '0')} · 长标题验收`, worldId: `rw2-world-${i}`, idempotencyKey: `rw2-web-camp-${i}` });
     assert.equal(r.ok, true, JSON.stringify(r));
   }
   const before = await fingerprint(s);
@@ -1053,7 +1073,7 @@ test('Web shell scope policy: explicit choice restored, legacy save shows compat
   await page.locator('section[aria-label="世界"]').getByText(`R${REVISION} · ${CAMPAIGN} / ${WL}`, { exact: true }).waitFor();
   assert.equal(await page.locator('.noa-scope select').first().inputValue(), CAMPAIGN);
   // Nothing was created or migrated by the fallback.
-  const after = await s.call('campaign_list', {});
+  const after = await s.call('worldline_manage', { op: 'listCampaigns' });
   assert.equal(after.data.campaigns.some((c: any) => c.id === 'GHOST-CAMPAIGN'), false);
   assert.equal(await fingerprint(s), before);
   assert.deepEqual(errors, []);
@@ -1069,7 +1089,7 @@ test('PERSONA-01b Web shell NOA page: preview is local-only, each saved slice st
   const errors: string[] = [];
   page.on('pageerror', (e: any) => errors.push(e.message));
   const profile = async () => {
-    const r = await s.call('persona_load', {});
+    const r = await s.call('persona_manage', { op: 'load' });
     assert.equal(r.ok, true, JSON.stringify(r));
     return r.data;
   };

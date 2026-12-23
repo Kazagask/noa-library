@@ -8,9 +8,8 @@ import { sha256 } from '../packages/core/shared.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, commitEventV3, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
-import { MCP_REGISTRY, validateRegistryArgs } from '../packages/core/mcp-registry.ts';
 
 const ROOT = process.cwd();
 const SITES = join(ROOT, 'apps', 'sites');
@@ -124,8 +123,11 @@ async function setup(options = {}) {
     const items = await all('SELECT collection_id,item_key,body,digest,revision FROM noa_v3_collection_item WHERE owner_id=? ORDER BY 1,2', OWNER);
     return { rev, counts, items: JSON.stringify(items) };
   };
-  const stateCommit = (operations, key, expectedRevision = REVISION) => call('state_commit', {
-    campaignId: CAMPAIGN, worldlineId: WL, expectedRevision, idempotencyKey: key, operations
+  // CUTOVER-001: public state_commit is retired; the V5 deterministic kernel is
+  // still exercised at storage level through commitEventV3 (the same entry the
+  // Headless Action runtime uses), keeping every invariant assertion intact.
+  const stateCommit = (operations, key, expectedRevision = REVISION) => commitEventV3(db, OWNER, {
+    campaignId: CAMPAIGN, worldlineId: WL, eventId: `state-${key}`, expectedRevision, idempotencyKey: key, operations
   });
   const read = (args = {}) => call('state_read', { campaignId: CAMPAIGN, worldlineId: WL, ...args });
   const listTools = async () => {
@@ -311,7 +313,7 @@ test('V5-B event_commit applies operations and memory rows in the same transacti
       id: 'ep-v5b01', at, turn: 294, title: '新章节', summary: '同一事务内写入。', worldlineId: WL,
       entities: [], relationIds: [], knownBy: ['*'], sourceEventId: eventId, path: 'ep-v5b01.md', tags: [], confidence: 1
     };
-    const result = await s.call('event_commit', {
+    const result = await commitEventV3(s.db, OWNER, {
       campaignId: CAMPAIGN, worldlineId: WL, eventId, expectedRevision: REVISION, idempotencyKey: eventId,
       operations: [{ op: 'set', section: 'actors', id: 'actor.rem', path: '/goals/0', value: '守护新目标' }],
       episodes: [episode]
@@ -430,23 +432,27 @@ test('FINAL V5 bootstrap waitingOn excludes retired working todos', async () => 
 test('V5-B rejects legacy write surfaces, unadapted Programs and mode-mismatched restore', async () => {
   const s = await setup();
   try {
+    // CUTOVER-001: the public commit tools are retired and rejected as unknown tools.
     const legacyStateCommit = await s.call('state_commit', {
       campaignId: CAMPAIGN, worldlineId: WL, expectedRevision: REVISION, idempotencyKey: 'V5B-LEGACY-STATE',
       changes: { flags: { shouldNotWrite: true } }
     });
     assert.equal(legacyStateCommit.ok, false);
-    assert.equal(legacyStateCommit.code, 'v5_operations_required');
+    assert.equal(legacyStateCommit.code, 'unknown_tool');
     const legacyEventCommit = await s.call('event_commit', {
       campaignId: CAMPAIGN, worldlineId: WL, eventId: 'V5B-LEGACY-EVENT', expectedRevision: REVISION,
       idempotencyKey: 'V5B-LEGACY-EVENT', statePatch: { flags: { shouldNotWrite: true } }
     });
     assert.equal(legacyEventCommit.ok, false);
-    assert.equal(legacyEventCommit.code, 'v5_operations_required');
-    const noPayload = await s.call('state_commit', {
-      campaignId: CAMPAIGN, worldlineId: WL, expectedRevision: REVISION, idempotencyKey: 'V5B-EMPTY'
+    assert.equal(legacyEventCommit.code, 'unknown_tool');
+    // The deterministic kernel itself still fences legacy statePatch on V5 worldlines.
+    const legacyPatch = await commitEventV3(s.db, OWNER, {
+      campaignId: CAMPAIGN, worldlineId: WL, eventId: 'V5B-LEGACY-PATCH', expectedRevision: REVISION,
+      idempotencyKey: 'V5B-LEGACY-PATCH', statePatch: { flags: { shouldNotWrite: true } }
     });
-    assert.equal(noPayload.ok, false);
-    assert.equal(noPayload.code, 'invalid_arguments');
+    assert.equal(legacyPatch.ok, false);
+    assert.equal(legacyPatch.code, 'v5_operations_required');
+    const before = await s.fingerprint();
     await s.publishProbeAction();
     const action = await s.call('action_execute', {
       campaignId: CAMPAIGN, worldlineId: WL, actionId: 'v5b.probe', expectedRevision: REVISION,
@@ -454,6 +460,7 @@ test('V5-B rejects legacy write surfaces, unadapted Programs and mode-mismatched
     });
     assert.equal(action.ok, false);
     assert.equal(action.code, 'v5_action_adaptation_required');
+    assert.ok(noWrites(before, await s.fingerprint()), 'fenced Action must leave zero writes');
     const legacy = await setup({ v5Enabled: false });
     try {
       const opsOnLegacy = await legacy.stateCommit([
@@ -465,26 +472,19 @@ test('V5-B rejects legacy write surfaces, unadapted Programs and mode-mismatched
   } finally { s.close(); }
 });
 
-test('V5-B tool registry keeps 38 tools and exposes operations for both commit tools', async () => {
+test('V5-B tool registry is converged to the 13-tool surface with no commit tools', async () => {
   const s = await setup();
+  let tools: any[] = [];
   try {
-    const tools = await s.listTools();
-    assert.equal(tools.length, 38);
+    tools = await s.listTools();
   } finally { s.close(); }
-  const stateCommit = MCP_REGISTRY.find(tool => tool.canonical === 'state.commit');
-  const eventCommit = MCP_REGISTRY.find(tool => tool.canonical === 'event.commit');
-  assert.ok(stateCommit.schema.operations);
-  assert.ok(eventCommit.schema.operations);
-  assert.equal(stateCommit.required.includes('changes'), false);
-  assert.ok(stateCommit.required.includes('idempotencyKey'));
-  const withOperations = validateRegistryArgs('state_commit', {
-    campaignId: CAMPAIGN, worldlineId: WL, expectedRevision: REVISION, idempotencyKey: 'V5B-SCHEMA-01',
-    operations: [{ op: 'set', section: 'actors', id: 'actor.subaru', path: '/name', value: 'x' }]
-  });
-  assert.equal(withOperations.ok, true, JSON.stringify(withOperations));
-  const unknown = validateRegistryArgs('state_commit', {
-    campaignId: CAMPAIGN, worldlineId: WL, expectedRevision: REVISION, idempotencyKey: 'V5B-SCHEMA-02',
-    operations: [], surprise: true
-  });
-  assert.equal(unknown.ok, false);
+  assert.deepEqual(tools.map(tool => tool.name), [
+    'session_bootstrap', 'worldline_manage', 'state_read', 'memory_recall', 'memory_record',
+    'action_manage', 'action_query', 'action_execute', 'event_receipt', 'a2ui_manage',
+    'director_query', 'ui_view', 'persona_manage'
+  ]);
+  assert.equal(tools.some(tool => tool.name === 'state_commit' || tool.name === 'event_commit'), false);
+  const actionExecute = tools.find(tool => tool.name === 'action_execute');
+  assert.ok(actionExecute.inputSchema.properties.uiBinding, 'action_execute keeps the A2UI uiBinding extension');
+  assert.equal(actionExecute.inputSchema.properties.operations, undefined);
 });

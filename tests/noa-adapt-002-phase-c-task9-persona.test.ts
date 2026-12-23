@@ -161,15 +161,16 @@ test('Task 9: persona_update is exposed only through the V3 Sites tool and respe
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
     });
     const tools = (await (await worker.fetch(listReq, { DB: s.db, NOA_REPAIR_OWNER: s.owner }, {})).json()).result.tools;
-    assert.ok(tools.some(tool => tool.name === 'persona_update'));
+    assert.ok(tools.some(tool => tool.name === 'persona_manage'));
+    assert.equal(tools.some(tool => tool.name === 'persona_update'), false);
 
-    const loaded = await s.call('persona_load', { campaignId: 'demo' });
+    const loaded = await s.call('persona_manage', { op: 'load', campaignId: 'demo' });
     assert.equal(loaded.ok, true, JSON.stringify(loaded));
-    const updated = await s.call('persona_update', { personaId: 'noa', expectedRevision: loaded.data.revision, patch: { parts: { preferences: { confirmed: ['via-tool'] } } }, idempotencyKey: 'TASK9-TOOL' });
+    const updated = await s.call('persona_manage', { op: 'update', personaId: 'noa', expectedRevision: loaded.data.revision, patch: { parts: { preferences: { confirmed: ['via-tool'] } } }, idempotencyKey: 'TASK9-TOOL' });
     assert.equal(updated.ok, true, JSON.stringify(updated));
 
     await s.db.prepare('UPDATE noa_authority_pointer SET frozen=1 WHERE owner_id=?').bind(s.owner).run();
-    const frozen = await s.call('persona_update', { personaId: 'noa', expectedRevision: updated.data.revision, patch: { parts: { preferences: { confirmed: ['frozen'] } } }, idempotencyKey: 'TASK9-FROZEN' });
+    const frozen = await s.call('persona_manage', { op: 'update', personaId: 'noa', expectedRevision: updated.data.revision, patch: { parts: { preferences: { confirmed: ['frozen'] } } }, idempotencyKey: 'TASK9-FROZEN' });
     assert.equal(frozen.ok, false, JSON.stringify(frozen));
     assert.equal(frozen.code, 'authority_frozen');
   } finally { s.close(); }

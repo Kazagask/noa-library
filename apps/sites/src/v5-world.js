@@ -226,7 +226,7 @@ export async function v5WorldCard(db, owner, input = {}) {
     entries: [
       { id: 'setting', label: '设定目录', nextQuery: nextQuery('listSettingDocuments', { campaignId }) },
       { id: 'template', label: '模板目录', nextQuery: nextQuery('listTemplates', { campaignId }) },
-      { id: 'action', label: 'Action 列表', nextQuery: { tool: 'action_manage', arguments: { campaignId, op: 'listConfigs' } } },
+      { id: 'action', label: 'Action 列表', nextQuery: { tool: 'action_manage', arguments: { campaignId, op: 'listActions' } } },
       { id: 'worldline', label: '世界线列表', nextQuery: nextQuery('listWorldlines', { campaignId }) },
       { id: 'state', label: '世界线详情', nextQuery: nextQuery('worldlineCard', scope) }
     ],

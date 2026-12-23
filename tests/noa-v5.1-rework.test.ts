@@ -249,7 +249,8 @@ test('V5.1 workerd D1 + R2: template versions, validation, CAS activate/rollback
       assert.equal(r.status, 200);
       return await r.json() as any;
     };
-    const manage = (op: string, args: Record<string, unknown> = {}) => call('action_manage', { campaignId: 'demo', op, ...args });
+    const manage = (op: string, args: Record<string, unknown> = {}) => call('a2ui_manage', { campaignId: 'demo', op, ...args });
+    const director = (args: Record<string, unknown> = {}) => call('director_query', { campaignId: 'demo', ...args });
     const fingerprint = () => db.prepare('SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?').bind('v51-rework-owner', 'demo', 'wl-main').first();
     const before = await fingerprint();
 
@@ -312,7 +313,7 @@ test('V5.1 workerd D1 + R2: template versions, validation, CAS activate/rollback
     assert.equal((await manage('listA2uiVersions')).data.active[0].version, 1);
 
     // director query: capability only; role and unmatched accounting
-    const dq = await manage('directorQuery', { scene: '星港', intent: '查看人物', role: 'owner' });
+    const dq = await director({ scene: '星港', intent: '查看人物', role: 'owner' });
     assert.equal(dq.ok, true, JSON.stringify(dq));
     assert.equal(dq.data.items.length, 1);
     assert.equal(dq.data.items[0].id, 'actor-card');
@@ -322,13 +323,13 @@ test('V5.1 workerd D1 + R2: template versions, validation, CAS activate/rollback
     const dqText = JSON.stringify(dq);
     assert.equal(dqText.includes('"components"'), false, 'director capability must not include layout');
     assert.equal(dqText.includes('人物档案卡'), false);
-    const denied = await manage('directorQuery', { scene: '星港', intent: '查看人物', role: 'player' });
+    const denied = await director({ scene: '星港', intent: '查看人物', role: 'player' });
     assert.equal(denied.data.items.length, 0);
     assert.equal(denied.data.denied, 1);
-    const unmatched = await manage('directorQuery', { scene: '月台', intent: '交易', role: 'owner' });
+    const unmatched = await director({ scene: '月台', intent: '交易', role: 'owner' });
     assert.equal(unmatched.data.items.length, 0);
     assert.equal(unmatched.data.unmatched, 1);
-    assert.equal((await manage('directorQuery', { role: 'owner', budget: 100 })).ok, true, 'budget is clamped server-side');
+    assert.equal((await director({ role: 'owner', budget: 100 })).ok, true, 'budget is clamped server-side');
 
     // bootstrap carries bounded capability index without layout
     const boot = await call('session_bootstrap', { ...scope, includeA2ui: true, maxBytes: 20000 });

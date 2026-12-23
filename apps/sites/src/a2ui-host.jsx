@@ -66,6 +66,7 @@ export const unwrap=reply=>{
   if(!r||r.ok===false||reply?.isError){
     const e=Error(r?.message??r?.code??'请求失败');
     e.code=typeof r?.code==='string'?r.code:'';
+    e.details=r?.details&&typeof r.details==='object'?r.details:undefined;
     e.businessRejected=!!(r&&r.ok===false);
     throw e;
   }
@@ -252,7 +253,7 @@ function uiFailureState(e){
   if(code==='revision_conflict')return {kind:'conflict',title:'版本冲突',detail:detail+'；请关闭后重新打开权威视图'};
   if(code==='record_not_found')return {kind:'missing',title:'记录不存在',detail};
   if(code==='invalid_arguments')return {kind:'invalid',title:'参数不合法',detail};
-  if(code==='ui_binding_not_found')return {kind:'inactive',title:'模板未激活或已停用',detail};
+  if(code==='ui_binding_not_found'||code==='ui_asset_not_active'||code==='action_config_not_active')return {kind:'inactive',title:'模板未激活或已停用',detail};
   if(code==='asset_unavailable'||code==='ui_asset_digest_mismatch')return {kind:'asset',title:'模板资产不可用',detail};
   if(e?.businessRejected)return {kind:'rejected',title:'业务请求被拒绝',detail};
   if(e?.code==='network'||/fetch|network|Failed to fetch|宿主|bridge|connect/i.test(detail))return {kind:'comm',title:'宿主通信失败',detail};
@@ -270,6 +271,10 @@ function RegisteredSurface({app,layout,preview=false,refreshToken=0}){
   useEffect(()=>{setCurrent(layout);locked.current=false;setStatus('');setFailure(null);setReceipt(null);},[layout]);
   async function onAction(event){
     if(preview){setStatus('预览模式：不提交任何业务事务');return;}
+    // Historical/deactivated cards: the template is no longer active. Actions
+    // stay disabled until the owner explicitly re-opens an active surface;
+    // never auto-activate, replay or substitute expectedRevision here.
+    if(failure?.kind==='inactive'){setStatus('模板未激活或已停用，Action 已禁用');return;}
     const cur=current;
     const name=event?.name;
     const actionId=cur.actionBindings?.[name];
@@ -319,14 +324,22 @@ function RegisteredSurface({app,layout,preview=false,refreshToken=0}){
       if(!live.current)return;
       if(next.campaignId===ctx.campaignId&&next.worldlineId===ctx.worldlineId&&next.asset?.digest===ctx.digest){setCurrent(next);setFailure(null);locked.current=false;tick(n=>n+1);}
       else setFailure({kind:'conflict',title:'界面版本已变化',detail:'请关闭后重新打开当前页面'});
-    }catch(e){if(live.current)setFailure(uiFailureState(e));}
+    }catch(e){
+      if(!live.current)return;
+      const f=uiFailureState(e);
+      if(f.kind==='inactive')locked.current=true;
+      setFailure(f);
+    }
     finally{if(live.current)setRetrying(false);}
   }
   const scope=current?instanceScope(current):{};
-  return <div className="noa-surface-instance" data-noa-surface={scope.surface??''} data-noa-mount={scope.mount??''} data-noa-revision={scope.revision===null?'':String(scope.revision)}>
-    <Boundary key={generation+refreshToken}>
-      <Surface messages={current.messages} onAction={onAction}/>
-    </Boundary>
+  const inactive=failure?.kind==='inactive';
+  return <div className="noa-surface-instance" data-noa-surface={scope.surface??''} data-noa-mount={scope.mount??''} data-noa-revision={scope.revision===null?'':String(scope.revision)} data-noa-actions-disabled={inactive?'true':undefined}>
+    <div aria-disabled={inactive?'true':undefined} style={inactive?{pointerEvents:'none',opacity:0.55}:undefined}>
+      <Boundary key={generation+refreshToken}>
+        <Surface messages={current.messages} onAction={onAction}/>
+      </Boundary>
+    </div>
     {status&&<p role="status" className="noa-alert is-info">{status}</p>}
     {receipt&&<p className="noa-order-label" data-noa-receipt={receipt.id}>已提交回执 {receipt.id} · R{receipt.revision}</p>}
     {failure&&<p role="alert" className="noa-alert is-danger" data-noa-error={failure.kind}>{failure.title}：{failure.detail}{failure.kind!=='rejected'&&failure.kind!=='conflict'?<button type="button" className="noa-btn ghost" disabled={retrying} onClick={retry}>{retrying?'重试中…':'重试读取'}</button>:null}</p>}
@@ -358,7 +371,7 @@ function HistoryReceiptView({data}){
         说明:'历史回执绑定提交时的不可变快照，不读取当前可变状态。'
       }}
     ];
-    if(legacy)blocks.push(ui.errorState('旧版 HTML 资产未在此宿主运行','该历史资产格式为 '+String(asset.format??'未知')+'；A2UI 宿主不执行旧版 HTML/JS。请使用兼容宿主 ui://noa/host/v3.html 查看原渲染。'));
+    if(legacy)blocks.push(ui.errorState('旧版 HTML 资产已退役','该历史资产格式为 '+String(asset.format??'未知')+'；旧版 HTML/JS 渲染器与宿主已退役，A2UI 是唯一业务组件协议，此历史资产不再提供渲染。'));
     else if(snapshot!==undefined&&snapshot!==null)blocks.push({type:'heading',text:'提交时数据快照',size:'section'},{type:'fallback',value:snapshot});
     return renderViewModel({template:'history.receipt',blocks},ui);
   });
@@ -414,7 +427,7 @@ function WorldPage({app,scope,data,title}){
       const [b,card,list,v]=await Promise.all([
         call(app,'session_bootstrap',{...scope,includeA2ui:true,resume:true}),
         call(app,'worldline_manage',{campaignId:scope.campaignId,op:'worldCard'}).catch(()=>null),
-        call(app,'action_manage',{campaignId:scope.campaignId,op:'listA2ui'}).catch(()=>null),
+        call(app,'a2ui_manage',{campaignId:scope.campaignId,op:'listA2ui'}).catch(()=>null),
         call(app,'ui_view',{...scope,surface:'v5'}).catch(()=>null)
       ]);
       if(!alive.current||gen!==generation.current)return;
@@ -476,7 +489,7 @@ function WorldPage({app,scope,data,title}){
         {type:'grid',columns:1,blocks:templateBlocks(ui,tplItems,{openTemplate:runtime.openTemplate,drafts,remember:ctx=>setDrafts(d=>({...d,...ctx}))})}
       ]},
       {type:'section',title:'最近活动',blocks:recent.length?[
-        {type:'timeline',label:'最近活动',items:recent.map((r,i)=>({id:String(r.receiptId??r.id??i),title:String(r.actionId??r.title??'提交'),detail:'R'+String(r.revision??'—')+' · '+String(r.status??'已记录'),time:String(r.at??r.committedAt??'')}))}
+        {type:'timeline',label:'最近活动',items:recent.map((r,i)=>({id:String(r.receiptId??r.id??i),title:String(r.actionId??r.op??r.title??'提交'),detail:'R'+String(r.revision??'—')+' · '+String(r.status??'已记录')+(r.op&&r.actionId?' · '+String(r.op):''),time:String(r.at??r.committedAt??'')}))}
       ]:[{type:'empty',title:'暂无活动',detail:'尚未记录 Action 回执。',glyph:'◎'}]},
     ];
     if(entries.length)blocks.push({type:'section',title:'世界档案目录',blocks:[{type:'itemGrid',label:'世界档案目录',columns:2,items:entries.map((e,i)=>({id:String(e.id??('e'+i)),label:String(e.label??e.id??'条目'),detail:''}))}]});
@@ -512,44 +525,67 @@ function NoaPage({app}){
   async function loadProfile(){
     const gen=++generation.current;
     try{
-      const p=await call(app,'persona_load',{});
+      const p=await call(app,'persona_manage',{op:'load'});
       if(!alive.current||gen!==generation.current)return;
       setProfile(p);setLoading(false);
     }catch(e){if(alive.current&&gen===generation.current){setError(errText(e));setLoading(false);}}
   }
   async function loadEpisodes(){
-    try{const p=await call(app,'persona_load',{part:'episodes',limit:5});if(alive.current)setEpisodes(Array.isArray(p?.items)?p.items:[]);}
+    try{const p=await call(app,'persona_manage',{op:'load',part:'episodes',limit:5});if(alive.current)setEpisodes(Array.isArray(p?.items)?p.items:[]);}
     catch(e){if(alive.current)setError('个人记忆读取失败：'+errText(e));}
   }
   async function loadArtifacts(){
-    try{const p=await call(app,'persona_load',{part:'artifacts',limit:6});if(alive.current)setArtifacts(Array.isArray(p?.items)?p.items:[]);}
+    try{const p=await call(app,'persona_manage',{op:'load',part:'artifacts',limit:6});if(alive.current)setArtifacts(Array.isArray(p?.items)?p.items:[]);}
     catch(e){if(alive.current)setError('个人资产读取失败：'+errText(e));}
   }
   useEffect(()=>{loadProfile();loadEpisodes();return()=>{generation.current++;};},[]);
+  // Drafts are isolated per persona: switching personaId resets every draft to
+  // that persona's authoritative values instead of carrying stale edits over.
+  const draftPersona=useRef(null);
   useEffect(()=>{
     if(!profile)return;
-    const home=profile.core?.preferences?.noaHome??{};
-    const persona=home.personality??{};
-    setDrafts(d=>({
+    const home=profile.core?.preferences?.noaHome&&typeof profile.core.preferences.noaHome==='object'&&!Array.isArray(profile.core.preferences.noaHome)?profile.core.preferences.noaHome:{};
+    const persona=home.personality&&typeof home.personality==='object'?home.personality:{};
+    const authorized={personality:persona.name||'神女',skin:home.skin||'default',pendant:home.pendant||'none',modelId:home.model?.id||persona.model||'',reasoning:home.model?.reasoning||persona.reasoning||''};
+    const switched=draftPersona.current!==profile.personaId;
+    draftPersona.current=profile.personaId;
+    setDrafts(d=>switched?authorized:{
       ...d,
-      personality:d.personality||persona.name||'神女',
-      skin:d.skin||home.skin||'default',
-      pendant:d.pendant||home.pendant||'none',
-      modelId:d.modelId||home.model?.id||persona.model||'',
-      reasoning:d.reasoning||home.model?.reasoning||persona.reasoning||''
-    }));
+      personality:d.personality||authorized.personality,
+      skin:d.skin||authorized.skin,
+      pendant:d.pendant||authorized.pendant,
+      modelId:d.modelId||authorized.modelId,
+      reasoning:d.reasoning||authorized.reasoning
+    });
     setPreviewSkin(null);
   },[profile?.revision,profile?.personaId]);
 
   async function saveHome(changes,label){
-    if(!profile?.personaId||!Number.isSafeInteger(profile.revision))throw Error('人格档案不可写');
     if(busy.current)return;
     busy.current=true;setError('');setNotice('');
     try{
-      const prefs=profile.core?.preferences&&typeof profile.core.preferences==='object'&&!Array.isArray(profile.core.preferences)?profile.core.preferences:{};
-      const home=prefs.noaHome??{};
-      const patch={parts:{preferences:{...prefs,noaHome:{...home,...changes}}}};
-      await call(app,'persona_update',{personaId:profile.personaId,expectedRevision:profile.revision,patch,idempotencyKey:'noa-home-'+newKey('k')});
+      // Re-read the authoritative profile before composing the patch so each
+      // save only replaces its own slice (personality / outfit / pendant /
+      // model) on top of the latest preferences, never a stale snapshot.
+      let latest=await call(app,'persona_manage',{op:'load'});
+      if(!alive.current)return;
+      for(let attempt=0;;attempt++){
+        if(!latest?.personaId||!Number.isSafeInteger(latest.revision))throw Error('人格档案不可写');
+        const prefs=latest.core?.preferences&&typeof latest.core.preferences==='object'&&!Array.isArray(latest.core.preferences)?latest.core.preferences:{};
+        const home=prefs.noaHome&&typeof prefs.noaHome==='object'&&!Array.isArray(prefs.noaHome)?prefs.noaHome:{};
+        const patch={parts:{preferences:{...prefs,noaHome:{...home,...changes}}}};
+        try{
+          await call(app,'persona_manage',{op:'update',personaId:latest.personaId,expectedRevision:latest.revision,patch,idempotencyKey:'noa-home-'+newKey('k')});
+          break;
+        }catch(e){
+          if(e?.code==='revision_conflict'&&attempt<1){
+            latest=await call(app,'persona_manage',{op:'load'});
+            if(!alive.current)return;
+            continue;
+          }
+          throw e;
+        }
+      }
       if(!alive.current)return;
       await loadProfile();
       if(alive.current)setNotice(label+'已提交并独立回读。模型执行仍待接入。');
@@ -725,24 +761,66 @@ function LibraryPage({app,scope,data}){
       else if(type==='boolean'){if(raw!=='true'&&raw!=='false')throw Error('请输入 true 或 false');value=raw==='true';}
       else if(type==='json'){value=JSON.parse(raw);}
       else value=raw;
+      const carried=type==='json'?JSON.stringify(value):value;
+      if(typeof carried==='string'&&carried.length>512)throw Error('值序列化后超过 512 字符上限（Action Program 参数上限）');
     }catch(e){return setError('新值无效：'+errText(e));}
     setError('');
     setPendingEdit({section:a.section,id:a.id,path,type,value,title:result?.title??'记录'});
+  }
+  // V5 write convention: state writes happen only through the Action Runtime.
+  // Editing a field saves a bounded Headless Action Program (one `value` param,
+  // mapped by rule.v5.effects to the target V5 section/record/path) and then
+  // commits it with action_execute under expectedRevision + idempotencyKey.
+  function editActionSource(type){
+    return type==='json'
+      ? "globalThis.noaAction={run:function(ctx){var v=JSON.parse(ctx.params.value);ctx.emit({op:'set',path:'value',value:v});return {outcome:'SETTLED',projection:{value:v}};}};"
+      : "globalThis.noaAction={run:function(ctx){ctx.emit({op:'set',path:'value',value:ctx.params.value});return {outcome:'SETTLED',projection:{value:ctx.params.value}};}};";
+  }
+  async function saveEditAction(job,actionId,expectedRevision){
+    const paramType=job.type==='number'?'number':job.type==='boolean'?'boolean':'string';
+    const target={section:job.section,...(job.section==='noa'?{}:{id:job.id}),path:job.path};
+    const config={rule:{kind:'noa-v4-action-program/v1',params:{value:paramType},stateScope:{reads:[],writes:['value']},limits:{rngBudget:0,maxEffects:1},
+      v5:{adapter:'noa-v5-operations/v1',effects:{value:target}}}};
+    return call(app,'action_manage',{campaignId:scope.campaignId,op:'saveAction',actionId,expectedRevision,config,program:{language:'javascript',source:editActionSource(job.type)}});
   }
   async function commitEdit(){
     if(!pendingEdit||busy.current||!alive.current)return;
     busy.current=true;setError('');setNotice('');
     const job=pendingEdit;
+    const actionId='library.edit.'+job.section;
     try{
-      const receipt=await call(app,'state_commit',{...scope,expectedRevision:revision.current,idempotencyKey:'ui-edit-'+newKey('k'),operations:[{op:'set',section:job.section,...(job.section==='noa'?{}:{id:job.id}),path:job.path,value:job.value}]});
+      const paramValue=job.type==='json'?JSON.stringify(job.value):job.value;
+      const listed=await call(app,'action_manage',{campaignId:scope.campaignId,op:'listActions'});
+      const existing=(listed?.items??[]).find(x=>x.actionId===actionId);
+      let expectedActionRevision=existing&&Number.isSafeInteger(existing.revision)?existing.revision:0;
+      for(let attempt=0;;attempt++){
+        try{
+          await saveEditAction(job,actionId,expectedActionRevision);
+          break;
+        }catch(e){
+          if(e?.code==='revision_conflict'&&attempt<1){
+            const cur=await call(app,'action_manage',{campaignId:scope.campaignId,op:'readAction',actionId}).catch(()=>null);
+            if(cur?.active&&Number.isSafeInteger(cur.active.revision)){expectedActionRevision=cur.active.revision;continue;}
+          }
+          throw e;
+        }
+      }
       if(!alive.current)return;
-      const nextRev=Number.isSafeInteger(receipt?.revision)?receipt.revision:(Number.isSafeInteger(receipt?.receipt?.appliedRevision)?receipt.receipt.appliedRevision:revision.current+1);
+      const receipt=await call(app,'action_execute',{campaignId:scope.campaignId,worldlineId:scope.worldlineId,actionId,expectedRevision:revision.current,idempotencyKey:'ui-edit-'+newKey('k'),params:{value:paramValue}});
+      if(!alive.current)return;
+      const nextRev=Number.isSafeInteger(receipt?.receipt?.appliedRevision)?receipt.receipt.appliedRevision:(Number.isSafeInteger(receipt?.revision)?receipt.revision:revision.current+1);
       revision.current=nextRev;
       setPendingEdit(null);
       await openCard(job.section,job.id,job.title);
-      if(alive.current)setNotice('已提交并回读权威状态（R'+nextRev+'）');
-    }catch(e){if(alive.current)setError('写入未确认：'+errText(e)+'；请刷新后核对，不要重复提交。');}
-    finally{busy.current=false;}
+      if(alive.current)setNotice('已通过 Action 提交并回读权威状态（R'+nextRev+'）');
+    }catch(e){
+      if(alive.current){
+        if(e?.code==='revision_conflict'){
+          if(Number.isSafeInteger(e.details?.actual))revision.current=e.details.actual;
+          setError('写入未确认：世界状态版本已变化（'+errText(e)+'）；请重新打开记录核对后再提交。');
+        }else setError('写入未确认：'+errText(e)+'；请刷新后核对，不要重复提交。');
+      }
+    }finally{busy.current=false;}
   }
 
   const view=buildView(ui=>{
@@ -911,7 +989,7 @@ function AdminPage({app,scope}){
   const [diag,setDiag]=useState(null);
   const [devMode,setDevMode]=useState(false);
   const runtime=useTemplateRuntime(app,scope,setNotice);
-  const manage=(op,args={})=>call(app,'action_manage',{campaignId:scope.campaignId,op,...args});
+  const manage=(op,args={})=>call(app,'a2ui_manage',{campaignId:scope.campaignId,op,...args});
 
   const WORLD_PAGE=8;
   async function loadWorld(){
@@ -956,7 +1034,7 @@ function AdminPage({app,scope}){
         if(!alive.current||gen!==generation.current)return;
         setData({kind:id,versions:Array.isArray(r.items)?r.items:[],active:Array.isArray(r.active)?r.active:[],truncated:!!r.truncated,prev:data?.kind===id?data.prev:null});
       }else if(id==='actions'){
-        const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'listConfigs'});
+        const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'listActions'});
         if(!alive.current||gen!==generation.current)return;
         setData({kind:'actions',items:Array.isArray(r.items)?r.items:[],prev:null});
       }else if(id==='data'){
@@ -964,11 +1042,10 @@ function AdminPage({app,scope}){
         if(!alive.current||gen!==generation.current)return;
         setData({kind:'data',boot:r});
       }else{
-        const stats=await call(app,'vault_stats',{}).catch(e=>({__error:errText(e)}));
         let health=null;
         try{const res=await fetch('/api/health',{credentials:'same-origin',headers:{accept:'application/json'}});if(res.ok)health=await res.json();}catch{/* health is optional in synthetic hosts */}
         if(!alive.current||gen!==generation.current)return;
-        setData({kind:'diag',stats});
+        setData({kind:'diag',stats:null});
         setDiag(health);
       }
     }catch(e){if(alive.current&&gen===generation.current)setError(errText(e));}
@@ -1134,7 +1211,7 @@ function AdminPage({app,scope}){
       for(const it of items.slice(0,30)){
         const row=[
           ui.button('读取配置',guard(async()=>{
-            const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'readConfig',actionId:it.actionId});
+            const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'readAction',actionId:it.actionId});
             if(alive.current)setActionDetail({actionId:it.actionId,data:r});
           }),{variant:'default'}),
           ui.button(it.enabled?'停用 '+it.actionId:'启用 '+it.actionId,()=>askConfirm((it.enabled?'停用 ':'启用 ')+it.actionId,'将通过 Action 管理切换启用状态（按当前定义 revision 校验）。',guard(async()=>{
@@ -1161,7 +1238,7 @@ function AdminPage({app,scope}){
         for(const k of ['scene','intent','text','role'])if(typeof ctx[k]==='string'&&ctx[k].trim())args[k]=ctx[k].trim();
         if(String(ctx.budget??'').trim()){const n=Number(ctx.budget);if(!Number.isInteger(n)||n<256||n>8192)throw Error('上下文预算须为 256–8192 的整数');args.budget=n;}
         if(String(ctx.limit??'').trim()){const n=Number(ctx.limit);if(!Number.isInteger(n)||n<1||n>8)throw Error('返回数量须为 1–8 的整数');args.limit=n;}
-        const r=await manage('directorQuery',args);
+        const r=await call(app,'director_query',args);
         if(alive.current){setError('');setData(x=>({...x,prev:r}));setNotice('匹配完成 · 命中 '+(r.items??[]).length+' 个模板');}
       })}]});
       if(match){
@@ -1196,15 +1273,12 @@ function AdminPage({app,scope}){
       blocks.push({type:'row',blocks:[ui.button('刷新数据摘要',runModuleAction(()=>{}),{variant:'borderless'})]});
     }
     if(module==='diag'){
-      const stats=d?.kind==='diag'?d.stats:null;
       const health=diag;
       blocks.push({type:'section',title:'系统诊断',blocks:[
         {type:'fallback',value:{
-          服务状态:health?.worker??'未知',数据库:health?.database??'未知',MCP协议:String(health?.mcpProtocol??'未知'),工具数量:String(health?.tools??'—'),存储状态:String(health?.vault??'未知'),发布版本:String(health?.release??stats?.release??'—'),检查时间:String(health?.checkedAt??'—')
+          服务状态:health?.worker??'未知',数据库:health?.database??'未知',MCP协议:String(health?.mcpProtocol??'未知'),工具数量:String(health?.tools??'—'),存储状态:String(health?.vault??'未知'),发布版本:String(health?.release??'—'),检查时间:String(health?.checkedAt??'—')
         }}
       ]});
-      if(stats&&!stats.__error)blocks.push(ui.cardWith({icon:'✚',title:'存储与迁移统计',blocks:[{type:'fallback',value:humanize(stats)}]}));
-      else if(stats?.__error)blocks.push(ui.errorState('部署统计读取失败',stats.__error));
       blocks.push({type:'row',blocks:[ui.button('重新诊断',runModuleAction(()=>{}),{variant:'borderless'})]});
     }
     if(devMode&&d)blocks.push({type:'devJson',title:'开发者视图 · 当前管理模块原始数据',value:d});
@@ -1310,10 +1384,6 @@ function McpAppHost({app,bind}){
       if(data.builtin==='a2ui'||data.builtin==='v5'){setFailure(null);setHistory(null);setView(data);setPhase('ready');return;}
       if(data.receiptId!==undefined&&data.asset&&(data.viewData||data.project))
         {setView(null);setFailure(null);setHistory(data);setPhase('history');return;}
-      if(data.asset&&(data.asset.format||data.asset.html)){
-        setView(null);setFailure(null);setHistory({receiptId:null,asset:data.asset,revision:data.revision??null,projection:data.projection,viewData:data.viewData});
-        setPhase('legacy');return;
-      }
       setView(null);setHistory(null);setFailure({title:'无 A2UI 视图',detail:'该工具结果不包含可渲染的 A2UI 页面'});setPhase('empty');
     };
     const onHostContext=ctx=>{
@@ -1347,7 +1417,7 @@ function McpAppHost({app,bind}){
   let body=null;
   if(phase==='booting')body=<p role="status" className="noa-muted">正在接收 A2UI 视图…</p>;
   else if(phase==='ready'&&view)body=<section aria-label="世界" className="noa-stack" data-noa-mcp-instance="true">{view.builtin==='a2ui'?<RegisteredSurface app={app} layout={view}/>:<WorldPage app={app} scope={{campaignId:view.campaignId,worldlineId:view.worldlineId}} data={view} title={view.label??''}/>}</section>;
-  else if(phase==='history'||phase==='legacy')body=<HistoryReceiptView data={history??{}}/>;
+  else if(phase==='history')body=<HistoryReceiptView data={history??{}}/>;
   else if(phase==='error'||phase==='empty')body=<p role="alert" className="noa-alert is-danger" data-noa-error={failure?.kind??'empty'}><strong>{failure?.title??'读取失败'}</strong>{failure?.detail?'：'+failure.detail:''}</p>;
   return <McpFrame hostTheme={hostTheme} className={'noa-mcp-host a2ui-display-'+displayMode}>
     <div ref={bodyRef} className="noa-mcp-body" data-noa-mcp-phase={phase} data-noa-display-mode={displayMode}>{body}</div>
@@ -1441,7 +1511,7 @@ function WebHost({app}){
   useEffect(()=>{applyTheme(rootRef.current,resolveTheme(pref,hostTheme));},[pref,hostTheme,systemTick]);
   useEffect(()=>{
     let active=true;
-    call(app,'campaign_list',{}).then(r=>{
+    call(app,'worldline_manage',{op:'listCampaigns'}).then(r=>{
       if(!active)return;
       const campaigns=Array.isArray(r.campaigns)?r.campaigns:[];
       setList(campaigns);

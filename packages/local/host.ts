@@ -11,6 +11,27 @@ export const LOCAL_TOKEN = process.env.NOA_LOCAL_TOKEN ?? 'local-dev-token';
 const ROOT = resolve(import.meta.dirname, '../..');
 const SITES = join(ROOT, 'apps/sites');
 
+/** Minimal R2-compatible bucket backed by the local sqlite file (persists across restarts). */
+class LocalR2Bucket {
+  private readonly db: LocalD1;
+  constructor(db: LocalD1) {
+    this.db = db;
+    db.raw.exec('CREATE TABLE IF NOT EXISTS noa_local_r2 (key TEXT PRIMARY KEY, body TEXT NOT NULL)');
+  }
+  async put(key: string, value: string) {
+    this.db.raw.prepare('INSERT OR REPLACE INTO noa_local_r2 (key, body) VALUES (?, ?)').run(key, String(value));
+  }
+  async get(key: string) {
+    const row = this.db.raw.prepare('SELECT body FROM noa_local_r2 WHERE key = ?').get(key) as { body?: string } | undefined;
+    if (!row) return null;
+    const body = String(row.body ?? '');
+    return { text: async () => body };
+  }
+  async delete(key: string) {
+    this.db.raw.prepare('DELETE FROM noa_local_r2 WHERE key = ?').run(key);
+  }
+}
+
 export interface LocalHost {
   db: LocalD1;
   owner: string;
@@ -53,6 +74,7 @@ export async function openLocalHost(input: LocalHostOptions = {}): Promise<Local
   }
   const env = {
     DB: db,
+    NOA_ASSETS: new LocalR2Bucket(db),
     NOA_REPAIR_OWNER: owner,
     NOA_ALLOW_LEGACY_GOVERNANCE: '0',
     NOA_RECOVERY_MODE: input.env?.NOA_RECOVERY_MODE ?? process.env.NOA_RECOVERY_MODE,
