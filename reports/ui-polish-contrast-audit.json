@@ -1,0 +1,36 @@
+{
+  "starlight": {
+    "audited": 161,
+    "min": 5.04,
+    "minRow": {
+      "text": "主要操作",
+      "ratio": 5.04,
+      "size": 14,
+      "weight": 600,
+      "need": 4.5,
+      "tag": "button",
+      "cls": "relative inline-flex select-none items-center justify-center",
+      "fg": "rgb(247,244,255)",
+      "bg": "rgb(106,77,232)",
+      "raw": "rgb(247, 244, 255)"
+    },
+    "failures": []
+  },
+  "daybreak": {
+    "audited": 161,
+    "min": 5.15,
+    "minRow": {
+      "text": "晨曦",
+      "ratio": 5.15,
+      "size": 12,
+      "weight": 500,
+      "need": 4.5,
+      "tag": "span",
+      "cls": "",
+      "fg": "rgb(91,69,201)",
+      "bg": "rgb(222,225,249)",
+      "raw": "rgb(91, 69, 201)"
+    },
+    "failures": []
+  }
+}
