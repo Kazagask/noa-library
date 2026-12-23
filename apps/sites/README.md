@@ -1,41 +1,49 @@
-# NOA Library（阿卡夏图书馆）
+# NOA Library（阿卡夏图书馆）· V5.1 CUTOVER-001
 
-NOA Library 的 Sites Worker 适配版。上游版本见 UPSTREAM。构建只使用已确认的人格骨架及合成 DEMO。真实档案通过私有控制台导入。
+NOA Library 的 Sites Worker 适配版（release `5.1-cutover-001`）。V5 是唯一在线权威状态模型，A2UI 是唯一业务组件描述与渲染协议。上游快照见 UPSTREAM；构建只使用已确认的人格骨架及合成 DEMO，真实档案不经由源码仓导入。
 
-- 构建命令为 `npm ci` 和 `node scripts/build.mjs`。产物 `dist/server/index.js` 保留静态 WASM import，需与同目录 `RELEASE_SYNC.wasm` 一起部署；`dist/server/index.node.js` 仅供本地 Node 脚本使用。
-- `node scripts/smoke.mjs` 通过 SQLite 适配对象检查 Worker 路由和 SQL。控制台「运行验证」在托管 D1 上检查同一组 DEMO 写入。
-- 保持 Sites 访问策略为仅所有者。Sites 身份头用于隔离档案。诊断路由依赖 Sites 网关访问控制，并使用独立合成档案。
-- D1 行版本以单条条件 UPDATE 提交档案、状态、回执和审计，逻辑 revision 与数据库版本分开。当前单所有者档案上限为 1.5 MB。查询对当前世界线内存扫描，支持四跳和认知过滤。
-- JSON/JSONL 导入导出使用上游 noa-bundle v1。JSONL 每行是一个完整 bundle，控制台一次导入一个。全库备份包含审计和回执。世界线恢复保留单调 revision。
-- 工具列表通过 Sites MCP 2026-07-28 发布。注册及客户端安装入口由 Sites 平台生成。
+## 构建与部署
 
-正式 Campaign `SAVE-481 / wl-main` 由 `campaign_import` 校验并导入指定私有源档。原始 Git blob 保留在所有者档案的 sourceArchives 中，应用版本、世界状态、审计、回执和归档按一次条件更新提交。站点源码与构建包只保留 DEMO。
+- 构建命令：`node scripts/build.mjs`（在 `apps/sites` 下）。产物 `dist/server/index.js`（sitesWorker）、`dist/server/index.node.js`（仅本地 Node 脚本用）与 `dist/server/RELEASE_SYNC.wasm` 需同目录一起部署；`dist/` 不入库。
+- D1 绑定名 `DB`，R2 绑定名 `NOA_ASSETS`（A2UI 模板存储 `a2ui/<owner>/<campaign>/<digest>.json`，缺失时模板操作返回 `asset_unavailable`）。
+- 身份环境变量：`NOA_AUTH_OWNER`（优先）或 `NOA_REPAIR_OWNER`；所有者判定 `owner === env.NOA_REPAIR_OWNER || owner === env.NOA_AUTH_OWNER`。`NOA_RECOVERY_OWNER` / `NOA_RECOVERY_MODE` 隔离恢复模式已退役，不再读取。
+- `node scripts/smoke.mjs` 通过 SQLite 适配对象检查 Worker 路由和 SQL；`node packages/local/cli.ts test:smoke` 走本机 Worker 入口（`NOA_ASSETS` 由本地 SQLite 表 `noa_local_r2` 模拟）。
+- 保持 Sites 访问策略为仅所有者。Sites 身份头用于隔离档案。
 
-正式写入需显式传入 Campaign 与世界线。GM 在 `session_bootstrap` 得到归档协议，经 `event_commit` 原子提交并可用 `event_receipt` 复查。statePatch 递归合并对象，替换数组或标量。历史回执缺失保留为缺失。新检定仅使用同世界线已持久化的真实运行时回执。
+## 最终 MCP Tool List（13 工具，顺序稳定）
 
-正式档分片从当前权威快照投影。事件事务可用业务分片名，或 business 对象提交科研、产业、功法、技能与人物关系更新。对象递归合并，数组整组替换。未知分片和只读来源字段返回 unsupported_state_field。游戏时间以 clock.advanceMinutes 结算，绝对日期可保持空值。
+`session_bootstrap`、`worldline_manage`、`state_read`、`memory_recall`、`memory_record`、`action_manage`、`action_query`、`action_execute`、`event_receipt`、`a2ui_manage`、`director_query`、`ui_view`、`persona_manage`。
 
-已验证的所有者请求可通过 viewer=gm 召回世界线内的全局记忆。GM 启动默认使用该视角。显式角色视角继续经过认知和时间过滤。runtime_init 初始化未来检定的随机流，runtime_execute 持久化真实检定回执。
+- 已退役工具（`state_commit`、`event_commit`、`runtime_init`、`runtime_execute`、`campaign_list/create/import`、`archive_export/import`、`persona_load/update`、`vault_stats`、`session_recover`、`save_checkpoint/restore`、`recovery_*`、`memory_traverse/revise/summarize/layers`、`extension_refresh`、`todo_status`、`ui_manage` 等）不在 `tools/list` 中，调用返回 `unknown_tool`。旧工具别名、旧 op 与旧参数由严格 Schema 或分发层拒绝（`invalid_arguments` / `operation_retired`）。
+- `ui_view._meta.ui.resourceUri` 绑定唯一 MCP App 资源 `ui://noa/a2ui/v1.html`；旧 HTML 资产/渲染器与旧资源 URI 已退役（旧 URI 读取返回 `-32602`）。
+- 旧路由 `/api/production-maintenance`、`/api/diagnostics`、`/api/migrate-save-481`、`/api/repair-authority`、`/api/persona-migrate`、`/api/maintenance` 统一返回 HTTP 410 `route_retired`。
 
-### 斗破事务写入
+## V5 权威与读取
 
-在同一世界线读取最新 revision 后，用 event_commit 提交稳定 eventId、idempotencyKey
-及 expectedRevision。state_commit 的 changes 使用同一套业务补丁协议。
-同一键超时后重传原请求，已应用事务返回既有回执。版本冲突需要重新读取并复核。
-正式科研推荐 event_commit 以关联事件和检定回执。
+- 唯一权威分区：`actors`、`factions`、`spaces`、`noa`、`clocks`、`schedules`。`state_read` 只读这些分区的 `list/card/fields/value` 视图；旧分片名返回 `unsupported_section`。非 V5 旧世界线（如 DEMO legacy）仍可用旧只读分区读取，但对 V5 工具返回 `v5_required`；权威指针非 `v3` 时返回 `v3_governance_not_adapted`。
+- `memory_recall` 按世界线、角色认知与时间检索，返回来源回执引用；`memory_record` 写入实体/关系/情景记忆，V5 世界线仅接受与 V5 治理兼容的记忆类型。
+- `event_receipt` 按事件 ID/幂等键/回执 ID 定位或分页读取真实事务回执；`session_bootstrap` 的 `resume=true` 返回由已提交回执派生的近期活动与可用 Action/UI 索引。
+- `persona_manage load` 读取全局人格档案与独立记忆分片；`persona_manage update` 以独立 persona revision CAS 更新（需 `personaId`、`expectedRevision`、`patch`、`idempotencyKey`），与档案状态 revision 互不影响。
 
-- clock.elapsedMinutes 是相对于 clock.anchor 的非负整数分钟。同一基准不可回退。
-  也可改用 clock.advanceMinutes 表示本次推进，两者互斥。更换 anchor 时须明确提供
-  elapsedMinutes。绝对日期未知时传 clock.date: null。
-- research.projects 以稳定项目 ID 为键提交单项目局部更新。兼容带 id 的项目数组。
-  state_read(section="research/PROJECT-ID") 读取写入后的正文。
-- economy.industriesById 以产业 ID 为键。设置 next_due_elapsed_minutes 和可选
-  clock_anchor，查询时按当前时钟导出 remaining_minutes、next_settlement_days 和
-  pending_settlement。到期仅标记待结算。
-- economy.settlementLedger 以稳定批次 ID 为键追加账本。已登记的键会拒绝新请求。
-  通过 state_read(section="settlementLedger/BATCH-ID") 读取。将新到账余额放到
-  resources.gold，将产业的下一到期时间和账本条目放在同一个事务。余额使用绝对值。
-- state_read(section="pendingHistory/ID") 读取迁移前保留的完整原文，
-  state_read(section="pendingHistory") 可分页浏览。活动待办仍通过 pendingEvents 读取。
-- runtime_execute 独立提交随机检定。科研验收以原始骰值裁决，随后在 event_commit
-  的 runtimeReceipt 中引用服务端回执 id 和 hash。超时重试使用原检定幂等键。
+## 合法写入约定
+
+- V5 世界线的状态写入只走 `action_execute`（Headless Action 或带 `uiBinding` 的 A2UI 交互）与受治理的生命周期工具；`state_commit` / `event_commit` 已退出公开面。确定性内核入口为 `storage-v3.js` 的 `commitEventV3`，接受 `operations`（`set/unset/create/append/delete/advance/resolve`）、`episodes`、`expectedRevision`、`idempotencyKey`、`eventId`、`actor`。
+- 事务语义：单批原子提交（任一操作失败整批不落库），`expectedRevision` CAS 冲突返回 `revision_conflict`，同幂等键重放返回原回执并标记 `receipt.duplicate=true`，键相同参数不同返回 `idempotency_conflict`；保留 RNG 确定性（种子 + 世界线游标）与权限校验；批次上限 64 操作、单值 ≤64KiB。
+- Action 定义由 `action_manage` 管理：`saveAction`（保存即启用，创建 `expectedRevision=0`、编辑为目录 revision）、`enableAction`/`disableAction`/`deleteAction`、`listActions`/`readAction`。V5 目标绑定需 `config.rule.v5.adapter === 'noa-v5-operations/v1'`；未适配的 V5 动作执行返回 `v5_action_adaptation_required` 且零写入。无 Action Undo/Redo。
+- 世界线/模板/设定文档由 `worldline_manage` 管理（`saveTemplate`、`saveSettingDocument`、`delete*`、`restart`、`createCampaign`、`listCampaigns` 等，写操作带 `expectedRevision` 与 `idempotencyKey`）；旧 `publishTemplate`/`publishConfig` 等 op 已退役并返回 `invalid_arguments`。
+
+## A2UI 模板治理
+
+- `a2ui_manage`：`publishA2ui` 发布不可变版本到 R2 并以摘要寻址；`activateA2ui`/`deactivateA2ui` 按 `expectedDigest` CAS 切换激活指针（新激活为 `null`）；`rollbackA2ui` 回退历史版本；`listA2ui`/`listA2uiVersions`/`readA2ui`/`validateA2ui` 只读。
+- `ui_view`：`surface=v5` 返回内置面板；指定激活模板 surface 返回布局与作用域消息，支持 `mount=inline/page/drawer/modal`（不支持时 `invalid_arguments`）；`receiptId` 读取已提交 Action 的只读投影。模板停用/版本漂移返回 `ui_binding_not_found` / `revision_conflict`，不会自动激活、重放事务或改写 `expectedRevision`。
+- `director_query` 按 scene/intent/text/role/budget 匹配激活模板的导演规则，仅返回模板 ID、调用参数与使用条件，不加载模板正文。
+- 模板校验失败返回 `{valid:false}`；R2 对象被篡改或缺失返回 `ui_asset_digest_mismatch` / `asset_unavailable`。
+
+## 管理接口（不在 Agent 工具列表）
+
+`POST /api/admin`（需所有者身份头，否则 401/403）按 `ADMIN_API_MATRIX` 分派：允许 `export_catalog`、`export_actions`、`backup`、`export`；`overview`、`persona`、`restore_backup`、`activate`、`fork`、`restore_checkpoint`、`import` 等返回 409 `operation_retired`。归档备份格式 `noa-archive-v3`，分页 48000 字节。权威冻结时写操作与 `backup` 返回 409 `authority_frozen`。
+
+## 已知限制
+
+- 不再提供 V5 以前存档的无损迁移协议、旧 HTML 资产渲染与旧运维恢复工具；这些能力已退出公开面。
+- `export` 管理载荷内部保留 `source: 'v3-authority'` 字面量（存储层命名），`export_catalog` 与 `backup` 对外标注 `source: 'v5-authority'`。

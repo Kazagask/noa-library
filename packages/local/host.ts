@@ -76,9 +76,6 @@ export async function openLocalHost(input: LocalHostOptions = {}): Promise<Local
     DB: db,
     NOA_ASSETS: new LocalR2Bucket(db),
     NOA_REPAIR_OWNER: owner,
-    NOA_ALLOW_LEGACY_GOVERNANCE: '0',
-    NOA_RECOVERY_MODE: input.env?.NOA_RECOVERY_MODE ?? process.env.NOA_RECOVERY_MODE,
-    NOA_RECOVERY_OWNER: input.env?.NOA_RECOVERY_OWNER ?? process.env.NOA_RECOVERY_OWNER,
     ...(input.env ?? {})
   };
   const rpc = async (message: Record<string, unknown>) => {
