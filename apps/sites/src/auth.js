@@ -46,7 +46,15 @@ export async function resolveAuth(request, env) {
     const valid = constantTimeEqual(sha256(token), sha256(expected));
     return { mode: 'bearer', owner: valid ? owner : null };
   }
-  return { mode: 'sites', owner: request.headers.get('oai-authenticated-user-id') || null };
+  const principal = request.headers.get('oai-authenticated-user-id') || null;
+  // The optional fixed data owner is an isolated deployment binding, not an
+  // identity supplied by a caller. Fail closed for every other Site principal.
+  const bound = env.NOA_DATA_OWNER;
+  if (typeof bound === 'string' && bound) {
+    const verified = principal && principal === env.NOA_REPAIR_OWNER;
+    return { mode: 'sites', owner: verified ? bound : null };
+  }
+  return { mode: 'sites', owner: principal };
 }
 
 export function bearerUnauthorized(body = { error: '需要访问令牌', code: 'unauthorized' }) {

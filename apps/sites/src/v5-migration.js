@@ -50,7 +50,7 @@ function mapActor(actor, omissions) {
   return mapped;
 }
 
-function mapLegacyState(state, omissions) {
+export function mapLegacyState(state, omissions) {
   const v5 = { actors: {}, factions: {}, spaces: {}, noa: {}, clocks: {}, schedules: {} };
   for (const [key, actor] of Object.entries(state?.actors ?? {})) {
     const mapped = mapActor(actor, omissions);

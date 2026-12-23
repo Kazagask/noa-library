@@ -8,7 +8,7 @@ import { readV5StateView, V5_VIEWS } from './v5-read.js';
 import { v5WorldList, v5WorldCard, v5WorldlineList, v5WorldlineCard, v5SettingCatalog, v5SettingDocument } from './v5-world.js';
 import { tryApplyV5Operations, validateV5References, translateV5Effects } from './v5-records.js';
 import {
-  MIGRATION_FORMAT, MIGRATION_STAGING_KIND, MIGRATION_CATEGORIES,
+  MIGRATION_FORMAT, MIGRATION_STAGING_KIND, MIGRATION_CATEGORIES, mapLegacyState,
   buildMigrationBundle, dryRunSummary, validateBundle, stagingKey, stagingCategoriesFromBundle, bundleDigest
 } from './v5-migration.js';
 import { exportPage } from './export.js';
@@ -5688,3 +5688,79 @@ export async function worldlineManageToolV3(db, owner, input = {}, authoritySnap
 }
 
 export { readDoc, wfamily };
+
+/** Single, isolated CUTOVER-001 activation. No copy/import of historical rows. */
+export async function cutoverFourWorldlinesV3(db, owner, input, snapshot, targets) {
+  const authority = await writableAuthority(db, owner, snapshot);
+  if (authority.failure) return authority.failure;
+  const head = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  if (!head || head.version !== input.expectedHead) return fail('cutover_head_changed', '备份后的 head 已变化');
+  const campaignId = 'FADING-STARS-EPIC-UAT-1212';
+  const plans = [];
+  const at = new Date().toISOString();
+  const version = head.version + 1;
+  const statements = [authority.statement,
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT (SELECT version FROM noa_v3_head WHERE owner_id=?)=?', owner, head.version),
+    q(db, 'INSERT INTO noa_v3_cas_guard SELECT NOT EXISTS(SELECT 1 FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?)', owner, 'v5.cutover.001', campaignId),
+    q(db, 'DELETE FROM noa_v3_cas_guard')];
+  for (const [worldlineId, expected] of Object.entries(targets)) {
+    const scope = { campaignId, worldlineId };
+    const row = await q(db, 'SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, campaignId, worldlineId).first();
+    const manifestDoc = await q(db, 'SELECT body,version,digest FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?', owner, wfamily('manifest',campaignId,worldlineId),'').first();
+    if (!row || !manifestDoc || row.revision !== expected.revision || row.memory_revision !== expected.memoryRevision || row.rng_cursor !== expected.rngCursor || row.state_hash !== expected.stateHash)
+      return fail('cutover_scope_changed', '源世界线修订、记忆、RNG 或摘要已变化', {worldlineId});
+    const manifest = decode(manifestDoc.body);
+    const state = await stateFromComponents(db, owner, scope);
+    if (!state || state.revision !== row.revision || hashText(encode(state)) !== row.state_hash || state.v5 || manifest.v5?.enabled)
+      return fail('cutover_source_invalid', '源状态摘要不一致或已适配', {worldlineId});
+    const omissions = [];
+    const mapped = mapLegacyState(state, omissions);
+    // The authoritative legacy map key is the existing stable identity. Do not
+    // generate identifiers or promote arbitrary extension/lore to current facts.
+    for (const [id, actor] of Object.entries(mapped.actors)) actor.id = id;
+    // clock.turn is a legacy counter, not the in-world Day narrative. Never
+    // interpret day/night phase as a unit or invent a missing numeric value.
+    if (Number.isSafeInteger(state.clock?.turn) && state.clock.turn >= 0) {
+      mapped.clocks.main={id:'main',name:'源状态回合计数',now:state.clock.turn,unit:'turn'};
+    } else { delete mapped.clocks.main; omissions.push({path:'clock/turn',reason:'没有可确认的非负整数计数'}); }
+
+    omissions.push({path:'legacy/extension,flags,actions,settings,history',reason:'原记录留存于物理归档及既有表；本次不重写或自动恢复旧业务权威'});
+    const v5 = Object.fromEntries(V5_SECTIONS.map(section=>[section,section==='noa'?mapped.noa:Object.fromEntries(Object.entries(mapped[section]).sort(([a],[b])=>a<b?-1:a>b?1:0))]));
+    validateV5References(v5);
+    const migrationId = 'cutover-001-' + worldlineId;
+    const digest = hashText(encode({source:row,v5,omissions}));
+    const nextRevision = row.revision + 1;
+    const nextState = {...state,revision:nextRevision,updatedAt:at,v5};
+    const nextManifest = {...manifest,v5:{enabled:true,migrationId,enabledAtRevision:nextRevision,digest}};
+    const manifestBody=encode(nextManifest);
+    const plan={worldlineId,fromRevision:row.revision,toRevision:nextRevision,memoryRevision:row.memory_revision,rngCursor:row.rng_cursor,sourceHash:row.state_hash,stateHash:hashText(encode(nextState)),counts:Object.fromEntries(V5_SECTIONS.map(section=>[section,Object.keys(v5[section]).length])),clock:v5.clocks.main??null,omissions,digest};
+    plans.push(plan);
+    if (!input.apply) continue;
+    statements.push(scopeCasStatement(db,owner,scope,expectedFromRow(row)),
+      q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?)=?',owner,campaignId,worldlineId,row.state_hash),
+      q(db,'INSERT INTO noa_v3_cas_guard SELECT (SELECT version FROM noa_v3_doc WHERE owner_id=? AND family=? AND slot=?)=?',owner,wfamily('manifest',campaignId,worldlineId),'',manifestDoc.version),
+      q(db,'INSERT INTO noa_v3_cas_guard SELECT NOT EXISTS(SELECT 1 FROM noa_v3_collection_item WHERE owner_id=? AND campaign_id=? AND worldline_id=? AND collection_id IN (?,?,?,?,?,?))',owner,campaignId,worldlineId,...V5_SECTIONS.map(v5CollectionId)),
+      q(db,'DELETE FROM noa_v3_cas_guard'),
+      q(db,'UPDATE noa_v3_doc SET version=?,body=?,digest=? WHERE owner_id=? AND family=? AND slot=?',manifestDoc.version+1,manifestBody,hashText(manifestBody),owner,wfamily('manifest',campaignId,worldlineId),''),
+      q(db,'INSERT INTO noa_v3_index VALUES (?,?,?,?)',owner,'v5.migration.active',stagingKey(campaignId,worldlineId,'active'),encode({migrationId,digest,enabledAt:at,revision:nextRevision})),
+      q(db,'UPDATE noa_v3_revision SET revision=?,state_hash=? WHERE owner_id=? AND campaign_id=? AND worldline_id=?',nextRevision,plan.stateHash,owner,campaignId,worldlineId));
+    const collector={prepare:sql=>({bind:(...args)=>db.prepare(sql).bind(...args)}),batch:async rows=>{statements.push(...rows);return [];}};
+    await writeStateDiffToComponents(collector,owner,scope,state,nextState,version,at);
+    const eventId='v5-cutover-'+hashText(campaignId+':'+worldlineId+':'+row.state_hash).slice(0,20);
+    const receiptId=eventId+'-receipt';
+    const event={id:eventId,type:'v5.cutover.activated',campaignId,worldlineId,revision:nextRevision,at,digest,receiptId,omissions};
+    const receipt={id:receiptId,op:'v5_cutover_001',status:'applied',campaignId,worldlineId,appliedRevision:nextRevision,memoryRevision:row.memory_revision,rngCursor:row.rng_cursor,digest,backupSha256:input.backupSha256,at};
+    const fingerprint=hashText(encode({eventId,digest,backup:input.backupSha256}));
+    const eventSeq=(await q(db,'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_event WHERE owner_id=? AND campaign_id=? AND worldline_id=?',owner,campaignId,worldlineId).first()).seq+1;
+    const txSeq=(await q(db,'SELECT coalesce(max(seq),-1) AS seq FROM noa_v3_tx WHERE owner_id=? AND worldline_id=?',owner,worldlineId).first()).seq+1;
+    statements.push(q(db,'INSERT INTO noa_v3_event VALUES (?,?,?,?,?,?,?)',owner,campaignId,worldlineId,eventId,eventSeq,encode(event),hashText(encode(event))),
+      q(db,'INSERT INTO noa_v3_tx VALUES (?,?,?,?,?,?,?,?)',owner,eventId,scopedTxKey(campaignId,worldlineId,'cutover-001'),receiptId,worldlineId,txSeq,fingerprint,encode({receipt,result:plan,fingerprint})));
+    plan.receiptId=receiptId;
+  }
+  const result={campaignId,oldHead:head.version,newHead:input.apply?version:head.version,backupSha256:input.backupSha256??null,plans,applied:!!input.apply};
+  if (!input.apply) return ok(result);
+  statements.push(advanceHeadStatement(db,owner),q(db,'INSERT INTO noa_v3_index VALUES (?,?,?,?)',owner,'v5.cutover.001',campaignId,encode(result)));
+  try { await db.batch(statements); }
+  catch(error) { if(String(error?.message??'').includes('CHECK constraint failed')) return fail('cutover_concurrent_write','切换并发护栏拒绝，未提交'); throw error; }
+  return ok(result);
+}

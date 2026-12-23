@@ -14,6 +14,7 @@ import { MCP_APP_SERVER_CAPABILITIES, decorateMcpAppTools, listMcpAppResources, 
 import { resolveAuth, bearerUnauthorized, authGateResponse } from './auth.js';
 import { authGateHtml } from './auth-gate.js';
 import { initSyntheticVault } from './synthetic-init.js';
+import { cutoverEndpoint } from './cutover-001.js';
 
 const release = '5.1-cutover-001';
 const withRelease = data => ({ release, ...data });
@@ -144,6 +145,10 @@ const DISPATCH = {
 
 function ownerIdentity(env, owner) {
   if (typeof owner !== 'string' || !owner) return false;
+  // With Sites owner binding, resolveAuth has already verified the principal.
+  // Bearer deployments never inherit the Sites data-owner mapping.
+  if (env.NOA_AUTH_MODE !== 'bearer' && env.NOA_DATA_OWNER)
+    return owner === env.NOA_DATA_OWNER;
   return owner === env.NOA_REPAIR_OWNER || owner === env.NOA_AUTH_OWNER;
 }
 
@@ -308,6 +313,8 @@ export default {
       if (bearer && url.pathname === '/api/auth') {
         return owner ? json({ ok: true, authMode: 'bearer' }) : bearerUnauthorized({ error: '访问令牌无效或缺失', code: 'unauthorized' });
       }
+      if (url.pathname === '/api/admin/cutover-001')
+        return await cutoverEndpoint(request, env, url);
       // Legacy maintenance and migration routes are retired: never dispatch.
       if (RETIRED_ROUTES.includes(url.pathname)) {
         return json({ error: '该旧协议路由已退役', code: 'route_retired' }, 410);

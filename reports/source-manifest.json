@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "14891f0de0d4f457eeb0a2c5b36855d98027002594885db58302165643dab139",
+  "rootSha256": "3619483dee6de8ca42a3503b237c2d30194630c753fd73ff92b7c8c2c4d8cf47",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -87,8 +87,8 @@
     },
     {
       "path": "apps/sites/src/auth.js",
-      "sha256": "17a7e981e0a8b2a1dc9c08cfe7e266fe8a90afcd79ebd0c19ee96fced15fb013",
-      "bytes": 2962
+      "sha256": "71a1ae055c1a9134365d6aeac8c601bb296035bde09a5895ee42d5f925597e15",
+      "bytes": 3366
     },
     {
       "path": "apps/sites/src/authority-matrix.js",
@@ -99,6 +99,11 @@
       "path": "apps/sites/src/authority.js",
       "sha256": "f07fbbfc28d4a2f371fcb9b1eec3fceea4734efe85d558be311943b8359272e1",
       "bytes": 12164
+    },
+    {
+      "path": "apps/sites/src/cutover-001.js",
+      "sha256": "c4d2c1d3a1f3b4e54ebe1120fe35dcac345afa73065e85b060ebb2fcf8e6bfaa",
+      "bytes": 6800
     },
     {
       "path": "apps/sites/src/events.js",
@@ -202,8 +207,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "f097f515afa6e401792f300fe9a9e5c6bc56d9ad2b00aa9b62befae99d4d3b54",
-      "bytes": 381877
+      "sha256": "08449bc2720705a85944d3a2e6aacc2a1d55ec428a9583d6ce1a0a21211e9403",
+      "bytes": 389514
     },
     {
       "path": "apps/sites/src/synthetic-init.js",
@@ -357,8 +362,8 @@
     },
     {
       "path": "apps/sites/src/v5-migration.js",
-      "sha256": "2825566b0f631463f9a189d9504dddaa068b888365cc841d0da22977388098b1",
-      "bytes": 15251
+      "sha256": "d0bb6e3d68307ead3572dbb074e75c6fd0183e1f3407668897211ff631ae57e5",
+      "bytes": 15258
     },
     {
       "path": "apps/sites/src/v5-read.js",
@@ -387,8 +392,8 @@
     },
     {
       "path": "apps/sites/src/worker.js",
-      "sha256": "1f68e670dda7c616679ec051fea56abad1ad7a70fc81955fdf74b4c7e304dfe4",
-      "bytes": 22354
+      "sha256": "e9befa68ab9c6f1f5d185abecde922363f3fde87d96bf9261c885544c25d4d66",
+      "bytes": 22764
     },
     {
       "path": "apps/sites/src/world-extension-chat-group.js",
@@ -1004,6 +1009,11 @@
       "path": "tests/noa-v5.1-cutover-001.test.ts",
       "sha256": "0aa0f784f072cfd8618f080b90cee93b67fe094626c3a55967a574f637b5001f",
       "bytes": 52455
+    },
+    {
+      "path": "tests/noa-v5.1-cutover-binding.test.ts",
+      "sha256": "5c30f30c32fbdaf6d689608e981bb118a711d92a222af20d1db4eb0ad4d62717",
+      "bytes": 5623
     },
     {
       "path": "tests/noa-v5.1-rework-002.test.ts",
