@@ -18,7 +18,7 @@
   "newline": "LF (text only)",
   "fileHash": "sha256(normalized-content-bytes)",
   "rootHash": "sha256(concat(path + \"\\0\" + fileSha256 + \"\\0\" + bytes + \"\\n\" in sorted order))",
-  "rootSha256": "2a37a88cef14397f0e899c9a6c3f8e7cd99b029534318c4765794b29ececd42a",
+  "rootSha256": "2e36fa87ccef5a4bf726b4b20181da6be958f9fb8f08cf9ebe1350d4c375424b",
   "files": [
     {
       "path": "apps/sites/src/RELEASE_SYNC.wasm",
@@ -202,8 +202,8 @@
     },
     {
       "path": "apps/sites/src/storage-v3.js",
-      "sha256": "e634d105a94c9ba8f74369370b81a2ea8a9c0a64ddeea9ff1ea3a2a8445ee7f3",
-      "bytes": 373537
+      "sha256": "4009467d2c22127640dbfea5d8751d3f313d1c393caf799a3f606dc3922b989a",
+      "bytes": 370855
     },
     {
       "path": "apps/sites/src/synthetic-init.js",
@@ -212,8 +212,8 @@
     },
     {
       "path": "apps/sites/src/tools.js",
-      "sha256": "e7438b04e47e5aa60c707dafb87240361eb60dd764a10f6844fe53bc3166dc07",
-      "bytes": 12214
+      "sha256": "f9c9c654818e0cf1a08afd02661b67e146aa979036959a765473905549568217",
+      "bytes": 12188
     },
     {
       "path": "apps/sites/src/ui-asset-format.js",
@@ -622,8 +622,8 @@
     },
     {
       "path": "packages/local/smoke.ts",
-      "sha256": "c428e74df12bbeca1a6dcbfc8b6468f6855afc7496f8ce6e7b0e43cbcabf3a7a",
-      "bytes": 42124
+      "sha256": "db6f55dc6dd064625cb575091f3e46940a5e08699b56459ce4183e1415e95a13",
+      "bytes": 43050
     },
     {
       "path": "packages/local/stdio.ts",
@@ -932,8 +932,8 @@
     },
     {
       "path": "tests/noa-adapt-002-persona-bounded-amendments.test.ts",
-      "sha256": "b9becf565357a5a0766a4985ecf9ebeed8872e2d0bdaeca65fd64a1262a495fe",
-      "bytes": 12433
+      "sha256": "5eaa9a139fcc0fe19b87fe751a30d5bc9be67925180732da90b601bee9da622d",
+      "bytes": 12431
     },
     {
       "path": "tests/noa-adapt-002-phase-c-review-amendments.test.ts",
@@ -947,13 +947,13 @@
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task3-budget.test.ts",
-      "sha256": "7d744968bdba20b25b7c3f57bbf7cdf8638258984c08ca4b6f9fa7cbec103742",
-      "bytes": 5549
+      "sha256": "849be6e81f2730f51f095f481006d3e04733b4e3908a370bac44011fb8e9ee48",
+      "bytes": 5569
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task5-memory.test.ts",
-      "sha256": "00439f830a9649ecfb4bbb36db8d07228d5cdafad5885320a39b7eaeb47d253c",
-      "bytes": 6972
+      "sha256": "9053daa877251399dbf71ac7ffdee9f2d4f469508ec6756e32198826b2b9824c",
+      "bytes": 7007
     },
     {
       "path": "tests/noa-adapt-002-phase-c-task6-transaction.test.ts",
@@ -977,8 +977,8 @@
     },
     {
       "path": "tests/noa-v5-akasha-action.test.ts",
-      "sha256": "fb0d8eec8de836f2c78c9c54a5e23e5705fcb2ec16ead72ce4fadb8d9e4e874d",
-      "bytes": 15125
+      "sha256": "a4afb0c9a808e4ec08350e3814928a647a4a700d9c86ac37b0ef33b16b73d5c3",
+      "bytes": 15055
     },
     {
       "path": "tests/noa-v5-akasha-read.test.ts",
@@ -992,13 +992,13 @@
     },
     {
       "path": "tests/noa-v5-akasha-write.test.ts",
-      "sha256": "7b802eecc789e4931cba46f3ed480337d8ad117e36ef053dbc3ac1e4696bb9d2",
-      "bytes": 29212
+      "sha256": "61c4daa02402301a3d9bff3b003c5e5bc10ba3ac5980e00e3d5d03ac33898cc7",
+      "bytes": 28895
     },
     {
       "path": "tests/noa-v5.1-cutover-001.test.ts",
-      "sha256": "440e7e9a49a80bf92f1ce19992551be7fd3f4da084bb16c0d8867893cfdca465",
-      "bytes": 43463
+      "sha256": "0aa0f784f072cfd8618f080b90cee93b67fe094626c3a55967a574f637b5001f",
+      "bytes": 52455
     },
     {
       "path": "tests/noa-v5.1-rework-002.test.ts",
