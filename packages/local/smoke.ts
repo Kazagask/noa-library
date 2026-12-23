@@ -133,32 +133,11 @@ export async function runSmoke(opts: { dbPath: string }) {
     const demoActions = await client.call('action_manage', { campaignId: 'demo', op: 'listActions' });
     check('non-V5 demo campaign fenced', demoActions.ok === false && demoActions.code === 'v5_required', demoActions);
 
-    // Memory on the demo worldline: record, recall, visibility, pagination.
-    const entities = [
-      { id: 'entity.qa-xiaoyan', type: 'person', name: '萧炎', attributes: { title: '九星斗圣' }, knownBy: ['*'] },
-      { id: 'entity.qa-xiaoyan-shadow', type: 'person', name: '萧炎分身', attributes: { title: '九星斗圣' }, knownBy: ['*'] },
-      { id: 'entity.qa-secret', type: 'person', name: '萧炎密档', attributes: { title: '九星斗圣' }, knownBy: ['gm'] }
-    ];
-    for (const data of entities) {
-      const result = await client.call('memory_record', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', data, idempotencyKey: `SMOKE-MEM-${data.id}` });
-      check(`memory_record ${data.id}`, result.ok === true, result);
-    }
-    const recallEntity = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 10 });
-    check('recall entity id/content', recallEntity.ok === true && recallEntity.data.hits.some((h: any) => h.id === 'entity.qa-xiaoyan' && h.title === '萧炎'), { ok: recallEntity.ok, hits: recallEntity.data?.hits?.map((h: any) => h.id) });
-    // memory_recall 游标是不透明游标，不得假设数字 offset；用上一页返回的 nextCursor 续页。
-    const pageOne = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 1, cursor: 0 });
-    const pageTwo = pageOne.ok && typeof pageOne.data.nextCursor === 'string'
-      ? await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 1, cursor: pageOne.data.nextCursor })
-      : pageOne;
-    check('recall pagination', pageOne.ok === true && pageTwo.ok === true
-      && pageOne.data.hits.length === 1 && pageTwo.data.hits.length === 1
-      && pageOne.data.hits[0].id !== pageTwo.data.hits[0].id
-      && typeof pageOne.data.nextCursor === 'string' && pageOne.data.nextCursor.length > 0,
-    { pageOne: pageOne.data?.hits?.map((h: any) => h.id), pageTwo: pageTwo.data?.hits?.map((h: any) => h.id) });
-    const hidden = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'person.other', query: '萧炎密档', limit: 10 });
-    check('recall visibility', hidden.ok === true && hidden.data.hits.length === 0, hidden);
-    const visible = await client.call('memory_recall', { campaignId: 'demo', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎密档', limit: 10 });
-    check('recall GM visibility', visible.ok === true && visible.data.hits.some((h: any) => h.id === 'entity.qa-secret'), visible);
+    // CUTOVER-001 Goddess review: non-V5 worldlines are read-only shards.
+    // memory_record must not recreate legacy entities, relations or the derived
+    // chat-group Extension on them.
+    const demoLegacyMemory = await client.call('memory_record', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', data: { id: 'entity.qa-xiaoyan', name: '萧炎', knownBy: ['*'] }, idempotencyKey: 'SMOKE-MEM-DEMO-DENIED' });
+    check('non-V5 memory_record fenced', demoLegacyMemory.ok === false && demoLegacyMemory.code === 'v5_required', demoLegacyMemory);
 
     // Slice B: V5 campaign created through worldline_manage (rng starts uninitialized).
     const createArgs = { op: 'createCampaign', campaignId: 'SMOKE', worldlineId: 'wl-main', title: '烟雾测试世界', worldId: 'smoke-world', idempotencyKey: 'SMOKE-CREATE-1' };
@@ -166,6 +145,36 @@ export async function runSmoke(opts: { dbPath: string }) {
     check('createCampaign V5', created.ok === true && created.data.revision === 1 && created.data.rngInitialized === false, created);
     const createdReplay = await client.call('worldline_manage', createArgs);
     check('createCampaign idempotent', createdReplay.ok === true && createdReplay.data.duplicate === true && createdReplay.data.receipt?.id === created.data.receipt?.id, createdReplay);
+
+    // Memory on the V5 worldline: legacy graph writes are retired, episodes
+    // remain writable; verify recall content, visibility and cursor pagination.
+    const v5EntityMemory = await client.call('memory_record', { campaignId: 'SMOKE', worldlineId: 'wl-main', kind: 'entity', data: { id: 'entity.qa-xiaoyan', name: '萧炎', knownBy: ['*'] }, idempotencyKey: 'SMOKE-MEM-V5-ENTITY-DENIED' });
+    check('V5 legacy entity memory retired', v5EntityMemory.ok === false && v5EntityMemory.code === 'v5_legacy_retired', v5EntityMemory);
+    const episodes = [
+      { id: 'ep.qa-xiaoyan', title: '萧炎', summary: '九星斗圣', knownBy: ['*'] },
+      { id: 'ep.qa-xiaoyan-shadow', title: '萧炎分身', summary: '九星斗圣', knownBy: ['*'] },
+      { id: 'ep.qa-secret', title: '萧炎密档', summary: '九星斗圣', knownBy: ['gm'] }
+    ];
+    for (const data of episodes) {
+      const result = await client.call('memory_record', { campaignId: 'SMOKE', worldlineId: 'wl-main', kind: 'episode', data, idempotencyKey: `SMOKE-MEM-${data.id}` });
+      check(`memory_record ${data.id}`, result.ok === true, result);
+    }
+    const recallEntity = await client.call('memory_recall', { campaignId: 'SMOKE', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 10 });
+    check('recall episode id/content', recallEntity.ok === true && recallEntity.data.hits.some((h: any) => h.id === 'ep.qa-xiaoyan' && h.title === '萧炎'), { ok: recallEntity.ok, hits: recallEntity.data?.hits?.map((h: any) => h.id) });
+    // memory_recall 游标是不透明游标，不得假设数字 offset；用上一页返回的 nextCursor 续页。
+    const pageOne = await client.call('memory_recall', { campaignId: 'SMOKE', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 1, cursor: 0 });
+    const pageTwo = pageOne.ok && typeof pageOne.data.nextCursor === 'string'
+      ? await client.call('memory_recall', { campaignId: 'SMOKE', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎', limit: 1, cursor: pageOne.data.nextCursor })
+      : pageOne;
+    check('recall pagination', pageOne.ok === true && pageTwo.ok === true
+      && pageOne.data.hits.length === 1 && pageTwo.data.hits.length === 1
+      && pageOne.data.hits[0].id !== pageTwo.data.hits[0].id
+      && typeof pageOne.data.nextCursor === 'string' && pageOne.data.nextCursor.length > 0,
+    { pageOne: pageOne.data?.hits?.map((h: any) => h.id), pageTwo: pageTwo.data?.hits?.map((h: any) => h.id) });
+    const hidden = await client.call('memory_recall', { campaignId: 'SMOKE', worldlineId: 'wl-main', viewer: 'person.other', query: '萧炎密档', limit: 10 });
+    check('recall visibility', hidden.ok === true && hidden.data.hits.length === 0, hidden);
+    const visible = await client.call('memory_recall', { campaignId: 'SMOKE', worldlineId: 'wl-main', viewer: 'gm', query: '萧炎密档', limit: 10 });
+    check('recall GM visibility', visible.ok === true && visible.data.hits.some((h: any) => h.id === 'ep.qa-secret'), visible);
     const campaigns = await client.call('worldline_manage', { op: 'listCampaigns' });
     const smokeCampaign = campaigns.data?.campaigns?.find((c: any) => c.id === 'SMOKE');
     check('listCampaigns V5 marker', campaigns.ok === true && smokeCampaign?.v5ByWorldline?.['wl-main'] === true, smokeCampaign);
