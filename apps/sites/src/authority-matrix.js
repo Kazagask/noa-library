@@ -30,6 +30,8 @@ export const ADMIN_API_MATRIX = {
       export_actions: { access: 'read', status: 'adapted' },
       backup: { access: 'read', status: 'adapted' },
       export: { access: 'read', status: 'adapted' },
+      storage_status: { access: 'read', status: 'adapted' },
+      archive_verify: { access: 'read', status: 'adapted' },
       overview: { access: 'read', status: 'reject', reason: '旧 V2 概览已退役' },
       persona: { access: 'write', status: 'reject' },
       restore_backup: { access: 'write', status: 'reject' },

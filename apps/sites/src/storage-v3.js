@@ -1,7 +1,7 @@
 import { PRODUCTION_SCHEMA_SQL } from './production-schema.js';
 import { commitEvent } from './events.js';
 import { sha256, hashText, deterministicRoll, mulberry32, stableStringify, isObject, ok, fail } from '../../../packages/core/shared.ts';
-import { makeArchiveWriter, writeArchiveDocument } from './archive-stream.js';
+import { makeArchiveWriter, writeArchiveDocument, Sha256Stream } from './archive-stream.js';
 import { COMPONENT_SCHEMA_SQL, stateFromComponents, writeStateDiffToComponents, V5_SECTIONS, V5_NOA_KEY, V5_DEFAULT_CLOCK_ID, v5CollectionId, worldlineV5Enabled, readCollectionItem, readStateComponent, readStateCollectionPage } from './state-core.js';
 import { readStateSection } from './state-access.js';
 import { readV5StateView, V5_VIEWS } from './v5-read.js';
@@ -3093,7 +3093,7 @@ export async function memoryLayersV3(db, owner, args = {}) {
 /** Admin export reads only the selected Campaign from the current V3 authority.
  * No MCP projection budget, legacy Vault fallback, or narrative-state write.
  */
-export async function exportCampaignV3(db, owner, campaignId) {
+export async function exportCampaignV3(db, owner, campaignId, bucket = null) {
   if (!v3CampaignId(campaignId)) return fail('invalid_arguments', '请选择有效的 Campaign');
   const authority = await readAuthoritySnapshot(db, owner);
   const head = await q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first();
@@ -3146,55 +3146,132 @@ export async function exportCampaignV3(db, owner, campaignId) {
     const finalRevisions = await q(db, 'SELECT worldline_id,revision,memory_revision,rng_cursor FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id', owner, campaignId).all();
     if (stableStringify(finalRevisions.results) !== stableStringify(revisions.results)) return fail('export_revision_conflict', '导出期间世界线发生变化，请重新导出');
     const first = snapshots[revisions.results[0].worldline_id];
-    return ok({ format: 'noa-bundle', version: 1, source: 'v3-authority', exportedAt: new Date().toISOString(), campaignId, manifest: first.manifest, snapshots, checkpoints, scopeRevisions });
+    // Single-Campaign export must cover full history, receipts, RNG, definitions
+    // and associated R2 assets, not just worldline snapshots (bounded chunks).
+    const events = (await q(db, 'SELECT body FROM noa_v3_event WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id,seq', owner, campaignId).all()).results.map(r => decode(r.body));
+    const receipts = (await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=? ORDER BY rowid', owner).all()).results
+      .map(r => decode(r.body)).filter(r => r?.receipt?.campaignId === campaignId);
+    const rng = (await q(db, 'SELECT receipt_id,event_id,consumed,body FROM noa_v3_rng WHERE owner_id=? ORDER BY receipt_id', owner).all()).results
+      .map(r => ({ receiptId: r.receipt_id, eventId: r.event_id, consumed: r.consumed, ...decode(r.body) }))
+      .filter(r => r?.receipt?.campaignId === campaignId);
+    const [from, to] = v4IndexRange(campaignId);
+    const actionKinds = [V4_INDEX.actionProgram, V4_INDEX.actionProgramActive, V4_INDEX.actionConfig, V4_INDEX.actionActive, V4_INDEX.campaignPresentation].sort();
+    const a2uiKinds = [V4_INDEX.uiAsset, V4_INDEX.uiActive].sort();
+    const indexRows = (await q(db, `SELECT kind,key,value FROM noa_v3_index WHERE owner_id=? AND kind IN (?,?,?,?,?,?,?) AND (key=? OR (key>=? AND key<?)) ORDER BY kind,key`,
+      owner, ...[...actionKinds, ...a2uiKinds], `${campaignId}:`, from, to).all()).results;
+    const actions = indexRows.filter(r => actionKinds.includes(r.kind)).map(r => ({ kind: r.kind, key: r.key, value: decode(r.value) }));
+    const a2ui = [];
+    for (const row of indexRows.filter(r => a2uiKinds.includes(r.kind))) {
+      const value = decode(row.value);
+      if (value?.format !== A2UI_FORMAT) continue;
+      const entry = { kind: row.kind, key: row.key, value };
+      if (row.kind === V4_INDEX.uiAsset) {
+        if (!bucket) throw new Error('R2 资产桶未配置');
+        const obj = await bucket.get(value.objectKey);
+        if (!obj) throw new Error('R2 资产对象缺失');
+        const text = await obj.text();
+        if (hashText(text) !== value.digest) throw new Error('R2 资产摘要不一致');
+        entry.template = JSON.parse(text);
+      }
+      a2ui.push(entry);
+    }
+    const persona = await readDoc(db, owner, 'persona');
+    const [finalHead, finalAuthority] = await Promise.all([
+      q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first(), readAuthoritySnapshot(db, owner)
+    ]);
+    if (!finalHead || finalHead.version !== head.version || finalHead.generation !== head.generation || stableStringify(finalAuthority) !== stableStringify(authority))
+      return fail('export_revision_conflict', '导出期间权威发生变化，请重新导出');
+    return ok({ format: 'noa-bundle', version: 1, source: 'v3-authority', exportedAt: new Date().toISOString(), campaignId,
+      manifest: first.manifest, snapshots, checkpoints, scopeRevisions, events, receipts, rng, persona, actions, a2ui });
   } catch (error) {
     return fail('export_incomplete', '权威存档记录缺失或损坏，拒绝下载', { reason: String(error?.message ?? error) });
   }
 }
 
-/** V3 完整归档导出：绑定 revision、稳定序列化、逐页哈希、明确结束标记。 */
-async function buildArchiveManifest(db, owner) {
-  const ids = { campaigns: [], worldlines: [], entities: [], relations: [], episodes: [], events: [], receipts: [], checkpoints: [], persona: [] };
-  const revs = await q(db, 'SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id', owner).all();
+/** V3 完整归档 / 单 Campaign 归档的权威清单：与 writeArchiveDocument 逐一对应。 */
+async function buildArchiveManifest(db, owner, campaignId = null) {
+  const ids = { campaigns: [], worldlines: [], entities: [], relations: [], episodes: [], events: [], receipts: [], checkpoints: [], persona: [], rng: [], actions: [], a2ui: [], r2Assets: [] };
+  const scope = campaignId ? ' AND campaign_id=?' : '';
+  const scopeBind = campaignId ? [campaignId] : [];
+  const revs = await q(db, `SELECT campaign_id,worldline_id FROM noa_v3_revision WHERE owner_id=?${scope} ORDER BY campaign_id,worldline_id`, owner, ...scopeBind).all();
   for (const row of revs.results) { ids.campaigns.push(row.campaign_id); ids.worldlines.push(`${row.campaign_id}/${row.worldline_id}`); }
   for (const [category, family] of [['entities', 'entity'], ['relations', 'relation'], ['episodes', 'episode']]) {
-    const rows = await q(db, `SELECT family,slot FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?`, owner, `${family}:%`).all();
+    const rows = await q(db, `SELECT family,slot FROM noa_v3_doc WHERE owner_id=? AND family LIKE ?`, owner, campaignId ? `${family}:${campaignId}:%` : `${family}:%`).all();
     // Scope-qualify IDs: the same entity/relation/episode id may legally exist in
     // two campaigns or worldlines and must not be collapsed into one archive id.
     ids[category] = rows.results.map(row => {
-      const [, campaignId, worldlineId] = String(row.family).split(':');
-      return `${campaignId}/${worldlineId}/${row.slot}`;
+      const [, cid, wid] = String(row.family).split(':');
+      return `${cid}/${wid}/${row.slot}`;
     });
   }
-  const eventRows = await q(db, 'SELECT campaign_id,worldline_id,body FROM noa_v3_event WHERE owner_id=?', owner).all();
+  const eventRows = await q(db, `SELECT campaign_id,worldline_id,body FROM noa_v3_event WHERE owner_id=?${scope}`, owner, ...scopeBind).all();
   // 与归档写入器保持同一权威事件 ID 口径：部分历史回执事件 body.id 与 event_id 列不同。
   ids.events = eventRows.results.map(row => {
     const event = decode(row.body);
     return `${row.campaign_id}/${row.worldline_id}/${event.id ?? event.eventId}`;
   });
   const txRows = await q(db, 'SELECT body FROM noa_v3_tx WHERE owner_id=?', owner).all();
-  for (const row of txRows.results) { const stored = decode(row.body); if (stored.receipt) { const r = stored.receipt; ids.receipts.push(`${r.campaignId}:${r.worldlineId}:${r.idempotencyKey}`); } }
-  const cpRows = await q(db, 'SELECT c.id,m.campaign_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?', owner).all();
+  for (const row of txRows.results) {
+    const stored = decode(row.body);
+    if (stored.receipt) {
+      const r = stored.receipt;
+      if (campaignId && r.campaignId !== campaignId) continue;
+      ids.receipts.push(`${r.campaignId}:${r.worldlineId}:${r.idempotencyKey}`);
+    }
+  }
+  const rngRows = await q(db, 'SELECT receipt_id,body FROM noa_v3_rng WHERE owner_id=?', owner).all();
+  for (const row of rngRows.results) {
+    const stored = decode(row.body);
+    if (campaignId && stored?.receipt?.campaignId !== campaignId) continue;
+    ids.rng.push(row.receipt_id);
+  }
+  const cpRows = await q(db, `SELECT c.id,m.campaign_id FROM noa_v3_checkpoint c LEFT JOIN noa_v3_checkpoint_meta m ON m.owner_id=c.owner_id AND m.id=c.id WHERE c.owner_id=?${campaignId ? ' AND m.campaign_id=?' : ''}`, owner, ...scopeBind).all();
   ids.checkpoints = cpRows.results.map(row => `${row.campaign_id}:${row.id}`);
   // Persona is a first-class domain: global persona + campaign bindings must be
   // covered by disaster-recovery integrity, not inferred from world documents.
   const personaRows = await q(db, "SELECT family FROM noa_v3_doc WHERE owner_id=? AND (family='persona' OR family LIKE 'persona:%') ORDER BY family", owner).all();
-  ids.persona = personaRows.results.map(row => row.family);
+  ids.persona = personaRows.results.map(row => row.family).filter(family => !campaignId || family === 'persona' || family.slice(8) === campaignId);
+  const [from, to] = campaignId ? v4IndexRange(campaignId) : ['', '\uffff'];
+  const actionKinds = [V4_INDEX.actionProgram, V4_INDEX.actionProgramActive, V4_INDEX.actionConfig, V4_INDEX.actionActive, V4_INDEX.campaignPresentation].sort();
+  const a2uiKinds = [V4_INDEX.uiAsset, V4_INDEX.uiActive].sort();
+  const indexRows = await q(db, `SELECT kind,key,value FROM noa_v3_index WHERE owner_id=? AND kind IN (?,?,?,?,?,?,?) AND (key=? OR (key>=? AND key<?))`,
+    owner, ...[...actionKinds, ...a2uiKinds], campaignId ? `${campaignId}:` : '', from, to).all();
+  for (const row of indexRows.results) {
+    if (actionKinds.includes(row.kind)) ids.actions.push(`${row.kind}:${row.key}`);
+    if (a2uiKinds.includes(row.kind)) {
+      const value = decode(row.value);
+      if (value?.format === A2UI_FORMAT) {
+        ids.a2ui.push(`${row.kind}:${row.key}`);
+        if (value.objectKey) ids.r2Assets.push(value.objectKey);
+      }
+    }
+  }
   for (const key of Object.keys(ids)) { ids[key] = [...new Set(ids[key])].sort(); }
   const counts = Object.fromEntries(Object.entries(ids).map(([key, value]) => [key, value.length]));
   return { counts, ids, idsHash: sha256(ids) };
 }
 
-export async function archiveExportV3(db, owner, args = {}) {
+/**
+ * V3 完整归档 / 单 Campaign 归档：绑定 revision、逐行有界扫描、分片流式落盘、
+ * 逐页 SHA-256 与断点续传；任何权威版本变化都会拒绝发布混合 revision 归档。
+ */
+export async function archiveExportV3(db, owner, args = {}, bucket = null) {
+  const campaignId = args.campaignId ?? null;
+  if (campaignId !== null && !v3CampaignId(campaignId)) return fail('invalid_arguments', 'Campaign ID 无效');
   if (args.materialize !== false && await authorityFrozen(db, owner)) {
     return fail('authority_frozen', '冻结实例的归档仅允许只读下载');
   }
   const active = await readDoc(db, owner, 'active');
-  const revisionRow = active?.campaignId ? await q(db, 'SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', owner, active.campaignId, active.worldlineId).first() : null;
-  const revision = revisionRow?.revision ?? 0;
-  const pageBytes = Math.max(1024, Math.min(64000, Number(args.pageBytes ?? 12000)));
+  const scopeRevisionsSql = campaignId
+    ? 'SELECT revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id'
+    : 'SELECT campaign_id,worldline_id,revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? ORDER BY campaign_id,worldline_id';
+  const scopeRevisions = await q(db, scopeRevisionsSql, owner, ...(campaignId ? [campaignId] : [])).all();
+  if (campaignId && !scopeRevisions.results.length) return fail('campaign_not_found', 'Campaign 不存在于当前权威');
+  const revision = scopeRevisions.results.reduce((max, row) => Math.max(max, Number(row.revision ?? 0)), 0);
+  const pageBytes = Math.max(1024, Math.min(48000, Number(args.pageBytes ?? 12000)));
   const headRow = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
-  const archiveId = args.archiveId ?? `ar-${revision}-${headRow?.version ?? 0}-${pageBytes}`;
+  const archiveId = args.archiveId ?? `ar-${campaignId ? campaignId + '-' : ''}${revision}-${headRow?.version ?? 0}-${pageBytes}`;
+  if (!/^ar-[A-Za-z0-9_-]{1,120}$/.test(archiveId)) return fail('invalid_arguments', '归档 ID 无效');
   let meta = await q(db, 'SELECT * FROM noa_v3_archive WHERE owner_id=? AND id=?', owner, archiveId).first();
   if (!meta && args.materialize === false) return fail('archive_not_materialized', '归档尚未授权物化；请使用显式物化操作后再下载');
   if (!meta) {
@@ -3204,17 +3281,20 @@ export async function archiveExportV3(db, owner, args = {}) {
     const writer = makeArchiveWriter(db, q, hashText, owner, archiveId);
     try {
       await writer.push('{"document":');
-      await writeArchiveDocument(writer, { db, q, owner, readDoc, decode, hashText, readCheckpointDelta, stateFromComponents, wfamily });
-      await writer.push(`,"format":"noa-archive-v3","revision":${JSON.stringify(revision)}}`);
+      await writeArchiveDocument(writer, { db, q, owner, readDoc, decode, hashText, readCheckpointDelta, stateFromComponents, wfamily,
+        bucket, campaignId, V4_INDEX, v4IndexRange, A2UI_FORMAT });
+      await writer.push(`,"format":"noa-archive-v3","revision":${JSON.stringify(revision)}${campaignId ? `,"campaignId":${JSON.stringify(campaignId)}` : ''}}`);
     } catch (error) {
       await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
       return fail('archive_incomplete', '归档权威记录缺失或损坏，拒绝发布', { reason: String(error?.message ?? error) });
     }
     const closed = await writer.close();
-    const expected = await buildArchiveManifest(db, owner);
+    const expected = await buildArchiveManifest(db, owner, campaignId);
     const endHead = await q(db, 'SELECT version FROM noa_v3_head WHERE owner_id=?', owner).first();
     const endAuthority = await readAuthoritySnapshot(db, owner);
-    if (endHead?.version !== headRow?.version || stableStringify(endAuthority) !== stableStringify(startAuthority)) {
+    const endRevisions = await q(db, scopeRevisionsSql, owner, ...(campaignId ? [campaignId] : [])).all();
+    if (endHead?.version !== headRow?.version || stableStringify(endAuthority) !== stableStringify(startAuthority)
+      || stableStringify(endRevisions.results) !== stableStringify(scopeRevisions.results)) {
       await q(db, 'DELETE FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=?', owner, archiveId).run();
       return fail('export_revision_conflict', '归档期间权威发生变化，请重新导出');
     }
@@ -3237,12 +3317,25 @@ export async function archiveExportV3(db, owner, args = {}) {
   const integrityRow = await q(db, 'SELECT manifest FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).first();
   const integrity = integrityRow ? decode(integrityRow.manifest) : null;
   const pages = Math.max(1, Math.ceil(meta.bytes / pageBytes));
-  const header = { format: 'noa-archive-v3', archiveId, integrity, revision: meta.revision, campaignId: active?.campaignId ?? null, worldlineId: active?.worldlineId ?? null, sha256: meta.sha256, bytes: meta.bytes, pageBytes, pages, materialized: true, downloadReadOnly: true, createdAt: args.at ?? meta.created_at, source: 'v3-authority' };
+  const header = { format: 'noa-archive-v3', archiveId, integrity, revision: meta.revision,
+    campaignId: campaignId ?? active?.campaignId ?? null, scope: campaignId ? 'campaign' : 'full',
+    worldlineId: campaignId ? null : active?.worldlineId ?? null,
+    sha256: meta.sha256, bytes: meta.bytes, pageBytes, pages, materialized: true, downloadReadOnly: true,
+    createdAt: args.at ?? meta.created_at, source: 'v3-authority' };
   if (args.page === undefined && args.cursor === undefined) return ok({ ...header, nextCursor: 0, done: false });
   const page = Number(args.page ?? args.cursor);
   if (!Number.isInteger(page) || page < 0 || page >= pages) return fail('invalid_cursor', '导出页码越界');
-  const start = page * pageBytes;
-  const end = Math.min(meta.bytes, start + pageBytes);
+  const streamed = await readArchiveRange(db, owner, archiveId, meta, page * pageBytes, Math.min(meta.bytes, (page + 1) * pageBytes));
+  if (!streamed.ok) return streamed;
+  const part = streamed.data;
+  return ok({ ...header, page, pageHash: await sha256Bytes(part), base64: btoa(String.fromCharCode(...part)), nextCursor: page + 1 < pages ? page + 1 : null, done: page + 1 >= pages });
+}
+
+/** 有界读取归档字节区间：仅加载覆盖该区间的物理分片并逐一校验分片摘要。 */
+export async function readArchiveRange(db, owner, archiveId, meta, start, end) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end > meta.bytes)
+    return fail('invalid_range', '归档字节区间无效');
+  if (end === start) return ok(new Uint8Array(0));
   const firstChunk = Math.floor(start / meta.chunk_bytes);
   const lastChunk = Math.floor((end - 1) / meta.chunk_bytes);
   const chunkRows = await q(db, 'SELECT ordinal,body,digest FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=? AND ordinal BETWEEN ? AND ? ORDER BY ordinal', owner, archiveId, firstChunk, lastChunk).all();
@@ -3252,8 +3345,55 @@ export async function archiveExportV3(db, owner, args = {}) {
   const full = new Uint8Array(chunkBytes.reduce((n, b) => n + b.length, 0));
   let offset = 0; for (const b of chunkBytes) { full.set(b, offset); offset += b.length; }
   const localStart = start - firstChunk * meta.chunk_bytes;
-  const part = full.subarray(localStart, localStart + (end - start));
-  return ok({ ...header, page, pageHash: await sha256Bytes(part), base64: btoa(String.fromCharCode(...part)), nextCursor: page + 1 < pages ? page + 1 : null, done: page + 1 >= pages });
+  return ok(full.subarray(localStart, localStart + (end - start)));
+}
+
+/** 归档完整性复检：分片摘要 + 全量 SHA-256 + 权威清单 ID 比对。 */
+export async function verifyArchiveIntegrityV3(db, owner, archiveId) {
+  if (!/^ar-[A-Za-z0-9_-]{1,120}$/.test(String(archiveId ?? ''))) return fail('invalid_arguments', '归档 ID 无效');
+  const meta = await q(db, 'SELECT * FROM noa_v3_archive WHERE owner_id=? AND id=?', owner, archiveId).first();
+  if (!meta) return fail('archive_not_found', '归档不存在');
+  const row = await q(db, 'SELECT manifest FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?', owner, archiveId).first();
+  if (!row) return fail('archive_incomplete', '归档完整性清单缺失');
+  const hash = new Sha256Stream();
+  const expectedChunks = Math.ceil(meta.bytes / meta.chunk_bytes);
+  const chunks = await q(db, 'SELECT ordinal,body,digest FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=? ORDER BY ordinal', owner, archiveId).all();
+  if (chunks.results.length !== expectedChunks) return fail('archive_chunk_missing', '归档分片数量不一致', { expected: expectedChunks, actual: chunks.results.length });
+  for (let i = 0; i < chunks.results.length; i++) {
+    const c = chunks.results[i];
+    if (c.ordinal !== i || hashText(c.body) !== c.digest) return fail('archive_chunk_corrupt', '归档分片损坏', { ordinal: i });
+    hash.update(Uint8Array.from(atob(c.body), ch => ch.charCodeAt(0)));
+  }
+  const sha256 = hash.digest();
+  const integrity = decode(row.manifest);
+  return ok({ archiveId, sha256, bytes: meta.bytes, chunks: expectedChunks, valid: sha256 === meta.sha256 && integrity?.valid === true,
+    integrity, matchedHeader: sha256 === meta.sha256, revision: meta.revision, createdAt: meta.created_at });
+}
+
+/** 存储管理只读概览：D1 有界计数、权威状态、R2 A2UI 资产摘要状态。 */
+export async function storageStatusV3(db, owner, bucket = null) {
+  const authority = await readAuthoritySnapshot(db, owner);
+  const head = await q(db, 'SELECT generation,version FROM noa_v3_head WHERE owner_id=?', owner).first();
+  const counts = {};
+  for (const table of ['noa_v3_revision', 'noa_v3_doc', 'noa_v3_doc_chunk', 'noa_v3_event', 'noa_v3_tx', 'noa_v3_rng', 'noa_v3_index', 'noa_v3_checkpoint', 'noa_v3_archive', 'noa_v3_archive_chunk']) {
+    const row = await q(db, `SELECT count(*) n FROM ${table} WHERE owner_id=?`, owner).first();
+    counts[table] = Number(row?.n ?? 0);
+  }
+  const [from, to] = ['', '\uffff'];
+  const assetRows = await q(db, `SELECT key,value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key>=? AND key<? AND json_extract(value,'$.format')=? ORDER BY key LIMIT 201`,
+    owner, V4_INDEX.uiAsset, from, to, A2UI_FORMAT).all();
+  let r2Verified = 0, r2Missing = 0;
+  for (const row of assetRows.results.slice(0, 200)) {
+    if (!bucket) { r2Missing++; continue; }
+    const asset = decode(row.value);
+    try {
+      const obj = await bucket.get(asset.objectKey);
+      if (obj && hashText(await obj.text()) === asset.digest) r2Verified++;
+      else r2Missing++;
+    } catch { r2Missing++; }
+  }
+  return { source: 'v5-authority', authority: authority?.target ?? null, frozen: Number(authority?.frozen ?? 0) === 1,
+    head, counts, r2: { configured: Boolean(bucket), assetCount: Math.min(assetRows.results.length, 200), truncated: assetRows.results.length > 200, verified: r2Verified, missing: r2Missing } };
 }
 
 /** 归档重新导入：只接受完整归档 JSON，校验总哈希后走 V3 全量迁移。 */
@@ -3263,8 +3403,11 @@ export async function archiveImportV3(db, owner, archive, authoritySnapshot = nu
   const campaignId = archive.campaignId ?? archive.document.active?.campaignId ?? 'global';
   const worldlineId = archive.worldlineId ?? archive.document.active?.worldlineId ?? 'global';
   const key = `archive:${campaignId}:${worldlineId}:${idem}`;
-  const text = stableStringify({ format: archive.format, revision: archive.revision ?? null, document: archive.document });
-  const archiveHash = await sha256Bytes(new TextEncoder().encode(text));
+  const { sha256: ignoredSha, format, revision, document, ...rest } = archive;
+  const canonical = stableStringify({ format, revision: revision ?? null, document, ...rest });
+  const legacy = stableStringify({ format, revision: revision ?? null, document });
+  const archiveHash = await sha256Bytes(new TextEncoder().encode(canonical));
+  const legacyHash = canonical === legacy ? archiveHash : await sha256Bytes(new TextEncoder().encode(legacy));
   const prior = await q(db, 'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?', owner, 'archive.import', key).first();
   if (prior) {
     const stored = decode(prior.value);
@@ -3272,13 +3415,30 @@ export async function archiveImportV3(db, owner, archive, authoritySnapshot = nu
     return ok({ ...stored.result, duplicate: true, archiveHash });
   }
   if (await hasV3(db, owner)) return fail('authority_v3_active', 'V3 权威已激活，归档导入不得覆盖现有权威');
-  if (archiveHash !== archive.sha256) return fail('archive_hash_mismatch', '归档总哈希不一致');
+  if (archive.sha256 !== archiveHash && archive.sha256 !== legacyHash) return fail('archive_hash_mismatch', '归档总哈希不一致');
   // Disaster-recovery import always publishes a frozen authority. No ordinary
   // archive tool can unfreeze; unfreezeAuthority remains a separate control.
-  return promoteV3AndActivate(db, owner, archive.document, {
+  const promoted = await promoteV3AndActivate(db, owner, archive.document, {
     source: 'archive-import', frozen: 1,
     receipt: { kind: 'archive.import', key, value: { archiveHash, idempotencyKey: idem } }
   });
+  if (promoted.ok) {
+    const statements = [];
+    if (Array.isArray(archive.document.rng)) {
+      for (const row of archive.document.rng) {
+        const { receiptId, eventId, consumed, ...body } = row;
+        statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_rng VALUES (?,?,?,?,?)', owner, receiptId, eventId ?? null, Number(consumed ?? 0), encode(body)));
+      }
+    }
+    const defs = [...(archive.document.actions ?? []), ...(archive.document.a2ui?.active ?? []), ...(archive.document.a2ui?.assets ?? [])];
+    for (const entry of defs) {
+      if (!entry?.kind || !entry?.key || !entry?.value) continue;
+      const { template: ignoredTemplate, ...value } = entry.value;
+      statements.push(q(db, 'INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)', owner, entry.kind, entry.key, encode(value)));
+    }
+    if (statements.length) await db.batch(statements);
+  }
+  return promoted;
 }
 
 /** V3 记忆写入适配器：只写组件/文档/索引与回执，不加载历史，也不改 V2。 */

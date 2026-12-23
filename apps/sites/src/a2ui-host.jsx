@@ -78,6 +78,14 @@ export const unwrap=reply=>{
   return r.data??r;
 };
 const call=(app,name,args)=>app.callServerTool({name,arguments:args}).then(unwrap);
+// Owner-protected operational API. Never inflates maxBytes: export reads are
+// bounded by server-side chunk/page limits and carried by explicit cursors.
+const adminApi=async input=>{
+  const res=await fetch('/api/admin',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify(input)});
+  const body=await res.json().catch(()=>null);
+  if(!res.ok||body?.code){const e=Error(body?.error??body?.message??'管理 API 请求失败');e.code=body?.code??'http_'+res.status;throw e;}
+  return body;
+};
 
 const errText=e=>String(e?.message??e??'未知错误');
 const one=v=>Array.isArray(v)?v[0]:v;
@@ -958,11 +966,13 @@ function LibraryPage({app,scope,data}){
 // ---------------------------------------------------------------------------
 const ADMIN_MODULES=Object.freeze([
   {id:'world',label:'世界管理',icon:'◈'},
+  {id:'settings',label:'设定管理',icon:'▤'},
   {id:'assets',label:'资产管理',icon:'▣'},
   {id:'a2ui',label:'A2UI 注册',icon:'✦'},
   {id:'actions',label:'Action 管理',icon:'⚡'},
   {id:'director',label:'导演规则',icon:'◎'},
   {id:'data',label:'数据管理',icon:'⛁'},
+  {id:'storage',label:'存储管理',icon:'⛃'},
   {id:'diag',label:'系统诊断',icon:'✚'}
 ]);
 const EXAMPLE_TEMPLATE={
@@ -998,6 +1008,9 @@ function AdminPage({app,scope}){
   const [preview,setPreview]=useState(null);
   const [pending,setPending]=useState(null);
   const [actionDetail,setActionDetail]=useState(null);
+  const [receipts,setReceipts]=useState(null);
+  const [settingDetail,setSettingDetail]=useState(null);
+  const [storageResult,setStorageResult]=useState(null);
   const [diag,setDiag]=useState(null);
   const [devMode,setDevMode]=useState(false);
   const runtime=useTemplateRuntime(app,scope,setNotice);
@@ -1036,10 +1049,26 @@ function AdminPage({app,scope}){
     }catch(e){if(alive.current)setError('加载更多世界失败：'+errText(e));}
     finally{busy.current=false;}
   }
+  async function loadMoreSettings(){
+    const cur=data?.kind==='settings'?data:null;
+    if(!cur?.docs?.nextCursor||busy.current||!alive.current)return;
+    busy.current=true;setError('');
+    try{
+      const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'listSettingDocuments',viewer:'gm',limit:20,cursor:cur.docs.nextCursor});
+      if(!alive.current)return;
+      setData(x=>{
+        if(x?.kind!=='settings')return x;
+        const seen=new Set(x.docs.items.map(d=>d.documentId));
+        const incoming=(Array.isArray(r.items)?r.items:[]).filter(d=>!seen.has(d.documentId));
+        return {...x,docs:{items:[...x.docs.items,...incoming],nextCursor:r.nextCursor??null,complete:r.complete!==false,limit:20}};
+      });
+    }catch(e){if(alive.current)setError('加载更多设定文档失败：'+errText(e));}
+    finally{busy.current=false;}
+  }
   async function loadModule(id){
     const gen=++generation.current;
     if(id==='world'){await loadWorld();return;}
-    setLoading(true);setError('');setPreview(null);setActionDetail(null);
+    setLoading(true);setError('');setPreview(null);setActionDetail(null);setReceipts(null);setSettingDetail(null);setStorageResult(null);
     try{
       if(id==='assets'||id==='a2ui'||id==='director'){
         const r=await manage('listA2uiVersions');
@@ -1049,10 +1078,28 @@ function AdminPage({app,scope}){
         const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'listActions'});
         if(!alive.current||gen!==generation.current)return;
         setData({kind:'actions',items:Array.isArray(r.items)?r.items:[],prev:null});
+      }else if(id==='settings'){
+        const stepErrors=[];
+        const safe=async(label,fn)=>{try{return await fn();}catch(e){stepErrors.push(label+'：'+errText(e));return null;}};
+        const docs=await safe('设定目录',()=>call(app,'worldline_manage',{campaignId:scope.campaignId,op:'listSettingDocuments',viewer:'gm',limit:20}));
+        const tpls=await safe('模板目录',()=>call(app,'worldline_manage',{campaignId:scope.campaignId,op:'listTemplates'}));
+        if(!alive.current||gen!==generation.current)return;
+        if(!docs&&!tpls){setError(stepErrors.join('；')||'设定管理读取失败');setLoading(false);return;}
+        setData({kind:'settings',docs:docs?{items:Array.isArray(docs.items)?docs.items:[],nextCursor:docs.nextCursor??null,complete:docs.complete!==false,limit:docs.page?.limit??20}:{items:[],nextCursor:null,complete:true,limit:20},
+          templates:Array.isArray(tpls?.items)?tpls.items:[],stepErrors});
+        if(stepErrors.length)setError('部分设定数据未加载：'+stepErrors.join('；'));
       }else if(id==='data'){
         const r=await call(app,'session_bootstrap',{...scope,includeA2ui:true,resume:true});
         if(!alive.current||gen!==generation.current)return;
         setData({kind:'data',boot:r});
+      }else if(id==='storage'){
+        const stepErrors=[];
+        const safe=async(label,fn)=>{try{return await fn();}catch(e){stepErrors.push(label+'：'+errText(e));return null;}};
+        const status=await safe('存储状态',()=>adminApi({action:'storage_status'}));
+        const catalog=await safe('Campaign 目录',()=>adminApi({action:'export_catalog'}));
+        if(!alive.current||gen!==generation.current)return;
+        setData({kind:'storage',status,catalog:catalog?.campaigns??[],stepErrors});
+        if(stepErrors.length)setError('部分存储信息未加载：'+stepErrors.join('；'));
       }else{
         let health=null;
         try{const res=await fetch('/api/health',{credentials:'same-origin',headers:{accept:'application/json'}});if(res.ok)health=await res.json();}catch{/* health is optional in synthetic hosts */}
@@ -1074,6 +1121,59 @@ function AdminPage({app,scope}){
   const askConfirm=(title,detail,run)=>setPending({title,detail,run});
   const remembered=ctx=>setDrafts(d=>({...d,...ctx}));
 
+  // Setting documents are read in bounded segments (meta → fields → path/value)
+  // and written back with CAS. Segment edit materializes the current content
+  // through the same paged reader, replaces one JSON Pointer target and saves.
+  const fetchSettingNode=async(documentId,path,cursor)=>{
+    const args={campaignId:scope.campaignId,op:'readSettingDocument',documentId,viewer:'gm',view:'value',path};
+    if(cursor!==undefined&&cursor!==null)args.cursor=cursor;
+    return call(app,'worldline_manage',args);
+  };
+  const readSettingNode=async(documentId,path,first)=>{
+    const d=first??await fetchSettingNode(documentId,path);
+    if(d?.found===false)return undefined;
+    if(d.type==='string'){
+      let text=d.value??'',next=d.slice?.nextCursor??null;
+      while(next){const p=await fetchSettingNode(documentId,path,next);text+=p.value??'';next=p.slice?.nextCursor??null;}
+      return text;
+    }
+    if(d.type!=='object'&&d.type!=='array')return d.value??null;
+    const entries=[...(d.fields??d.entries??[])];
+    let next=d.nextCursor??null;
+    while(next){const p=await fetchSettingNode(documentId,path,next);entries.push(...(p.fields??p.entries??[]));next=p.nextCursor??null;}
+    if(d.type==='array'){const arr=[];for(const e of entries)arr[Number(e.index)]=await readSettingNode(documentId,e.path);return arr;}
+    const obj={};for(const e of entries)obj[e.key]=await readSettingNode(documentId,e.path);return obj;
+  };
+  const saveSettingSegment=async ctx=>{
+    const documentId=String(ctx.documentId??'').trim(),path=String(ctx.segmentPath??'').trim(),raw=String(ctx.segmentValue??'').trim();
+    if(!documentId)throw Error('需要设定文档 ID');
+    if(!path.startsWith('/'))throw Error('分段路径必须以 / 开头（JSON Pointer）');
+    let value;try{value=JSON.parse(raw);}catch(e){throw Error('分段值必须是合法 JSON');}
+    const meta=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'readSettingDocument',documentId,viewer:'gm',view:'meta'});
+    const expected=String(ctx.expectedRevision??'').trim();
+    const rev=expected===''?Number(meta.revision):Number(expected);
+    if(!Number.isSafeInteger(rev)||rev<0)throw Error('expectedRevision 必须为非负整数');
+    const content=(await readSettingNode(documentId,''))??{};
+    if(typeof content!=='object'||content===null)throw Error('设定正文不是对象或数组，无法分段编辑');
+    const tokens=path.split('/').slice(1).map(s=>s.replace(/~1/g,'/').replace(/~0/g,'~'));
+    let target=content;
+    for(let i=0;i<tokens.length-1;i++){
+      const k=tokens[i];
+      if(!target||typeof target!=='object'||!(k in target))throw Error('分段路径不存在：'+path);
+      target=target[k];
+    }
+    const last=tokens[tokens.length-1];
+    if(Array.isArray(target)){
+      const idx=Number(last);
+      if(!Number.isInteger(idx)||idx<0||idx>=target.length)throw Error('数组分段下标越界：'+path);
+      target[idx]=value;
+    }else{
+      if(!target||typeof target!=='object'||!(last in target))throw Error('分段路径不存在：'+path);
+      target[last]=value;
+    }
+    const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'saveSettingDocument',documentId,expectedRevision:rev,document:{title:meta.title,kind:meta.kind,visibility:meta.visibility,content}});
+    if(alive.current){setError('');setNotice('分段已保存 '+path+' · r'+String(r.revision));await loadModule('settings');}
+  };
   function parseTemplate(raw){
     let t;
     try{t=JSON.parse(String(raw??''));}catch(e){throw Error('模板 JSON 解析失败：'+errText(e));}
@@ -1148,6 +1248,107 @@ function AdminPage({app,scope}){
       }
       if(d.detail)blocks.push(ui.cardWith({icon:'▤',title:String(d.detail.label??'详情'),blocks:[{type:'fallback',value:humanize(d.detail.data??{})}]}));
       blocks.push({type:'row',blocks:[ui.button('刷新世界管理',runModuleAction(()=>{}),{variant:'borderless'})]});
+    }
+    if(module==='settings'&&d?.kind==='settings'){
+      const docs=d.docs?.items??[],tpls=d.templates??[];
+      blocks.push({type:'fallback',value:{设定文档:String(docs.length)+(d.docs?.complete===false?'（还有更多）':''),世界线模板:String(tpls.length),读取策略:'目录分页 + 字段发现 + 路径分段读取，不放大 maxBytes'}});
+      for(const doc of docs){
+        const did=doc.documentId??doc.id;
+        const kids=[ui.button('字段发现（meta）',guard(async()=>{
+          const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'readSettingDocument',documentId:did,viewer:'gm',view:'meta'});
+          if(alive.current)setSettingDetail({label:did,view:'meta',data:r});
+        }),{variant:'default'})];
+        const fields=Array.isArray(settingDetail?.data?.fields)?settingDetail.data.fields:[];
+        if(settingDetail?.label===did&&fields.length){
+          for(const f of fields.slice(0,12))kids.push(ui.button('读取片段 '+String(f.path??f.key),guard(async()=>{
+            const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'readSettingDocument',documentId:did,viewer:'gm',view:'value',path:f.path});
+            if(alive.current)setSettingDetail({label:did,view:'value',path:f.path,data:r});
+          }),{variant:'borderless'}));
+        }
+        blocks.push(ui.cardWith({icon:'▤',title:String(doc.title??did),subtitle:'ID '+String(did)+' · '+String(doc.kind??'设定')+' · '+(doc.visibility==='gm'?'仅 GM':'公开')+' · r'+String(doc.revision??'—'),badge:'设定',tone:'silver',blocks:[ui.row(kids)]}));
+      }
+      if(d.docs?.nextCursor)blocks.push({type:'row',blocks:[ui.button('加载更多设定文档',()=>loadMoreSettings(),{variant:'default'})]});
+      if(!docs.length)blocks.push({type:'empty',title:'尚无设定文档',detail:'通过设定编辑表单按 CAS 版本创建。',glyph:'▤'});
+      if(settingDetail)blocks.push(ui.cardWith({icon:'⌁',title:'设定分段读取 · '+settingDetail.label+' ('+settingDetail.view+')',blocks:[{type:'fallback',value:humanize(settingDetail.data??{})}]}));
+      for(const t of tpls.slice(0,20))blocks.push(ui.cardWith({icon:'◈',title:String(t.title??t.templateId),subtitle:'模板 '+String(t.templateId)+' · r'+String(t.revision??'—'),badge:'模板',tone:'violet',blocks:[ui.row([ui.button('读取模板',guard(async()=>{
+        const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'readTemplate',templateId:t.templateId});
+        if(alive.current)setSettingDetail({label:String(t.templateId),view:'template',data:r});
+      }),{variant:'borderless'})])]}));
+      blocks.push({type:'form',icon:'✎',title:'设定文档 CAS 编辑',subtitle:'按 expectedRevision 创建新版本；需提供完整 document（title/kind/visibility/content）。',badge:'worldline_manage',fields:[
+        {kind:'input',key:'documentId',label:'设定 ID',placeholder:'例如 setting.world-overview'},
+        {kind:'input',key:'expectedRevision',label:'期望 revision（创建填 0）',placeholder:'0'},
+        {kind:'input',key:'documentJson',label:'设定文档 JSON',long:true,value:'{"title":"设定标题","kind":"worldBible","visibility":"public","content":{}}'}
+      ],actions:[{label:'保存设定文档',variant:'primary',onClick:guard(async ctx=>{
+        const doc=parseTemplate(ctx.documentJson);
+        const rev=Number(ctx.expectedRevision);
+        if(!Number.isSafeInteger(rev)||rev<0)throw Error('expectedRevision 必须为非负整数');
+        const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'saveSettingDocument',documentId:ctx.documentId,expectedRevision:rev,document:doc});
+        if(alive.current){setError('');setNotice('设定文档已保存 · r'+String(r.revision));await loadModule('settings');}
+      })}]});
+      blocks.push({type:'form',icon:'✎',title:'分段编辑（JSON Pointer）',subtitle:'分段读取当前正文 → 仅替换指定分段 → 按 expectedRevision CAS 保存；大字段独立读取。',badge:'分段编辑',fields:[
+        {kind:'input',key:'documentId',label:'设定 ID',placeholder:'例如 setting.lore'},
+        {kind:'input',key:'segmentPath',label:'分段路径',placeholder:'/overview'},
+        {kind:'input',key:'expectedRevision',label:'期望 revision（留空取当前）',placeholder:'自动读取'},
+        {kind:'input',key:'segmentValue',label:'分段新值（JSON）',long:true,placeholder:'"新的分段内容"'}
+      ],actions:[{label:'保存分段修改',variant:'primary',onClick:guard(saveSettingSegment)}]});
+      blocks.push({type:'form',icon:'◈',title:'模板 CAS 编辑',subtitle:'按 expectedRevision 创建或更新世界线模板（title / initial）。',badge:'worldline_manage',fields:[
+        {kind:'input',key:'templateId',label:'模板 ID',placeholder:'例如 tpl.opening'},
+        {kind:'input',key:'expectedRevision',label:'期望 revision（创建填 0）',placeholder:'0'},
+        {kind:'input',key:'templateJson',label:'模板 JSON',long:true,value:'{"title":"开局模板","initial":{"actors":{},"factions":{},"spaces":{},"noa":{},"clocks":{},"schedules":{}}}'}
+      ],actions:[{label:'保存模板',variant:'primary',onClick:guard(async ctx=>{
+        const tpl=parseTemplate(ctx.templateJson);
+        const rev=Number(ctx.expectedRevision);
+        if(!Number.isSafeInteger(rev)||rev<0)throw Error('expectedRevision 必须为非负整数');
+        const r=await call(app,'worldline_manage',{campaignId:scope.campaignId,op:'saveTemplate',templateId:ctx.templateId,expectedRevision:rev,template:{...tpl,templateId:ctx.templateId}});
+        if(alive.current){setError('');setNotice('模板已保存 · r'+String(r.revision));await loadModule('settings');}
+      })}]});
+    }
+    if(module==='storage'&&d?.kind==='storage'){
+      const st=d.status??{},r2=st.r2??{},counts=st.counts??{};
+      blocks.push({type:'fallback',value:{权威:st.authority??'—',冻结:st.frozen?'是':'否',Head版本:String(st.head?.version??'—'),D1文档:String(counts.noa_v3_doc??0),历史事件:String(counts.noa_v3_event??0),事务回执:String(counts.noa_v3_tx??0),RNG记录:String(counts.noa_v3_rng??0),归档分片:String(counts.noa_v3_archive_chunk??0),R2配置:r2.configured?'已配置':'未配置',R2资产:String(r2.assetCount??0),R2摘要通过:String(r2.verified??0),R2缺失:String(r2.missing??0)}});
+      const catalog=d.catalog??[];
+      const archiveId=storageResult?.archiveId??'ar-admin-full-'+String(scope.campaignId);
+      const campaignId=storageResult?.campaignId??scope.campaignId;
+      blocks.push({type:'form',icon:'⛃',title:'受保护归档导出',subtitle:'仅所有者管理 API；服务端分页、流式下载与断点续传，SHA-256 完整性校验，不新增 MCP 工具。',badge:'/api/admin',fields:[
+        {kind:'input',key:'archiveId',label:'归档 ID',value:archiveId},
+        {kind:'select',key:'scope',label:'导出范围',options:[{label:'全量存档',value:'full'},{label:'单 Campaign 存档',value:'campaign'}],value:storageResult?.scope??'campaign'},
+        {kind:'select',key:'campaignId',label:'Campaign',options:catalog.length?catalog.map(c=>({label:String(c.title??c.id),value:String(c.id)})):[{label:String(campaignId),value:String(campaignId)}],value:campaignId},
+        {kind:'input',key:'page',label:'续传页码（留空物化/读取首页）',placeholder:'0'}
+      ],actions:[
+        {label:'物化归档',variant:'primary',onClick:guard(async ctx=>{
+          const action=ctx.scope==='full'?'backup':'export';
+          const args={action,archiveId:ctx.archiveId,...(ctx.scope==='campaign'?{campaignId:ctx.campaignId}:{})};
+          const r=await adminApi(args);
+          if(alive.current){setStorageResult({...r,archiveId:ctx.archiveId,campaignId:ctx.campaignId,scope:ctx.scope});setError('');setNotice('归档已物化 · '+shortDigest(r.sha256)+' · '+String(r.pages)+' 页');await loadModule('storage');}
+        })},
+        {label:'分页下载 / 断点续传',variant:'default',onClick:guard(async ctx=>{
+          const action=ctx.scope==='full'?'backup':'export';
+          const page=String(ctx.page??'').trim();
+          const args={action,archiveId:ctx.archiveId,materialize:false,...(ctx.scope==='campaign'?{campaignId:ctx.campaignId}:{}),...(page!==''?{page:Number(page)}:{})};
+          const r=await adminApi(args);
+          if(alive.current){setStorageResult({...r,archiveId:ctx.archiveId,campaignId:ctx.campaignId,scope:ctx.scope});setError('');setNotice('分页 '+(r.page??0)+'/'+String(Math.max(0,(r.pages??1)-1))+' · 页摘要 '+shortDigest(r.pageHash));}
+        })},
+        {label:'校验归档完整性',variant:'default',onClick:guard(async ctx=>{
+          const r=await adminApi({action:'archive_verify',archiveId:ctx.archiveId});
+          if(alive.current){setStorageResult(x=>({...(x??{}),archiveId:ctx.archiveId,verify:r}));setError('');setNotice(r.valid?'完整性校验通过 · SHA-256 '+shortDigest(r.sha256):'完整性校验失败');}
+        })}
+      ]});
+      if(storageResult){
+        const v=storageResult.verify;
+        blocks.push(ui.cardWith({icon:'✓',title:'归档结果 · '+String(storageResult.archiveId),subtitle:'SHA-256 '+String(storageResult.sha256??v?.sha256??'—')+' · 字节 '+String(storageResult.bytes??v?.bytes??'—'),badge:storageResult.done?'已完成':(v?.valid?'已校验':'分页'),tone:'silver',blocks:[
+          {type:'fallback',value:{页数:String(storageResult.pages??'—'),当前页:String(storageResult.page??'—'),下一页:String(storageResult.nextCursor??'—'),完整性:String(v?.valid??storageResult.integrity?.valid??'—'),范围:String(storageResult.scope??'—'),Campaign:String(storageResult.campaignId??'—')}},
+          ui.row([
+            ui.button('流式下载（Range 可续传）',()=>{
+              const a=document.createElement('a');a.href='/api/admin/backup?archiveId='+encodeURIComponent(storageResult.archiveId);a.rel='noopener';a.download=storageResult.archiveId+'.json';a.click();
+            },{variant:'borderless'}),
+            ...(storageResult.nextCursor!==null&&storageResult.nextCursor!==undefined?[ui.button('继续下一页',()=>guard(async()=>{
+              const action=storageResult.scope==='full'?'backup':'export';
+              const r=await adminApi({action,archiveId:storageResult.archiveId,materialize:false,page:storageResult.nextCursor,...(storageResult.scope==='campaign'?{campaignId:storageResult.campaignId}:{})});
+              if(alive.current){setStorageResult({...r,archiveId:storageResult.archiveId,campaignId:storageResult.campaignId,scope:storageResult.scope});setNotice('续传页 '+r.page+' · '+shortDigest(r.pageHash));}
+            })(),{variant:'default'})]:[])
+          ])
+        ]}));
+      }
     }
     if(module==='assets'&&d?.kind==='assets'){
       const versions=d.versions??[];
@@ -1226,6 +1427,12 @@ function AdminPage({app,scope}){
             const r=await call(app,'action_manage',{campaignId:scope.campaignId,op:'readAction',actionId:it.actionId});
             if(alive.current)setActionDetail({actionId:it.actionId,data:r});
           }),{variant:'default'}),
+          ui.button('Program / Config',guard(async()=>{
+            const cat=await adminApi({action:'export_actions'});
+            const r=await adminApi({action:'export_actions',campaignId:scope.campaignId,anchor:cat.anchor});
+            const items=Array.isArray(r.items)?r.items:[];
+            if(alive.current)setActionDetail({actionId:it.actionId,programConfig:items.filter(x=>String(x.key??'').includes(it.actionId)||String(x.value?.actionId??'')===it.actionId||String(x.value?.programId??'')===it.actionId),exportMeta:{anchor:cat.anchor,totalCounts:cat.totalCounts,truncated:r.truncated}});
+          }),{variant:'default'}),
           ui.button(it.enabled?'停用 '+it.actionId:'启用 '+it.actionId,()=>askConfirm((it.enabled?'停用 ':'启用 ')+it.actionId,'将通过 Action 管理切换启用状态（按当前定义 revision 校验）。',guard(async()=>{
             await call(app,'action_manage',{campaignId:scope.campaignId,op:it.enabled?'disableAction':'enableAction',actionId:it.actionId,expectedRevision:it.revision});
             if(alive.current){setError('');setNotice((it.enabled?'已停用 ':'已启用 ')+it.actionId);await loadModule('actions');}
@@ -1233,7 +1440,24 @@ function AdminPage({app,scope}){
         ];
         blocks.push(ui.cardWith({icon:'⚡',title:String(it.actionId),subtitle:'定义 revision '+String(it.revision??'—')+' · 页面 '+String(it.surface??'未绑定'),badge:it.enabled?'启用中':'已停用',tone:it.enabled?'success':'silver',blocks:[ui.row(row)]}));
       }
-      if(actionDetail)blocks.push(ui.cardWith({icon:'▤',title:'Action 配置 · '+actionDetail.actionId,blocks:[{type:'fallback',value:humanize(actionDetail.data?.record??actionDetail.data??{})}]}));
+      blocks.push({type:'row',blocks:[ui.button('读取近期事务回执',guard(async()=>{
+        const r=await call(app,'event_receipt',{...scope,limit:10});
+        if(alive.current)setReceipts(r);
+      }),{variant:'borderless'})]});
+      if(receipts){
+        const list=Array.isArray(receipts.items)?receipts.items:[];
+        blocks.push(ui.cardWith({icon:'⛁',title:'事务回执（有界 10 条）',subtitle:'游标 '+String(receipts.nextCursor??'结束'),badge:'event_receipt',tone:'silver',blocks:[
+          {type:'table',caption:'事务回执',columns:['回执 ID','操作','版本'],rows:list.map(x=>[String(x.id??x.receiptId??'—'),String(x.op??x.receipt?.op??'—'),String(x.appliedRevision??x.revision??'—')])},
+          ...(receipts.nextCursor!==undefined&&receipts.nextCursor!==null?[ui.button('下一页回执',guard(async()=>{
+            const r=await call(app,'event_receipt',{...scope,limit:10,cursor:receipts.nextCursor});
+            if(alive.current)setReceipts(r);
+          }),{variant:'default'})]:[])
+        ]}));
+      }
+      if(actionDetail)blocks.push(ui.cardWith({icon:'▤',title:'Action 详情 · '+actionDetail.actionId,
+        subtitle:actionDetail.programConfig?'Program / Config 受控导出（每页 16 条）':'配置与启用状态',blocks:[
+        {type:'fallback',value:humanize(actionDetail.programConfig?{导出锚点:actionDetail.exportMeta?.anchor,截断:actionDetail.exportMeta?.truncated,条目:actionDetail.programConfig}:actionDetail.data?.record??actionDetail.data??{})}
+      ]}));
     }
     if(module==='director'&&d?.kind==='director'){
       const active=d.active??[],match=d.prev??null;

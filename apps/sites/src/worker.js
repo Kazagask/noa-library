@@ -1,6 +1,6 @@
 import './shared-hash.ts';
 import { createMcpHandler, ProtocolError, Server } from '@modelcontextprotocol/server';
-import { fail } from '../../../packages/core/shared.ts';
+import { fail, hashText } from '../../../packages/core/shared.ts';
 import { a2uiWebPage } from './a2ui-web-page.js';
 import { tools, verifyToolArguments, isOwnerOnlyCall, isWriteCall } from './tools.js';
 import { RETIRED_ROUTES, adminActionRule } from './authority-matrix.js';
@@ -8,7 +8,7 @@ import {
   readAuthoritySnapshot, bootstrapV3, stateReadV3, memoryRecallV3, memoryRecordV3, eventReceiptV3,
   actionManageV3, actionQueryV3, actionExecuteV3, a2uiManageV3, directorQueryV3, uiViewV3,
   worldlineManageToolV3, personaLoadV3, personaUpdateV3, campaignListV3,
-  archiveExportV3, exportCampaignV3, exportActionDefinitionsV4
+  archiveExportV3, exportCampaignV3, exportActionDefinitionsV4, verifyArchiveIntegrityV3, storageStatusV3
 } from './storage-v3.js';
 import { MCP_APP_SERVER_CAPABILITIES, decorateMcpAppTools, listMcpAppResources, readMcpAppResource } from './mcp-apps.js';
 import { resolveAuth, bearerUnauthorized, authGateResponse } from './auth.js';
@@ -197,26 +197,99 @@ async function adminApi(env, owner, request) {
     return json({ error: 'V5 是唯一在线权威，旧权威导出路径已退役', code: 'v3_governance_not_adapted' }, 409);
   if (input.action === 'backup' && Number(snapshot.frozen) === 1)
     return json({ error: '权威已冻结，归档仅允许只读下载', code: 'authority_frozen' }, 409);
+  const bucket = env.NOA_ASSETS ?? null;
   let result;
   if (input.action === 'export_catalog') {
     result = await campaignListV3(env.DB, owner);
     if (result.ok) return json({ ...result.data, source: 'v5-authority' });
+  } else if (input.action === 'storage_status') {
+    return json(await storageStatusV3(env.DB, owner, bucket));
+  } else if (input.action === 'archive_verify') {
+    result = await verifyArchiveIntegrityV3(env.DB, owner, input.archiveId);
+    if (result.ok) return json(result.data);
   } else if (input.action === 'export_actions') {
     result = await exportActionDefinitionsV4(env.DB, owner, input);
     if (result.ok) return json(result.data);
   } else if (input.action === 'export') {
-    const campaignId = input.campaignId ?? (await campaignListV3(env.DB, owner)).data?.active?.campaignId;
-    result = await exportCampaignV3(env.DB, owner, campaignId);
-    if (result.ok) return json(result.data);
+    if (input.archiveId !== undefined || input.page !== undefined || input.cursor !== undefined) {
+      const campaignId = input.campaignId ?? (await campaignListV3(env.DB, owner)).data?.active?.campaignId;
+      const page = input.page ?? input.cursor;
+      const id = input.archiveId;
+      if (id !== undefined && (typeof id !== 'string' || !/^ar-[A-Za-z0-9_-]{1,120}$/.test(id))) return json({ error: '归档 ID 无效', code: 'invalid_arguments' }, 400);
+      if (page !== undefined && (!Number.isSafeInteger(page) || page < 0 || !id)) return json({ error: '归档页码或 ID 无效', code: 'invalid_arguments' }, 400);
+      result = await archiveExportV3(env.DB, owner, { campaignId, archiveId: id, pageBytes: input.pageBytes ?? 48000,
+        ...(page !== undefined ? { page, materialize: false } : { materialize: input.materialize !== false }) }, bucket);
+      if (result.ok) return json({ ...result.data, source: 'v5-authority', version: 3 });
+    } else {
+      const campaignId = input.campaignId ?? (await campaignListV3(env.DB, owner)).data?.active?.campaignId;
+      result = await exportCampaignV3(env.DB, owner, campaignId, bucket);
+      if (result.ok) return json(result.data);
+    }
   } else {
-    const page = input.page;
+    const page = input.page ?? input.cursor;
     const id = input.archiveId;
     if (id !== undefined && (typeof id !== 'string' || !/^ar-[A-Za-z0-9_-]{1,120}$/.test(id))) return json({ error: '归档 ID 无效', code: 'invalid_arguments' }, 400);
     if (page !== undefined && (!Number.isSafeInteger(page) || page < 0 || !id)) return json({ error: '归档页码或 ID 无效', code: 'invalid_arguments' }, 400);
-    result = await archiveExportV3(env.DB, owner, { archiveId: id, pageBytes: 48000, ...(page !== undefined ? { page, materialize: false } : { materialize: input.materialize !== false }) });
+    result = await archiveExportV3(env.DB, owner, { archiveId: id, pageBytes: input.pageBytes ?? 48000,
+      ...(page !== undefined ? { page, materialize: false } : { materialize: input.materialize !== false }) }, bucket);
     if (result.ok) return json({ ...result.data, source: 'v5-authority', version: 3 });
   }
   return json({ error: result.message, code: result.code, details: result.details }, result.code === 'campaign_not_found' ? 404 : result.code === 'invalid_arguments' ? 400 : 409);
+}
+
+/** Protected streaming download: bounded physical chunks + HTTP Range resume. */
+async function archiveStreamApi(env, owner, request, url) {
+  if (!ownerIdentity(env, owner)) return json({ error: '管理操作需要所有者身份', code: 'permission_denied' }, 403);
+  const snapshot = await readAuthoritySnapshot(env.DB, owner);
+  if (!snapshot || snapshot.target !== 'v3')
+    return json({ error: 'V5 是唯一在线权威，旧权威导出路径已退役', code: 'v3_governance_not_adapted' }, 409);
+  const archiveId = url.searchParams.get('archiveId');
+  if (!archiveId || !/^ar-[A-Za-z0-9_-]{1,120}$/.test(archiveId)) return json({ error: '归档 ID 无效', code: 'invalid_arguments' }, 400);
+  const meta = await env.DB.prepare('SELECT * FROM noa_v3_archive WHERE owner_id=? AND id=?').bind(owner, archiveId).first();
+  if (!meta) return json({ error: '归档不存在', code: 'archive_not_found' }, 404);
+  const integrity = await env.DB.prepare('SELECT manifest FROM noa_v3_archive_integrity WHERE owner_id=? AND archive_id=?').bind(owner, archiveId).first();
+  const rangeHeader = request.headers.get('range');
+  let start = 0, end = meta.bytes - 1, partial = false;
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${meta.bytes}` } });
+    start = match[1] ? Number(match[1]) : meta.bytes - Number(match[2]);
+    end = match[2] ? Math.min(meta.bytes - 1, Number(match[2])) : meta.bytes - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= meta.bytes)
+      return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${meta.bytes}` } });
+    partial = true;
+  }
+  const firstChunk = Math.floor(start / meta.chunk_bytes);
+  const lastChunk = Math.floor(end / meta.chunk_bytes);
+  let ordinal = firstChunk;
+  // Stream physical archive chunks on demand so a full backup never has to be
+  // loaded into memory; each chunk is verified against its stored digest.
+  const stream = new ReadableStream({
+    async pull(controller) {
+      if (ordinal > lastChunk) { controller.close(); return; }
+      const row = await env.DB.prepare('SELECT ordinal,body,digest FROM noa_v3_archive_chunk WHERE owner_id=? AND archive_id=? AND ordinal=?')
+        .bind(owner, archiveId, ordinal).first();
+      if (!row) { controller.error(new Error('归档分片缺失')); return; }
+      if (hashText(row.body) !== row.digest) { controller.error(new Error('归档分片损坏')); return; }
+      const bytes = Uint8Array.from(atob(row.body), ch => ch.charCodeAt(0));
+      const chunkStart = ordinal * meta.chunk_bytes;
+      const from = Math.max(start, chunkStart) - chunkStart;
+      const to = Math.min(end + 1, chunkStart + bytes.length) - chunkStart;
+      ordinal++;
+      controller.enqueue(bytes.subarray(from, Math.max(from, to)));
+    }
+  });
+  return new Response(stream, { status: partial ? 206 : 200, headers: {
+    ...headers, 'content-type': 'application/octet-stream',
+    'content-length': String(end + 1 - start),
+    'accept-ranges': 'bytes',
+    ...(partial ? { 'content-range': `bytes ${start}-${end}/${meta.bytes}` } : {}),
+    'content-disposition': `attachment; filename="${archiveId}.json"`,
+    'x-noa-archive-id': archiveId,
+    'x-noa-archive-sha256': meta.sha256,
+    'x-noa-archive-bytes': String(meta.bytes),
+    'x-noa-archive-integrity': integrity ? String(JSON.parse(integrity.manifest)?.valid === true) : 'false'
+  } });
 }
 
 export default {
@@ -274,6 +347,7 @@ export default {
           vault: status ? 'ready' : 'not_initialized', checkedAt: new Date().toISOString() });
       }
       if (url.pathname === '/api/admin' && request.method === 'POST') return await adminApi(env, owner, request);
+      if (url.pathname === '/api/admin/backup' && request.method === 'GET') return await archiveStreamApi(env, owner, request, url);
       return json({ error: '找不到路径' }, 404);
     } catch (error) {
       if (!(error instanceof HttpError)) console.error('NOA worker failure', error?.name, error?.message);

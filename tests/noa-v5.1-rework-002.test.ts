@@ -955,7 +955,13 @@ test('ADMIN-02/Web shell: admin loads bounded world pages without maxBytes error
     const r = await s.call('worldline_manage', { op: 'createCampaign', campaignId: `RW2-CAMPAIGN-${String(i).padStart(2, '0')}`, worldlineId: WL, title: `合成世界 ${String(i).padStart(2, '0')} · 长标题验收`, worldId: `rw2-world-${i}`, idempotencyKey: `rw2-web-camp-${i}` });
     assert.equal(r.ok, true, JSON.stringify(r));
   }
-  const before = await fingerprint(s);
+  const setting = await s.call('worldline_manage', { campaignId: CAMPAIGN, op: 'saveSettingDocument', documentId: 'setting.admin', expectedRevision: 0,
+    document: { title: '管理设定验收', kind: 'worldBible', visibility: 'public', content: { overview: '分段读取内容', nested: { note: 'n1' } } } });
+  assert.equal(setting.ok, true, JSON.stringify(setting));
+  const tpl = await s.call('worldline_manage', { campaignId: CAMPAIGN, op: 'saveTemplate', templateId: 'tpl.admin', expectedRevision: 0,
+    template: { title: '管理模板验收', initial: { actors: {}, factions: {}, spaces: {}, noa: {}, clocks: {}, schedules: {} } } });
+  assert.equal(tpl.ok, true, JSON.stringify(tpl));
+  const adminBaseline = await fingerprint(s);
   const { url, browser } = await startWebHost(t, s);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(8000);
@@ -997,6 +1003,22 @@ test('ADMIN-02/Web shell: admin loads bounded world pages without maxBytes error
   assert.equal(listCalls[0].args.limit, 8);
   assert.equal(listCalls[0].args.cursor, undefined);
   assert.ok(listCalls.slice(1).every(c => typeof c.args.cursor === 'string' && c.args.limit === 8));
+  // Admin settings module: bounded catalog + discovery + segment edit + template edit.
+  await admin.getByRole('button', { name: '设定管理', exact: true }).click();
+  await admin.getByText('分段编辑（JSON Pointer）', { exact: false }).waitFor();
+  const settingsText = await admin.innerText();
+  assert.match(settingsText, /管理设定验收/);
+  assert.match(settingsText, /管理模板验收/);
+  assert.match(settingsText, /保存分段修改/);
+  await page.getByRole('button', { name: '字段发现（meta）', exact: true }).first().click();
+  await admin.getByText('设定分段读取', { exact: false }).waitFor();
+  // Admin storage module: D1/R2 status, protected archive export and integrity controls.
+  await admin.getByRole('button', { name: '存储管理', exact: true }).click();
+  await admin.getByText('受保护归档导出', { exact: false }).waitFor();
+  const storageText = await admin.innerText();
+  assert.match(storageText, /D1文档/);
+  assert.match(storageText, /R2配置/);
+  assert.match(storageText, /物化归档/);
   // No bounded-read failure ever occurred (in particular no budget_too_small).
   assert.deepEqual(toolFailures, []);
   assert.equal(toolCalls.some(c => c.args.maxBytes !== undefined), false, 'admin must not raise budgets client-side');
@@ -1004,8 +1026,8 @@ test('ADMIN-02/Web shell: admin loads bounded world pages without maxBytes error
   assert.equal(await page.locator('nav button').count(), 4);
   const navText = await page.locator('nav').innerText();
   for (const label of ['世界', '诺娅', '图书馆', '管理']) assert.match(navText, new RegExp(label));
-  // Admin home never writes authority state.
-  assert.equal(await fingerprint(s), before);
+  // Admin reads never write authority state.
+  assert.equal(await fingerprint(s), adminBaseline);
   assert.deepEqual(errors, []);
 });
 
