@@ -1,9 +1,9 @@
 {
-  "commit": "dd8480bc4091ae1731fe7217e90a0777e8b297c1",
-  "declaredCommit": "dd8480bc4091ae1731fe7217e90a0777e8b297c1",
+  "commit": "8f29bdf2852f211658fa67824e7896cfcac0854c",
+  "declaredCommit": "8f29bdf2852f211658fa67824e7896cfcac0854c",
   "commitMatch": true,
-  "localCommit": "dd8480bc4091ae1731fe7217e90a0777e8b297c1",
-  "testedTree": "fee99bfa7aa79f5a05dd74494342e51ea7559274",
+  "localCommit": "8f29bdf2852f211658fa67824e7896cfcac0854c",
+  "testedTree": "fbc25803a973ff0569a2a24a86054920374ac060",
   "release": "5.1-cutover-001",
   "environment": {
     "node": "v22.23.4",
@@ -22,10 +22,10 @@
   },
   "commandsTimeoutMs": 600000,
   "tests": {
-    "pass": 181,
+    "pass": 186,
     "fail": 0,
     "skipped": 0,
-    "ms": 218541
+    "ms": 215780
   },
   "worktreeDirty": false,
   "worktreeStatus": "",
@@ -297,7 +297,7 @@
               "id": "campaignreq-f003731327d1",
               "op": "campaign_create",
               "status": "applied",
-              "at": "2026-12-23T12:59:10.874Z",
+              "at": "2026-12-23T13:41:13.896Z",
               "campaignId": "SMOKE",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-CREATE-1"
@@ -324,7 +324,7 @@
               "id": "campaignreq-f003731327d1",
               "op": "campaign_create",
               "status": "applied",
-              "at": "2026-12-23T12:59:10.874Z",
+              "at": "2026-12-23T13:41:13.896Z",
               "campaignId": "SMOKE",
               "worldlineId": "wl-main",
               "idempotencyKey": "SMOKE-CREATE-1"
@@ -353,7 +353,7 @@
             "id": "ep.qa-xiaoyan",
             "deduplicated": false,
             "episode": {
-              "at": "2026-12-23T12:59:10.879Z",
+              "at": "2026-12-23T13:41:13.901Z",
               "turn": 0,
               "title": "萧炎",
               "summary": "九星斗圣",
@@ -386,7 +386,7 @@
             "id": "ep.qa-xiaoyan-shadow",
             "deduplicated": false,
             "episode": {
-              "at": "2026-12-23T12:59:10.881Z",
+              "at": "2026-12-23T13:41:13.902Z",
               "turn": 0,
               "title": "萧炎分身",
               "summary": "九星斗圣",
@@ -419,7 +419,7 @@
             "id": "ep.qa-secret",
             "deduplicated": false,
             "episode": {
-              "at": "2026-12-23T12:59:10.882Z",
+              "at": "2026-12-23T13:41:13.903Z",
               "turn": 0,
               "title": "萧炎密档",
               "summary": "九星斗圣",
@@ -1666,7 +1666,7 @@
               "hash": "0362ddfee98ed7981e17174bbc9e84bb29e3fae56dfd388b7217760c21e969b3",
               "source": "personas/noa/manifest.yaml",
               "revision": 2,
-              "updatedAt": "2026-12-23T12:59:11.063Z"
+              "updatedAt": "2026-12-23T13:41:14.114Z"
             }
           }
         }
@@ -1735,19 +1735,19 @@
         }
       }
     ],
-    "ms": 3173
+    "ms": 2838
   },
   "build": {
     "ok": true,
-    "ms": 885
+    "ms": 797
   },
   "boundary": {
     "ok": true,
-    "ms": 67
+    "ms": 73
   },
   "typecheck": {
     "ok": true,
-    "ms": 5548,
+    "ms": 6104,
     "output": "{\"ok\":true,\"localErrors\":0,\"baselineErrors\":4,\"report\":\"reports/local-typecheck.json\"}\n"
   },
   "commands": [
@@ -1758,9 +1758,9 @@
     "node scripts/typecheck.mjs"
   ],
   "logs": {
-    "tests": "te is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: authority-aware Campaign export: owner mapping, selected campaign, large Unicode field, no state changes\nok 158 - authority-aware Campaign export: owner mapping, selected campaign, large Unicode field, no state changes\n  ---\n  duration_ms: 1611.7159\n  type: 'test'\n  ...\n# Subtest: V3 logical backup multi-worldline archive reconstructs and verifies every page; archived content is not legacy\nok 159 - V3 logical backup multi-worldline archive reconstructs and verifies every page; archived content is not legacy\n  ---\n  duration_ms: 1298.6381\n  type: 'test'\n  ...\n# Subtest: Campaign export fails closed for missing/corrupt authority records\nok 160 - Campaign export fails closed for missing/corrupt authority records\n  ---\n  duration_ms: 238.3636\n  type: 'test'\n  ...\n# (node:7404) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Storage contract: LocalD1\nok 161 - Storage contract: LocalD1\n  ---\n  duration_ms: 2201.5807\n  type: 'test'\n  ...\n# Subtest: Storage contract: D1Sqlite\nok 162 - Storage contract: D1Sqlite\n  ---\n  duration_ms: 726.4189\n  type: 'test'\n  ...\n# (node:17952) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: batch 原子性：LocalD1\nok 163 - batch 原子性：LocalD1\n  ---\n  duration_ms: 195.7966\n  type: 'test'\n  ...\n# Subtest: batch 原子性：D1Sqlite\nok 164 - batch 原子性：D1Sqlite\n  ---\n  duration_ms: 159.6739\n  type: 'test'\n  ...\n# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\nok 165 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\n  ---\n  duration_ms: 25886.214\n  type: 'test'\n  ...\n# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\nok 166 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\n  ---\n  duration_ms: 15251.0199\n  type: 'test'\n  ...\n# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\nok 167 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\n  ---\n  duration_ms: 20917.5553\n  type: 'test'\n  ...\n# Subtest: 5. 所有常规读取接口具备服务端硬预算\nok 168 - 5. 所有常规读取接口具备服务端硬预算\n  ---\n  duration_ms: 10466.0967\n  type: 'test'\n  ...\n# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整\nok 169 - 6. 封存事件仍可审计，原始骰值与回执完整\n  ---\n  duration_ms: 14321.0016\n  type: 'test'\n  ...\n# Subtest: 7. checkpoint 恢复与历史时序校验\nok 170 - 7. checkpoint 恢复与历史时序校验\n  ---\n  duration_ms: 10847.7636\n  type: 'test'\n  ...\n# Subtest: 8. 1万/10万轮合成数据的读取趋势\nok 171 - 8. 1万/10万轮合成数据的读取趋势\n  ---\n  duration_ms: 105.4154\n  type: 'test'\n  ...\n# Subtest: 9. 人格独立记忆不受世界线归档影响\nok 172 - 9. 人格独立记忆不受世界线归档影响\n  ---\n  duration_ms: 10377.2429\n  type: 'test'\n  ...\n# Subtest: 10. SAVE-481 迁移基准校验项不被改写\nok 173 - 10. SAVE-481 迁移基准校验项不被改写\n  ---\n  duration_ms: 1.0625\n  type: 'test'\n  ...\n# Subtest: 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\nok 174 - 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\n  ---\n  duration_ms: 6.795\n  type: 'test'\n  ...\n# Subtest: HTTP MCP：只读 Token 调用全部写工具返回 403\nok 175 - HTTP MCP：只读 Token 调用全部写工具返回 403\n  ---\n  duration_ms: 25200.9756\n  type: 'test'\n  ...\n# Subtest: 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\nok 176 - 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\n  ---\n  duration_ms: 15896.8531\n  type: 'test'\n  ...\n# Subtest: 叙述交付状态来自显式回执标记，不从摘要推断\nok 177 - 叙述交付状态来自显式回执标记，不从摘要推断\n  ---\n  duration_ms: 19305.8565\n  type: 'test'\n  ...\n# Subtest: 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\nok 178 - 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\n  ---\n  duration_ms: 10608.0249\n  type: 'test'\n  ...\n# Subtest: checkpoint 真实增量恢复并校验状态/记忆哈希\nok 179 - checkpoint 真实增量恢复并校验状态/记忆哈希\n  ---\n  duration_ms: 14330.5566\n  type: 'test'\n  ...\n# Subtest: memory.layers 按世界线隔离、权限过滤与陈旧检测\nok 180 - memory.layers 按世界线隔离、权限过滤与陈旧检测\n  ---\n  duration_ms: 11665.8824\n  type: 'test'\n  ...\n# Subtest: 投影覆盖 Sites 业务分片与全部待办状态\nok 181 - 投影覆盖 Sites 业务分片与全部待办状态\n  ---\n  duration_ms: 10282.0171\n  type: 'test'\n  ...\n1..181\n# tests 181\n# suites 0\n# pass 181\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 218459.1666\n",
-    "smoke": "se,\n                \"confirmedFacts\": [\n                  \"常用玩家称呼：大人\"\n                ],\n                \"pending\": [\n                  \"与玩家的早期共同经历\",\n                  \"情感变化节点\",\n                  \"既往称呼偏好\"\n                ],\n                \"status\": \"最小已确认\",\n                \"sources\": [\n                  \"用户确认（NOA Library 第二阶段工程整改任务）\"\n                ]\n              },\n              \"preferences\": {\n                \"confirmed\": [],\n                \"pending\": [\n                  \"双方确认的交互偏好尚未导入；不得擅自补写。\"\n                ],\n                \"sources\": [],\n                \"noaHome\": {\n                  \"skin\": \"silver\",\n                  \"pendant\": \"star\"\n                }\n              }\n            },\n            \"memory\": {\n              \"entities\": [\n                {\n                  \"id\": \"person.noa\",\n                  \"type\": \"person\",\n                  \"name\": \"诺娅\",\n                  \"aliases\": [\n                    \"NOA\"\n                  ],\n                  \"worldlineId\": \"wl-noa-persistent\",\n                  \"scope\": \"noa/persona-relationship\",\n                  \"knownBy\": [\n                    \"*\"\n                  ],\n                  \"attributes\": {\n                    \"role\": \"叙事层管理者\"\n                  },\n                  \"createdAt\": \"2026-11-25T00:00:00.000Z\",\n                  \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n                }\n              ],\n              \"relations\": [\n                {\n                  \"id\": \"rel-noa-001\",\n                  \"subject\": \"person.noa\",\n                  \"predicate\": \"称呼玩家为\",\n                  \"object\": \"大人\",\n                  \"description\": \"诺娅常用「大人」称呼玩家。\",\n                  \"worldlineId\": \"wl-noa-persistent\",\n                  \"validFrom\": \"2026-11-25T00:00:00.000Z\",\n                  \"validUntil\": null,\n                  \"recordedAt\": \"2026-11-25T00:00:00.000Z\",\n                  \"scope\": \"noa/persona-relationship\",\n                  \"knownBy\": [\n                    \"*\"\n                  ],\n                  \"confidence\": 1,\n                  \"sourceEventId\": \"noa-confirmed-001\",\n                  \"epistemic\": \"fact\",\n                  \"holder\": null,\n                  \"status\": \"active\",\n                  \"revision\": 1,\n                  \"supersedes\": null\n                }\n              ],\n              \"episodes\": [],\n              \"examples\": []\n            },\n            \"additions\": {},\n            \"pending\": [\n              \"正式历史资料迁移\",\n              \"代表性原始对话样本\",\n              \"既往称呼与情感变化\",\n              \"双方确认的交互偏好\"\n            ],\n            \"hash\": \"0362ddfee98ed7981e17174bbc9e84bb29e3fae56dfd388b7217760c21e969b3\",\n            \"source\": \"personas/noa/manifest.yaml\",\n            \"revision\": 2,\n            \"updatedAt\": \"2026-12-23T12:59:11.063Z\"\n          }\n        }\n      }\n    },\n    {\n      \"name\": \"persona update idempotent\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"duplicate\": true\n      }\n    },\n    {\n      \"name\": \"persona update CAS\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": false,\n        \"code\": \"revision_conflict\",\n        \"message\": \"Persona revision 不匹配\",\n        \"details\": {\n          \"actual\": 2\n        }\n      }\n    },\n    {\n      \"name\": \"persona preferences isolated\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 2,\n        \"preferencesKeys\": [\n          \"confirmed\",\n          \"pending\",\n          \"sources\",\n          \"noaHome\"\n        ]\n      }\n    },\n    {\n      \"name\": \"persona update does not move worldline revision\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 4\n      }\n    },\n    {\n      \"name\": \"persona_manage load part identity\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"part\": \"identity\"\n      }\n    },\n    {\n      \"name\": \"restart persistence\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 4,\n        \"rngCursor\": 3\n      }\n    },\n    {\n      \"name\": \"restart receipt lookup\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true\n      }\n    }\n  ]\n}\n",
-    "build": "{\"ok\":true,\"entry\":\"apps/sites/src/worker.js\",\"files\":208,\"sha256\":\"2e36fa87ccef5a4bf726b4b20181da6be958f9fb8f08cf9ebe1350d4c375424b\"}\n",
+    "tests": " SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: authority-aware Campaign export: owner mapping, selected campaign, large Unicode field, no state changes\nok 163 - authority-aware Campaign export: owner mapping, selected campaign, large Unicode field, no state changes\n  ---\n  duration_ms: 1283.546\n  type: 'test'\n  ...\n# Subtest: V3 logical backup multi-worldline archive reconstructs and verifies every page; archived content is not legacy\nok 164 - V3 logical backup multi-worldline archive reconstructs and verifies every page; archived content is not legacy\n  ---\n  duration_ms: 2233.2925\n  type: 'test'\n  ...\n# Subtest: Campaign export fails closed for missing/corrupt authority records\nok 165 - Campaign export fails closed for missing/corrupt authority records\n  ---\n  duration_ms: 297.1375\n  type: 'test'\n  ...\n# (node:24648) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: Storage contract: LocalD1\nok 166 - Storage contract: LocalD1\n  ---\n  duration_ms: 1152.078\n  type: 'test'\n  ...\n# Subtest: Storage contract: D1Sqlite\nok 167 - Storage contract: D1Sqlite\n  ---\n  duration_ms: 584.9713\n  type: 'test'\n  ...\n# (node:5568) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: batch 原子性：LocalD1\nok 168 - batch 原子性：LocalD1\n  ---\n  duration_ms: 101.0907\n  type: 'test'\n  ...\n# Subtest: batch 原子性：D1Sqlite\nok 169 - batch 原子性：D1Sqlite\n  ---\n  duration_ms: 387.244\n  type: 'test'\n  ...\n# Subtest: 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\nok 170 - 1+2. 50 轮大型战斗结算、摘要、封存与重复 bootstrap 不重载\n  ---\n  duration_ms: 26200.1582\n  type: 'test'\n  ...\n# Subtest: 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\nok 171 - 3. 事务成功后连接断开：恢复不重复掷骰/扣费/奖励/推进时间\n  ---\n  duration_ms: 21850.7747\n  type: 'test'\n  ...\n# Subtest: 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\nok 172 - 4. 并发提交与 revision 冲突，投影带 revision 且可检测陈旧\n  ---\n  duration_ms: 16565.2703\n  type: 'test'\n  ...\n# Subtest: 5. 所有常规读取接口具备服务端硬预算\nok 173 - 5. 所有常规读取接口具备服务端硬预算\n  ---\n  duration_ms: 15212.7169\n  type: 'test'\n  ...\n# Subtest: 6. 封存事件仍可审计，原始骰值与回执完整\nok 174 - 6. 封存事件仍可审计，原始骰值与回执完整\n  ---\n  duration_ms: 12835.3308\n  type: 'test'\n  ...\n# Subtest: 7. checkpoint 恢复与历史时序校验\nok 175 - 7. checkpoint 恢复与历史时序校验\n  ---\n  duration_ms: 9717.5605\n  type: 'test'\n  ...\n# Subtest: 8. 1万/10万轮合成数据的读取趋势\nok 176 - 8. 1万/10万轮合成数据的读取趋势\n  ---\n  duration_ms: 107.4949\n  type: 'test'\n  ...\n# Subtest: 9. 人格独立记忆不受世界线归档影响\nok 177 - 9. 人格独立记忆不受世界线归档影响\n  ---\n  duration_ms: 11915.8802\n  type: 'test'\n  ...\n# Subtest: 10. SAVE-481 迁移基准校验项不被改写\nok 178 - 10. SAVE-481 迁移基准校验项不被改写\n  ---\n  duration_ms: 2.4293\n  type: 'test'\n  ...\n# Subtest: 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\nok 179 - 只读 Token 对全部写工具默认拒绝，未知工具默认拒绝\n  ---\n  duration_ms: 15.356\n  type: 'test'\n  ...\n# Subtest: HTTP MCP：只读 Token 调用全部写工具返回 403\nok 180 - HTTP MCP：只读 Token 调用全部写工具返回 403\n  ---\n  duration_ms: 26075.742\n  type: 'test'\n  ...\n# Subtest: 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\nok 181 - 恶意扩大 maxBytes/limit 只能缩小预算，分页可遍历全部结果\n  ---\n  duration_ms: 19752.4695\n  type: 'test'\n  ...\n# Subtest: 叙述交付状态来自显式回执标记，不从摘要推断\nok 182 - 叙述交付状态来自显式回执标记，不从摘要推断\n  ---\n  duration_ms: 17004.5579\n  type: 'test'\n  ...\n# Subtest: 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\nok 183 - 生命周期状态机拒绝非法跃迁，摘要与归档原子落盘\n  ---\n  duration_ms: 12982.3669\n  type: 'test'\n  ...\n# Subtest: checkpoint 真实增量恢复并校验状态/记忆哈希\nok 184 - checkpoint 真实增量恢复并校验状态/记忆哈希\n  ---\n  duration_ms: 13008.0869\n  type: 'test'\n  ...\n# Subtest: memory.layers 按世界线隔离、权限过滤与陈旧检测\nok 185 - memory.layers 按世界线隔离、权限过滤与陈旧检测\n  ---\n  duration_ms: 9752.1855\n  type: 'test'\n  ...\n# Subtest: 投影覆盖 Sites 业务分片与全部待办状态\nok 186 - 投影覆盖 Sites 业务分片与全部待办状态\n  ---\n  duration_ms: 12090.506\n  type: 'test'\n  ...\n1..186\n# tests 186\n# suites 0\n# pass 186\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 215681.9097\n",
+    "smoke": "se,\n                \"confirmedFacts\": [\n                  \"常用玩家称呼：大人\"\n                ],\n                \"pending\": [\n                  \"与玩家的早期共同经历\",\n                  \"情感变化节点\",\n                  \"既往称呼偏好\"\n                ],\n                \"status\": \"最小已确认\",\n                \"sources\": [\n                  \"用户确认（NOA Library 第二阶段工程整改任务）\"\n                ]\n              },\n              \"preferences\": {\n                \"confirmed\": [],\n                \"pending\": [\n                  \"双方确认的交互偏好尚未导入；不得擅自补写。\"\n                ],\n                \"sources\": [],\n                \"noaHome\": {\n                  \"skin\": \"silver\",\n                  \"pendant\": \"star\"\n                }\n              }\n            },\n            \"memory\": {\n              \"entities\": [\n                {\n                  \"id\": \"person.noa\",\n                  \"type\": \"person\",\n                  \"name\": \"诺娅\",\n                  \"aliases\": [\n                    \"NOA\"\n                  ],\n                  \"worldlineId\": \"wl-noa-persistent\",\n                  \"scope\": \"noa/persona-relationship\",\n                  \"knownBy\": [\n                    \"*\"\n                  ],\n                  \"attributes\": {\n                    \"role\": \"叙事层管理者\"\n                  },\n                  \"createdAt\": \"2026-11-25T00:00:00.000Z\",\n                  \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n                }\n              ],\n              \"relations\": [\n                {\n                  \"id\": \"rel-noa-001\",\n                  \"subject\": \"person.noa\",\n                  \"predicate\": \"称呼玩家为\",\n                  \"object\": \"大人\",\n                  \"description\": \"诺娅常用「大人」称呼玩家。\",\n                  \"worldlineId\": \"wl-noa-persistent\",\n                  \"validFrom\": \"2026-11-25T00:00:00.000Z\",\n                  \"validUntil\": null,\n                  \"recordedAt\": \"2026-11-25T00:00:00.000Z\",\n                  \"scope\": \"noa/persona-relationship\",\n                  \"knownBy\": [\n                    \"*\"\n                  ],\n                  \"confidence\": 1,\n                  \"sourceEventId\": \"noa-confirmed-001\",\n                  \"epistemic\": \"fact\",\n                  \"holder\": null,\n                  \"status\": \"active\",\n                  \"revision\": 1,\n                  \"supersedes\": null\n                }\n              ],\n              \"episodes\": [],\n              \"examples\": []\n            },\n            \"additions\": {},\n            \"pending\": [\n              \"正式历史资料迁移\",\n              \"代表性原始对话样本\",\n              \"既往称呼与情感变化\",\n              \"双方确认的交互偏好\"\n            ],\n            \"hash\": \"0362ddfee98ed7981e17174bbc9e84bb29e3fae56dfd388b7217760c21e969b3\",\n            \"source\": \"personas/noa/manifest.yaml\",\n            \"revision\": 2,\n            \"updatedAt\": \"2026-12-23T13:41:14.114Z\"\n          }\n        }\n      }\n    },\n    {\n      \"name\": \"persona update idempotent\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"duplicate\": true\n      }\n    },\n    {\n      \"name\": \"persona update CAS\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": false,\n        \"code\": \"revision_conflict\",\n        \"message\": \"Persona revision 不匹配\",\n        \"details\": {\n          \"actual\": 2\n        }\n      }\n    },\n    {\n      \"name\": \"persona preferences isolated\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 2,\n        \"preferencesKeys\": [\n          \"confirmed\",\n          \"pending\",\n          \"sources\",\n          \"noaHome\"\n        ]\n      }\n    },\n    {\n      \"name\": \"persona update does not move worldline revision\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 4\n      }\n    },\n    {\n      \"name\": \"persona_manage load part identity\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true,\n        \"part\": \"identity\"\n      }\n    },\n    {\n      \"name\": \"restart persistence\",\n      \"ok\": true,\n      \"detail\": {\n        \"revision\": 4,\n        \"rngCursor\": 3\n      }\n    },\n    {\n      \"name\": \"restart receipt lookup\",\n      \"ok\": true,\n      \"detail\": {\n        \"ok\": true\n      }\n    }\n  ]\n}\n",
+    "build": "{\"ok\":true,\"entry\":\"apps/sites/src/worker.js\",\"files\":209,\"sha256\":\"14891f0de0d4f457eeb0a2c5b36855d98027002594885db58302165643dab139\"}\n",
     "boundary": "{\"ok\":true,\"checked\":4}\n",
     "typecheck": "{\"ok\":true,\"localErrors\":0,\"baselineErrors\":4,\"report\":\"reports/local-typecheck.json\"}\n"
   }
