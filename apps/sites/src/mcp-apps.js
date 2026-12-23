@@ -9,10 +9,14 @@ import { V5_BUILTIN_SOURCE } from './mcp-v5-ui.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { dynamicMcpAppHtml } from './mcp-dynamic-ui.js';
 import { interactiveMcpAppHtml, INTERACTIVE_HOST_URI } from './mcp-interactive-ui.js';
+import { a2uiMcpAppHtml, A2UI_MCP_APP_URI } from './mcp-a2ui-ui.js';
 
 export const MCP_APP_SDK_VERSION = '2.0.4';
 export const MCP_APP_RESOURCE_URI = 'ui://noa/host/v1.html';
 export const MCP_APP_DYNAMIC_URI = 'ui://noa/host/v2.html';
+// NOA-V5.1 independent A2UI host. Legacy hosts remain registered for
+// compatibility; deployments opt in explicitly via NOA_MCP_APP_RESOURCE_URI.
+export const MCP_APP_A2UI_URI = A2UI_MCP_APP_URI;
 // REVIEW-009A opt-in probe host. Never the default: existing v30 deployments
 // keep their current resourceUri unless Sites explicitly sets the env below.
 export const MCP_APP_INTERACTIVE_URI = INTERACTIVE_HOST_URI;
@@ -222,6 +226,9 @@ export function listMcpAppResources(env) {
   ), descriptor(
     MCP_APP_INTERACTIVE_URI, 'noa-v4-interactive-probe',
     'REVIEW-009A narrow-bridge host for NOA-authored interactive HTML/CSS/JS probe assets.', resourceMeta
+  ), descriptor(
+    MCP_APP_A2UI_URI, 'noa-v5-a2ui-host',
+    'NOA V5.1 A2UI host: shared A2UI renderer over the official MCP Apps bridge (no arbitrary JS asset execution).', resourceMeta
   )] };
 }
 
@@ -245,6 +252,8 @@ export function readMcpAppResource(uri, env) {
     return contents(uri, cachedHostHtml(uri, uiTiming, () => dynamicMcpAppHtml(appImport, uiTiming)), resourceMeta);
   if (uri === MCP_APP_INTERACTIVE_URI)
     return contents(uri, cachedHostHtml(uri, uiTiming, () => interactiveMcpAppHtml(appImport, uiTiming)), resourceMeta);
+  if (uri === MCP_APP_A2UI_URI)
+    return contents(uri, cachedHostHtml(uri, uiTiming, () => a2uiMcpAppHtml(appImport, uiTiming)), resourceMeta);
   if (uri === MCP_APP_RESOURCE_URI) return contents(uri, HOST_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.static) return contents(uri, STATIC_HTML, resourceMeta);
   if (uri === MCP_APP_EXPERIMENT_URIS.control) return contents(uri, HOST_HTML, resourceMeta);
@@ -262,7 +271,7 @@ export function resolveMcpAppToolResourceUri(env) {
   if (typeof raw !== 'string' || !raw.trim()) return MCP_APP_RESOURCE_URI;
   const uri = raw.trim();
   const allowed = new Set([MCP_APP_RESOURCE_URI, MCP_APP_DYNAMIC_URI, MCP_APP_INTERACTIVE_URI,
-    ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
+    MCP_APP_A2UI_URI, ...Object.values(MCP_APP_EXPERIMENT_URIS)]);
   if (!allowed.has(uri)) return MCP_APP_RESOURCE_URI;
   // B is not registered without a real app domain; never advertise a resource
   // that resources/read would reject.

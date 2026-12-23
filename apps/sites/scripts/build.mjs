@@ -73,6 +73,9 @@ await build({
 const sitesBundle = readFileSync(join(dist, 'index.js'), 'utf8');
 if (!sitesBundle.includes('from "./RELEASE_SYNC.wasm"') || sitesBundle.includes('new WebAssembly.Module'))
   throw new Error('Sites bundle must keep the static WASM import and contain no runtime WASM compilation');
+// V5.1: the independent A2UI MCP App host must be part of the real artifact.
+if (!sitesBundle.includes('ui://noa/a2ui/v1.html') || !sitesBundle.includes('noa-a2ui-mcp-host'))
+  throw new Error('Sites bundle must contain the independent A2UI MCP App host resource');
 
 console.log(JSON.stringify({
   ok: true,

@@ -18,6 +18,9 @@ import { recoveryTool, recoveryMachineTool } from './recovery-batch.js';
 import { personaMigrateV3, PERSONA_MIGRATION_STATUS } from './persona-migration.js';
 import { AUTHORITY_MATRIX, ADMIN_API_MATRIX, adminActionRule } from './authority-matrix.js';
 import { MCP_APP_SERVER_CAPABILITIES, decorateMcpAppTools, listMcpAppResources, readMcpAppResource } from './mcp-apps.js';
+import { resolveAuth, bearerUnauthorized, authGateResponse } from './auth.js';
+import { authGateHtml } from './auth-gate.js';
+import { initSyntheticVault } from './synthetic-init.js';
 
 const release='2.2.4-storage-reliability';
 const withRelease = data => ({release,...data});
@@ -283,12 +286,34 @@ async function executeTool(env,owner,params) {
 export default {
   async fetch(request,env) {
     const url = new URL(request.url);
-    const owner = request.headers.get('oai-authenticated-user-id');
+    // Independent Cloudflare deployments authenticate with a bearer token and
+    // never read the Sites identity header; Sites deployments keep their
+    // existing owner-only gateway identity (see auth.js).
+    const auth = await resolveAuth(request, env);
+    const owner = auth.owner;
+    const bearer = auth.mode === 'bearer';
     try {
       if (request.method === 'POST' && request.headers.has('origin') && request.headers.get('origin') !== url.origin) {
         return json({error:'禁止跨站提交'},403);
       }
-      if (url.pathname==='/mcp' && request.method==='POST') return await mcp(request,env,owner);
+      if (bearer && url.pathname==='/api/auth') {
+        return owner ? json({ok:true,authMode:'bearer'}) : bearerUnauthorized({error:'访问令牌无效或缺失',code:'unauthorized'});
+      }
+      if (url.pathname==='/mcp' && request.method==='POST') {
+        if (bearer && !owner) return bearerUnauthorized();
+        return await mcp(request,env,owner);
+      }
+      // Operational bootstrap for an empty independent development D1. Disabled
+      // unless the deployment explicitly opts in; only creates the synthetic
+      // NOA-CF-V51-UAT-* fixture and refuses once any vault exists.
+      if (url.pathname==='/api/init-synthetic' && request.method==='POST') {
+        if (!bearer) return json({error:'禁止访问',code:'forbidden'},403);
+        if (!owner) return bearerUnauthorized({error:'需要访问令牌',code:'unauthorized'});
+        if (env.NOA_ALLOW_SYNTHETIC_INIT !== '1') return json({error:'合成初始化未启用',code:'synthetic_init_disabled'},403);
+        if (owner !== (env.NOA_AUTH_OWNER || env.NOA_REPAIR_OWNER)) return json({error:'禁止访问',code:'forbidden'},403);
+        const result = await initSyntheticVault(env.DB, owner, await payload(request));
+        return json(result, result.ok ? 200 : result.code === 'already_initialized' ? 409 : 400);
+      }
       if (url.pathname==='/api/production-maintenance' && request.method==='POST') {
         const result=await productionMaintenance(env,owner,request.headers,()=>payload(request));
         return json(result,result.ok?200:result.code==='forbidden'?403:409);
@@ -364,7 +389,15 @@ export default {
         const result=await recoveryMachineTool(env.DB,env.NOA_RECOVERY_OWNER,'machine:noa-infra-003',input.op,input.args ?? {},authorization);
         return json(result,result.ok?200:400);
       }
-      if (!owner) return json({error:'需要 Sites 登录'},401);
+      if (!owner) {
+        if (bearer) {
+          // The gate page carries no business data; it exchanges a token for
+          // the protected shell (see auth-gate.js). API routes fail closed.
+          if (request.method==='GET' && (['/world','/noa','/library','/admin'].includes(url.pathname) || url.pathname==='/')) return authGateResponse(authGateHtml);
+          return bearerUnauthorized();
+        }
+        return json({error:'需要 Sites 登录'},401);
+      }
       if (['/world','/noa','/library','/admin'].includes(url.pathname) && request.method==='GET') return new Response(a2uiWebPage,{headers:{
         ...headers,'content-type':'text/html; charset=utf-8',
         'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' https://chatgpt.com; base-uri 'none'; form-action 'none'"

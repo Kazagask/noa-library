@@ -210,9 +210,14 @@ const components=`
 .noa-chart{background:var(--noa-surface);border:1px solid var(--noa-line);border-radius:var(--noa-radius-m);padding:12px;margin:0}
 .noa-chart-range{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--noa-text-faint);margin-top:4px}
 .noa-shell svg[role="img"],.noa-mcp svg[role="img"]{max-width:100%;height:auto;display:block}
-.noa-mcp{padding:12px;min-height:100dvh}
+/* MCP App frames size to their real content: errors, empty states and short
+   cards must not expand to a full viewport. */
+.noa-mcp{padding:12px;min-height:0;height:auto}
+.noa-mcp .noa-stack{display:grid;gap:var(--noa-space-3)}
+.noa-mcp .noa-alert{margin:0}
 .noa-mcp .noa-top{border-radius:var(--noa-radius-m)}
 .noa-mcp .noa-main{padding:12px 2px 18px}
+.noa-mcp .noa-empty,.noa-mcp .noa-error-state{padding:14px 12px}
 .noa-shell .noa-shimmer{display:block}
 .noa-chart figcaption{font-size:12px;color:var(--noa-text-muted);margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
 .noa-chart svg{display:block;width:100%;height:auto}

@@ -307,7 +307,8 @@ export const BUILTIN_TEMPLATES=Object.freeze({
   'world.overview':blocks=>blocks,
   'noa.home':blocks=>blocks,
   'library.reader':blocks=>blocks,
-  'admin.center':blocks=>blocks
+  'admin.center':blocks=>blocks,
+  'history.receipt':blocks=>blocks
 });
 export function renderViewModel(vm,ui){
   if(!vm)return [];

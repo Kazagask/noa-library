@@ -169,13 +169,30 @@ export async function v5WorldList(db, owner, input = {}) {
       nextQuery: nextQuery('worldCard', { campaignId })
     });
   }
-  const cursor = more ? encodeBoundCursor(binding, { k: items[items.length - 1].id }) : null;
-  const out = attach({
-    readOnly: true, view: 'worldList', items, nextCursor: cursor,
-    complete: cursor === null, truncated: cursor !== null,
-    page: { limit, returned: items.length, nextCursor: cursor, complete: cursor === null }
-  }, stat, budget);
-  return fits(out, budget) ? ok(out) : tooSmall(budget);
+  // Bounded page: shrink the returned items until the real MCP envelope fits
+  // maxBytes. The continuation cursor always points at the last returned item
+  // so a large world list never becomes a non-continuable error page.
+  const make = count => {
+    const list = items.slice(0, count);
+    const cursor = more || count < items.length
+      ? encodeBoundCursor(binding, { k: list[list.length - 1].id })
+      : null;
+    return attach({
+      readOnly: true, view: 'worldList', items: list, nextCursor: cursor,
+      complete: cursor === null, truncated: cursor !== null,
+      page: { limit, returned: list.length, nextCursor: cursor, complete: cursor === null }
+    }, stat, budget);
+  };
+  let count = items.length;
+  let out = make(count);
+  while (count > 1 && !fits(out, budget)) out = make(--count);
+  if (!fits(out, budget)) {
+    return fail('budget_too_small', '单条列表记录无法装入 maxBytes，不返回不可继续的空页', {
+      maxBytes: budget.cap, requestedMaxBytes: budget.requestedMaxBytes,
+      minimumBytes: mcpEnvelopeBytes(out)
+    });
+  }
+  return ok(out);
 }
 
 /** World big card: metadata, binding summary and expandable entries only. */
@@ -252,13 +269,27 @@ export async function v5WorldlineList(db, owner, input = {}) {
       nextQuery: nextQuery('worldlineCard', { campaignId, worldlineId: row.worldline_id })
     });
   }
-  const cursor = more ? encodeBoundCursor(binding, { k: items[items.length - 1].worldlineId }) : null;
-  const out = attach({
-    readOnly: true, view: 'worldlineList', campaignId, items, nextCursor: cursor,
-    complete: cursor === null, truncated: cursor !== null,
-    page: { limit, returned: items.length, nextCursor: cursor, complete: cursor === null }
-  }, stat, budget);
-  return fits(out, budget) ? ok(out) : tooSmall(budget);
+  const make = count => {
+    const list = items.slice(0, count);
+    const cursor = more || count < items.length
+      ? encodeBoundCursor(binding, { k: list[list.length - 1].worldlineId })
+      : null;
+    return attach({
+      readOnly: true, view: 'worldlineList', campaignId, items: list, nextCursor: cursor,
+      complete: cursor === null, truncated: cursor !== null,
+      page: { limit, returned: list.length, nextCursor: cursor, complete: cursor === null }
+    }, stat, budget);
+  };
+  let count = items.length;
+  let out = make(count);
+  while (count > 1 && !fits(out, budget)) out = make(--count);
+  if (!fits(out, budget)) {
+    return fail('budget_too_small', '单条列表记录无法装入 maxBytes，不返回不可继续的空页', {
+      maxBytes: budget.cap, requestedMaxBytes: budget.requestedMaxBytes,
+      minimumBytes: mcpEnvelopeBytes(out)
+    });
+  }
+  return ok(out);
 }
 
 /** Worldline detail: current summary + six V5 partition entries, no state assembly. */

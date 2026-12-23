@@ -2944,8 +2944,16 @@ export async function campaignListV3(db, owner) {
   const campaigns = [];
   for (const row of rows.results) {
     const worldlines = await q(db, 'SELECT worldline_id FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id', owner, row.campaign_id).all();
-    const manifest = await readDoc(db, owner, wfamily('manifest', row.campaign_id, worldlines.results[0]?.worldline_id ?? 'wl-main'));
-    campaigns.push({ id: row.campaign_id, title: manifest?.title ?? row.campaign_id, status: manifest?.status ?? 'active', worldlines: worldlines.results.map(w => w.worldline_id) });
+    const firstWorldline = worldlines.results[0]?.worldline_id ?? 'wl-main';
+    const manifest = await readDoc(db, owner, wfamily('manifest', row.campaign_id, firstWorldline));
+    // Per-worldline V5 marker lets the UI tell "V5 not enabled" apart from a
+    // failure without changing the default selection or initialising anything.
+    const v5ByWorldline = {};
+    for (const world of worldlines.results) {
+      const wlManifest = world.worldline_id === firstWorldline ? manifest : await readDoc(db, owner, wfamily('manifest', row.campaign_id, world.worldline_id));
+      v5ByWorldline[world.worldline_id] = wlManifest?.v5?.enabled === true;
+    }
+    campaigns.push({ id: row.campaign_id, title: manifest?.title ?? row.campaign_id, status: manifest?.status ?? 'active', worldlines: worldlines.results.map(w => w.worldline_id), v5ByWorldline });
   }
   return ok({ active, campaigns });
 }
