@@ -16,12 +16,12 @@ const result=await build({entryPoints:['src/a2ui-host.jsx'],bundle:true,write:fa
 const browser=await chromium.launch({...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}),args:['--no-sandbox']});
 const BASIC='https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
-async function openPage(width=390,height=844){
+async function openPage(width=390,height=844,path='/world'){
   const page=await browser.newPage({viewport:{width,height}});
   page.setDefaultTimeout(6000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://test.invalid/**',r=>r.fulfill({status:200,contentType:'text/html',body:'<div id="app"></div><div id="card"></div>'}));
-  await page.goto('https://test.invalid/world');
+  await page.goto('https://test.invalid'+path);
   await page.addScriptTag({content:result.outputFiles[0].text});
   await page.evaluate(BASIC=>{
     const RULE={scenes:['星港'],intents:['查看人物'],keywords:['人物','档案'],roles:['owner','gm'],priority:60,budget:1200};
@@ -46,6 +46,7 @@ async function openPage(width=390,height=844){
       templates:{'character-card@1':mk(v1)},
       active:{'character-card':{...mk(v1)}},
       actions:{'character.ack':{enabled:true,revision:1,surface:'character-card'}},
+      editActions:{},
       idem:new Map(), receipts:[],
       calls:[],
       catalogId:BASIC
@@ -72,13 +73,14 @@ async function openPage(width=390,height=844){
         }
         if(name==='session_bootstrap')return {campaignId:'test',worldlineId:a.worldlineId??'wl-test',revision:S.rev,state:{clock:{name:'星历',now:12,unit:'日'}},scene:{name:'星港',summary:'浮空港与星轨集市'},memory:[{id:'m1',title:'星港事变',summary:'星轨被封锁',at:'第10日'}],pendingSchedules:[{id:'s1',description:'夜间巡礼',dueAt:12,status:'scheduled'}],waitingOn:[{id:'w1',label:'等待议会回信',status:'pending'}],resume:{recent:[{receiptId:'r0',actionId:'world.tick',revision:7,status:'applied',at:'刚刚'}]},a2ui:[{surface:'character-card',label:'人物卡',version:1,digest:'d1'}]};
         if(name==='worldline_manage'){
+          if(a.op==='listCampaigns')return {active:{campaignId:'test',worldlineId:'wl-test'},campaigns:[{id:'test',title:'测试世界',status:'active',worldlines:['wl-test','wl-alt'],v5ByWorldline:{'wl-test':true,'wl-alt':true}},{id:'test2',title:'第二世界',status:'active',worldlines:['wl-x'],v5ByWorldline:{'wl-x':true}}]};
           if(a.op==='worldCard')return {view:'worldCard',id:'test',title:'合成世界',worldId:'w-1',status:'active',entries:[{id:'e1',label:'星图',nextQuery:{tool:'worldline_manage',arguments:{campaignId:'test',op:'worldlineCard'}}}]};
           if(a.op==='worldList')return {items:[{id:'test',title:'合成世界'},{id:'test2',title:'第二世界'}]};
           if(a.op==='worldlineCard')return {view:'worldlineCard',campaignId:'test',worldlineId:a.worldlineId??'wl-test',revision:S.rev,memoryRevision:2,v5Enabled:true,entries:[{id:'e2',label:'星港纪事',nextQuery:{tool:'worldline_manage',arguments:{campaignId:'test',op:'listSettingDocuments',viewer:'gm',limit:50}}}]};
           if(a.op==='listSettingDocuments')return {items:[{title:'星港纪事',documentId:'doc-1',kind:'worldbook',version:3,visibility:'gm',nextQuery:{tool:'worldline_manage',arguments:{campaignId:'test',op:'worldlineCard'}}}]};
           throw Error('未知 worldline_manage 操作 '+a.op);
         }
-        if(name==='action_manage'){
+        if(name==='a2ui_manage'||name==='action_manage'){
           const activeList=Object.values(S.active).map(t=>({assetId:t.assetId,surface:t.surface,version:t.version,label:t.label,director:t.director,digest:t.digest,mounts:t.mounts,rule:t.rule,query:t.template?.query??TEMPLATE.query}));
           if(a.op==='listA2ui')return {items:activeList};
           if(a.op==='listA2uiVersions')return {items:S.versions,active:activeList};
@@ -118,6 +120,18 @@ async function openPage(width=390,height=844){
             const tpl=S.templates[v.surface+'@'+v.version]??{components:comps,draft:{note:''}};
             return {asset:{assetId:v.assetId,surface:v.surface,version:v.version,digest:v.digest,label:v.label},template:{components:tpl.components,draft:tpl.draft??{}},readOnly:true};
           }
+          if(a.op==='listActions')return {items:[...Object.entries(S.actions),...Object.entries(S.editActions)].map(([actionId,v])=>({actionId,...v}))};
+          if(a.op==='saveAction'){
+            const cur=S.editActions[a.actionId];
+            const rev=cur?.revision??0;
+            if(rev!==a.expectedRevision)throw Error('Action 定义冲突');
+            S.editActions[a.actionId]={...a,revision:rev+1,enabled:true};
+            return {actionId:a.actionId,revision:rev+1};
+          }
+          if(a.op==='readAction'){
+            const cur=S.editActions[a.actionId];
+            return {active:cur?{actionId:a.actionId,...cur}:null};
+          }
           if(a.op==='listConfigs')return {items:Object.entries(S.actions).map(([actionId,v])=>({actionId,...v}))};
           if(a.op==='readConfig')return {record:{actionId:a.actionId,...S.actions[a.actionId]},readOnly:true};
           if(a.op==='enableAction'||a.op==='disableAction'){
@@ -131,6 +145,24 @@ async function openPage(width=390,height=844){
             return {items,total:items.length,considered:S.versions.length,denied:role==='player'?items.length:0,unmatched:0,truncated:false,budget:a.budget??1200,role};
           }
           throw Error('未知 action_manage 操作 '+a.op);
+        }
+        if(name==='director_query'){
+          const role=a.role??'owner';
+          const items=S.versions.filter(v=>S.active[v.surface]&&S.active[v.surface].version===v.version&&(v.rule?.roles??['owner','gm']).includes(role)).map(v=>({id:v.surface,assetId:v.assetId,version:v.version,digest:S.active[v.surface]?.digest??v.digest,label:v.label,summary:v.director,useWhen:{scenes:['星港'],intents:['查看人物'],keywords:['人物','档案'],roles:['owner','gm'],priority:60},mounts:v.mounts,parameter:'recordId',call:{tool:'ui_view',arguments:{surface:v.surface,params:{recordId:'p1'}}},budgetHint:1200}));
+          return {items,total:items.length,considered:S.versions.length,denied:role==='player'?items.length:0,unmatched:0,truncated:false,budget:a.budget??1200,role};
+        }
+        if(name==='persona_manage'){
+          if(a.op==='load'){
+            if(a.part==='episodes')return {items:[{id:'ep1',title:'初遇',summary:'在星港初次相遇',at:'第1日'}]};
+            if(a.part==='artifacts')return {items:[{id:'a1',name:'星之碎片',summary:'微弱发光'}]};
+            return structuredClone(S.profile);
+          }
+          if(a.op==='update'){
+            if(a.personaId!==S.profile.personaId||a.expectedRevision!==S.profile.revision)throw Error('人格档案版本冲突');
+            S.profile.core.preferences=structuredClone(a.patch.parts.preferences);S.profile.revision++;
+            return {revision:S.profile.revision};
+          }
+          throw Error('未模拟的 persona_manage 操作 '+a.op);
         }
         if(name==='persona_load'){
           if(a.part==='episodes')return {items:[{id:'ep1',title:'初遇',summary:'在星港初次相遇',at:'第1日'}]};
@@ -241,19 +273,61 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await page.getByText('打开失败：记录不存在',{exact:false}).waitFor();
   assert.equal((await callsOf(page)).filter(c=>c.name==='action_execute').length,1);
 
-  // --- Theme toggle
-  const theme=page.getByRole('button',{name:/切换主题/});
-  const initialTheme=await theme.getAttribute('aria-label');
-  assert.match(initialTheme,/^切换主题 · 当前(深色|浅色)$/);
-  const otherTheme=initialTheme.includes('深色')?'浅色':'深色';
-  const otherClass=otherTheme==='浅色'?'noa-theme-light':'noa-theme-dark';
-  await theme.click();
-  assert.equal(await theme.getAttribute('aria-label'),'切换主题 · 当前'+otherTheme);
-  assert.ok((await page.locator('#app > div').getAttribute('class')).includes(otherClass));
-  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.theme')),otherTheme==='浅色'?'light':'dark');
-  await theme.click();
-  assert.equal(await theme.getAttribute('aria-label'),initialTheme);
+  // --- Dual theme switch: 星夜 Starlight / 晨曦 Daybreak / 系统 System
+  const shellRoot=page.locator('#app > div');
+  const starBtn=page.getByRole('button',{name:'主题 · 星夜',exact:true});
+  const dayBtn=page.getByRole('button',{name:'主题 · 晨曦',exact:true});
+  const sysBtn=page.locator('[data-theme-option="system"]');
+  // default preference is 'system' and is NOT written until the user chooses
+  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.theme')),null);
+  assert.equal(await sysBtn.getAttribute('aria-pressed'),'true');
+  assert.equal(await shellRoot.getAttribute('data-theme-pref'),'system');
+  // 晨曦 (Daybreak, light)
+  await dayBtn.click();
+  assert.equal(await dayBtn.getAttribute('aria-pressed'),'true');
+  assert.equal(await starBtn.getAttribute('aria-pressed'),'false');
+  assert.ok((await shellRoot.getAttribute('class')).includes('noa-theme-light'));
+  assert.ok((await shellRoot.getAttribute('class')).includes('a2ui-light'));
+  assert.equal(await shellRoot.getAttribute('data-theme'),'light');
+  assert.equal(await shellRoot.getAttribute('data-theme-pref'),'daybreak');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.theme')),'daybreak');
+  const dayBg=await shellRoot.evaluate(el=>getComputedStyle(el).backgroundColor);
+  const dayRadiusBtn=await page.locator('section[aria-label="世界"] button').first().evaluate(el=>getComputedStyle(el).borderRadius);
+  // 星夜 (Starlight, dark)
+  await starBtn.click();
+  assert.equal(await starBtn.getAttribute('aria-pressed'),'true');
+  assert.ok((await shellRoot.getAttribute('class')).includes('noa-theme-dark'));
+  assert.ok((await shellRoot.getAttribute('class')).includes('a2ui-dark'));
+  assert.equal(await shellRoot.getAttribute('data-theme'),'dark');
+  assert.equal(await shellRoot.getAttribute('data-theme-pref'),'starlight');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.theme')),'starlight');
+  const darkBg=await shellRoot.evaluate(el=>getComputedStyle(el).backgroundColor);
+  assert.notEqual(dayBg,darkBg,'switching theme must change resolved surface colors');
+  assert.equal(dayRadiusBtn,'12px','button radius must be 12px');
+  // 系统: follows the OS colour scheme (matchMedia) at runtime
+  const prefersLight=await page.evaluate(()=>matchMedia('(prefers-color-scheme: light)').matches);
+  await sysBtn.click();
+  assert.equal(await sysBtn.getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.theme')),'system');
+  assert.equal(await shellRoot.getAttribute('data-theme'),prefersLight?'light':'dark');
+  assert.equal(await sysBtn.getAttribute('aria-label'),'主题 · 系统（跟随系统，当前'+(prefersLight?'晨曦':'星夜')+'）');
+  await page.emulateMedia({colorScheme:prefersLight?'dark':'light'});
+  await page.waitForFunction(want=>document.querySelector('#app > div')?.dataset.theme===want,prefersLight?'dark':'light');
+  assert.equal(await sysBtn.getAttribute('aria-label'),'主题 · 系统（跟随系统，当前'+(prefersLight?'星夜':'晨曦')+'）');
+  await page.emulateMedia({colorScheme:null});
+  await page.waitForFunction(want=>document.querySelector('#app > div')?.dataset.theme===want,prefersLight?'light':'dark');
+  // preference persistence: a fresh mount reads `noa.theme` back (daybreak)
+  await dayBtn.click();
+  await page.evaluate(()=>{NoaA2uiHost.renderWebShell(document.querySelector('#card'),window.api);});
+  const remount=page.locator('#card > div');
+  await page.waitForFunction(()=>document.querySelector('#card > div')?.dataset.theme==='light');
+  assert.equal(await remount.getAttribute('data-theme-pref'),'daybreak');
+  assert.ok((await remount.getAttribute('class')).includes('noa-theme-light'));
+  assert.equal(await page.evaluate(()=>localStorage.getItem('noa.scope')),null,'theme preference must stay isolated from world scope/saves');
+  await page.evaluate(()=>{document.querySelector('#card').remove();});
   await page.evaluate(()=>{try{localStorage.removeItem('noa.theme');}catch{}});
+  await sysBtn.click();
+  assert.equal(await sysBtn.getAttribute('aria-pressed'),'true');
 
   // --- Library page
   await page.locator('nav.noa-nav').getByRole('button',{name:/图书馆/}).click();
@@ -290,12 +364,16 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await lib.getByText('/summary ← 修订摘要',{exact:true}).waitFor();
   assert.equal((await callsOf(page)).filter(c=>c.name==='state_commit').length,0,'draft edit must not commit before confirm');
   await lib.getByRole('button',{name:'确认写入',exact:true}).click();
-  await lib.getByText('已提交并回读权威状态（R9）',{exact:true}).waitFor();
+  await lib.getByText('已通过 Action 提交并回读权威状态（R9）',{exact:true}).waitFor();
   await lib.getByText('修订摘要',{exact:true}).first().waitFor();
   calls=await callsOf(page);
-  const commit=calls.find(c=>c.name==='state_commit');
+  const saved=calls.find(c=>c.name==='action_manage'&&c.arguments.op==='saveAction');
+  assert.ok(saved,'typed edit must be saved as an executable Action');
+  assert.equal(saved.arguments.expectedRevision,0);
+  assert.deepEqual(saved.arguments.config.rule.v5.effects.value,{section:'actors',id:'p1',path:'/summary'});
+  const commit=calls.find(c=>c.name==='action_execute'&&String(c.arguments.idempotencyKey).startsWith('ui-edit-'));
   assert.equal(commit.arguments.expectedRevision,8);
-  assert.deepEqual(commit.arguments.operations,[{op:'set',section:'actors',id:'p1',path:'/summary',value:'修订摘要'}]);
+  assert.equal(commit.arguments.params.value,'修订摘要');
   assert.match(commit.arguments.idempotencyKey,/^ui-edit-k-/);
   // other categories: 势力 list empty state, 世界书 setting documents, 权威档案 worldline card
   await lib.getByRole('button',{name:'势力',exact:true}).click();
@@ -320,7 +398,7 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await noa.getByRole('radio',{name:'鹈鹕羽衣'}).click();
   await noa.getByRole('button',{name:'预览衣装',exact:true}).click();
   await noa.getByText('已预览衣装「鹈鹕羽衣」，尚未保存。',{exact:true}).waitFor();
-  assert.equal((await callsOf(page)).filter(c=>c.name==='persona_update').length,0);
+  assert.equal((await callsOf(page)).filter(c=>c.name==='persona_manage'&&c.arguments.op==='update').length,0);
   await noa.getByRole('button',{name:'保存衣装配置',exact:true}).click();
   await page.getByText('衣装配置已提交并独立回读。模型执行仍待接入。',{exact:true}).waitFor();
   let home=await page.evaluate(()=>window.state.profile.core.preferences);
@@ -345,7 +423,7 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   home=await page.evaluate(()=>window.state.profile.core.preferences);
   assert.deepEqual(home,{preserve:true,noaHome:{personality:{name:'夜巡者'},skin:'pelican',pendant:'halo',model:{id:'astral-7b',reasoning:'medium'}}});
   assert.equal(await page.evaluate(()=>window.state.profile.revision),5);
-  const updates=(await callsOf(page)).filter(c=>c.name==='persona_update');
+  const updates=(await callsOf(page)).filter(c=>c.name==='persona_manage'&&c.arguments.op==='update');
   assert.equal(updates.length,4);
   assert.equal(new Set(updates.map(u=>u.arguments.idempotencyKey)).size,4);
   for(const u of updates)assert.ok(u.arguments.expectedRevision>=1&&u.arguments.patch.parts.preferences.preserve===true);
@@ -376,8 +454,8 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await preview.getByText('示例人物 · 人物卡',{exact:true}).waitFor();
   await preview.getByRole('button',{name:'确认收到'}).click();
   await preview.getByText('预览模式：不提交任何业务事务',{exact:true}).waitFor();
-  assert.equal((await callsOf(page)).filter(c=>c.name==='action_execute').length,1,'preview must not submit actions');
-  assert.equal((await callsOf(page)).filter(c=>c.name==='action_manage'&&c.arguments.op==='publishA2ui').length,0);
+  assert.equal((await callsOf(page)).filter(c=>c.name==='action_execute').length,2,'preview must not submit actions');
+  assert.equal((await callsOf(page)).filter(c=>c.name==='a2ui_manage'&&c.arguments.op==='publishA2ui').length,0);
   // publish immutable v2
   const tpl=await page.evaluate(()=>JSON.parse(document.querySelector('section[aria-label="管理"] textarea').value));
   tpl.version=2;
@@ -389,15 +467,15 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await admin.getByText('已激活 character-card v2',{exact:true}).waitFor();
   await admin.getByText('激活版本 v2 · 人物卡',{exact:false}).waitFor();
   calls=await callsOf(page);
-  assert.equal(lastCall(calls,'action_manage','activateA2ui').arguments.expectedDigest,'d1');
-  assert.equal(lastCall(calls,'action_manage','activateA2ui').arguments.version,2);
+  assert.equal(lastCall(calls,'a2ui_manage','activateA2ui').arguments.expectedDigest,'d1');
+  assert.equal(lastCall(calls,'a2ui_manage','activateA2ui').arguments.version,2);
   // rollback to v1 by expectedDigest
   await admin.getByRole('button',{name:'回退到 v1',exact:true}).click();
   await admin.getByRole('button',{name:'确认',exact:true}).click();
   await admin.getByText('已回退到 character-card v1',{exact:true}).waitFor();
   await admin.getByText('激活版本 v1 · 人物卡',{exact:false}).waitFor();
   calls=await callsOf(page);
-  const rb=lastCall(calls,'action_manage','rollbackA2ui');
+  const rb=lastCall(calls,'a2ui_manage','rollbackA2ui');
   assert.equal(rb.arguments.expectedDigest,'d2-'+'character.card'.length);
   assert.equal(rb.arguments.surface,'character-card');
   assert.equal(rb.arguments.version,1);
@@ -406,7 +484,7 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await admin.getByRole('button',{name:'确认',exact:true}).click();
   await admin.getByText('已停用 character-card',{exact:true}).waitFor();
   await admin.getByText('未激活',{exact:true}).first().waitFor();
-  assert.equal(lastCall(await callsOf(page),'action_manage','deactivateA2ui').arguments.expectedDigest,'d1');
+  assert.equal(lastCall(await callsOf(page),'a2ui_manage','deactivateA2ui').arguments.expectedDigest,'d1');
   // re-activate v1 for mount validation section
   await admin.getByRole('button',{name:'激活 v1',exact:true}).first().click();
   await admin.getByRole('button',{name:'确认',exact:true}).click();
@@ -420,7 +498,7 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   // actions module: read config, toggle with confirm
   await admin.getByRole('button',{name:'Action 管理',exact:true}).click();
   await admin.getByText('character.ack',{exact:false}).first().waitFor();
-  await admin.getByRole('button',{name:'读取配置',exact:true}).click();
+  await admin.getByRole('button',{name:'读取配置',exact:true}).first().click();
   await admin.getByText('Action 配置 · character.ack',{exact:true}).waitFor();
   await admin.getByRole('button',{name:'停用 character.ack',exact:true}).click();
   await admin.getByRole('button',{name:'确认',exact:true}).click();
@@ -436,7 +514,7 @@ const lastCall=(calls,name,op)=>[...calls].reverse().find(c=>c.name===name&&(!op
   await admin.getByText('recordId',{exact:true}).first().waitFor();
   await admin.getByText('场景：星港；意图：查看人物；关键词：人物/档案',{exact:true}).waitFor();
   await admin.getByText('导演规则索引',{exact:true}).waitFor();
-  const dq=lastCall(await callsOf(page),'action_manage','directorQuery');
+  const dq=lastCall(await callsOf(page),'director_query');
   assert.deepEqual({scene:dq.arguments.scene,intent:dq.arguments.intent,role:dq.arguments.role},{scene:'星港',intent:'查看人物',role:'owner'});
   // data module + dev mode JSON only when explicitly enabled
   await admin.getByRole('button',{name:'数据管理',exact:true}).click();

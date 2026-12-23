@@ -1095,7 +1095,10 @@ test('PERSONA-01b Web shell NOA page: preview is local-only, each saved slice st
   };
   const home = async () => ((await profile()).core.preferences ?? {}).noaHome ?? {};
   const portrait = async () => {
-    const svgs = await page.locator('section[aria-label="诺娅"] svg').evaluateAll((els: any[]) => els.map(e => e.outerHTML).join('\n'));
+    // Compare the portrait artwork itself. Status/notice alerts and UI Kit
+    // Lucide icons also render <svg> nodes inside the section; they depend on
+    // transient notices and must not participate in the art comparison.
+    const svgs = await page.locator('section[aria-label="诺娅"] svg[role="img"][aria-label="诺娅立绘"]').evaluateAll((els: any[]) => els.map(e => e.outerHTML).join('\n'));
     assert.ok(svgs.length > 200, 'portrait SVG must be rendered');
     // React useId values differ between renders; normalise them so the art can be compared.
     return svgs.replace(/_r_[0-9a-z]+__/g, '_r_ID__');

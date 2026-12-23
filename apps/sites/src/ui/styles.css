@@ -1,0 +1,531 @@
+/* NOA UI Kit — Tailwind CSS v4 entry (compiled by scripts/build-css.mjs into
+   src/ui/generated-styles.js and injected at runtime as the single style tag).
+   Every colour is a semantic CSS variable; business components never hardcode
+   theme colours. Starlight = dark (星夜紫 × 银白), Daybreak = light (月白 × 薰衣草紫). */
+@import "tailwindcss" source(none);
+
+@source "../a2ui-host.jsx";
+@source "../a2ui-visuals.jsx";
+@source "../a2ui-basic.jsx";
+@source "../ui-preview.jsx";
+@source "./*.jsx";
+
+@theme inline {
+  --font-display: var(--noa-font-display);
+  --font-body: var(--noa-font-body);
+  --font-mono: var(--noa-font-mono);
+
+  --color-canvas: var(--noa-bg-0);
+  --color-surface: var(--noa-bg-1);
+  --color-surface-2: var(--noa-bg-2);
+  --color-surface-3: var(--noa-bg-3);
+  --color-card: var(--noa-surface);
+  --color-card-solid: var(--noa-surface-solid);
+  --color-card-2: var(--noa-surface-2);
+  --color-card-3: var(--noa-surface-3);
+  --color-fg: var(--noa-text);
+  --color-muted: var(--noa-text-muted);
+  --color-faint: var(--noa-text-faint);
+  --color-line: var(--noa-line);
+  --color-line-strong: var(--noa-line-strong);
+  --color-primary: var(--noa-primary);
+  --color-primary-strong: var(--noa-primary-strong);
+  --color-on-primary: var(--noa-on-primary);
+  --color-silver: var(--noa-silver);
+  --color-gold: var(--noa-gold);
+  --color-success: var(--noa-success);
+  --color-warning: var(--noa-warning);
+  --color-danger: var(--noa-danger);
+  --color-info: var(--noa-info);
+  --color-glass: var(--noa-glass);
+  --color-scrim: var(--noa-scrim);
+
+  --radius-btn: 12px;
+  --radius-field: 12px;
+  --radius-card: 16px;
+  --radius-dialog: 24px;
+  --radius-pill: 999px;
+
+  --shadow-soft: var(--noa-shadow-soft);
+  --shadow-hero: var(--noa-shadow);
+  --shadow-glow: var(--noa-glow);
+}
+
+@theme {
+  --animate-shimmer: noa-shimmer 1.4s ease infinite;
+  --animate-toast-in: noa-toast-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-rise: noa-rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-fade-in: noa-fade-in 0.18s ease both;
+  --animate-spin: noa-spin 0.8s linear infinite;
+}
+
+@keyframes noa-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes noa-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes noa-toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes noa-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes noa-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@layer base {
+  /* Token scopes. `.noa-theme-root` is NOT a token scope: it is a nested
+     typography wrapper (and the tooltip portal root, which always carries an
+     explicit .noa-theme-light / .noa-theme-dark class), so it must inherit the
+     surrounding theme instead of re-declaring the dark defaults. */
+  :where(.noa-shell, .noa-mcp, .noa-preview) {
+    --noa-font-display: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    --noa-font-body: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --noa-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --noa-space-1: 4px;
+    --noa-space-2: 8px;
+    --noa-space-3: 12px;
+    --noa-space-4: 16px;
+    --noa-space-5: 20px;
+    --noa-space-6: 24px;
+    --noa-space-8: 32px;
+    --noa-tap: 44px;
+    /* Official A2UI basic catalog theme bridge (kept for SDK custom elements). */
+    --a2ui-color-background: var(--noa-bg-1);
+    --a2ui-color-on-background: var(--noa-text);
+    --a2ui-color-surface: var(--noa-surface-solid);
+    --a2ui-color-on-surface: var(--noa-text);
+    --a2ui-color-primary: var(--noa-primary-strong);
+    --a2ui-color-primary-light: var(--noa-primary);
+    --a2ui-color-primary-dark: var(--noa-primary-strong);
+    --a2ui-color-primary-hover: var(--noa-primary-strong);
+    --a2ui-color-on-primary: var(--noa-on-primary);
+    --a2ui-color-secondary: var(--noa-surface-2);
+    --a2ui-color-secondary-light: var(--noa-surface-2);
+    --a2ui-color-secondary-dark: var(--noa-surface-3);
+    --a2ui-color-secondary-hover: var(--noa-surface-3);
+    --a2ui-color-on-secondary: var(--noa-text);
+    --a2ui-color-border: var(--noa-line-strong);
+    --a2ui-border-radius: var(--radius-card);
+    --a2ui-border-width: 1px;
+    --a2ui-color-input: var(--noa-bg-2);
+    --a2ui-color-on-input: var(--noa-text);
+    --a2ui-font-family-title: var(--noa-font-display);
+    --a2ui-font-family-monospace: var(--noa-font-mono);
+    --a2ui-grid-base: 8px;
+    --a2ui-font-size: 15px;
+    --a2ui-font-scale: 1.2;
+    --a2ui-line-height-body: 1.6;
+    /* Starlight (default / dark) semantic tokens. */
+    color-scheme: dark;
+    --noa-bg-0: #0a0717;
+    --noa-bg-1: #110d22;
+    --noa-bg-2: #18132f;
+    --noa-bg-3: #221b44;
+    --noa-surface: rgba(27, 21, 54, 0.86);
+    --noa-surface-solid: #1b1536;
+    --noa-surface-2: rgba(40, 31, 78, 0.78);
+    --noa-surface-3: rgba(58, 45, 110, 0.55);
+    --noa-line: rgba(190, 180, 255, 0.16);
+    --noa-line-strong: rgba(198, 186, 255, 0.34);
+    --noa-text: #f5f2ff;
+    --noa-text-muted: #bdb5df;
+    --noa-text-faint: #9890bf;
+    --noa-primary: #b9a3ff;
+    --noa-primary-strong: #6a4de8;
+    --noa-on-primary: #f7f4ff;
+    --noa-silver: #e8ebf7;
+    --noa-gold: #ecd9a8;
+    --noa-success: #7ee0b3;
+    --noa-warning: #f2c66f;
+    --noa-danger: #ff9aa6;
+    --noa-info: #9ad4ff;
+    --noa-shadow: 0 18px 44px rgba(2, 1, 10, 0.58);
+    --noa-shadow-soft: 0 8px 24px rgba(2, 1, 10, 0.38);
+    --noa-glow: 0 0 32px rgba(139, 113, 255, 0.32);
+    --noa-scrim: rgba(4, 2, 14, 0.66);
+    --noa-hero: radial-gradient(120% 86% at 82% 0%, rgba(150, 124, 255, 0.42) 0%, rgba(84, 62, 180, 0.18) 42%, rgba(10, 7, 23, 0) 72%), linear-gradient(168deg, #1b1440 0%, #120d28 52%, #0c081c 100%);
+    --noa-hero-dawn: radial-gradient(110% 80% at 20% 0%, rgba(255, 224, 178, 0.30) 0%, rgba(160, 120, 255, 0.22) 46%, rgba(10, 7, 23, 0) 76%), linear-gradient(170deg, #241a4e, #120d28 60%, #0c081c);
+    --noa-glass: rgba(16, 12, 34, 0.82);
+    --noa-skeleton: linear-gradient(100deg, rgba(190, 180, 255, 0.06) 20%, rgba(190, 180, 255, 0.16) 40%, rgba(190, 180, 255, 0.06) 60%);
+    --noa-starfield: radial-gradient(1px 1px at 12% 18%, rgba(230, 228, 255, 0.7) 50%, transparent 51%), radial-gradient(1px 1px at 78% 8%, rgba(230, 228, 255, 0.55) 50%, transparent 51%), radial-gradient(1.4px 1.4px at 42% 32%, rgba(214, 204, 255, 0.5) 50%, transparent 51%), radial-gradient(1px 1px at 88% 46%, rgba(230, 228, 255, 0.4) 50%, transparent 51%), radial-gradient(1px 1px at 22% 62%, rgba(230, 228, 255, 0.32) 50%, transparent 51%);
+  }
+
+  .noa-theme-dark {
+    color-scheme: dark;
+    --noa-bg-0: #0a0717;
+    --noa-bg-1: #110d22;
+    --noa-bg-2: #18132f;
+    --noa-bg-3: #221b44;
+    --noa-surface: rgba(27, 21, 54, 0.86);
+    --noa-surface-solid: #1b1536;
+    --noa-surface-2: rgba(40, 31, 78, 0.78);
+    --noa-surface-3: rgba(58, 45, 110, 0.55);
+    --noa-line: rgba(190, 180, 255, 0.16);
+    --noa-line-strong: rgba(198, 186, 255, 0.34);
+    --noa-text: #f5f2ff;
+    --noa-text-muted: #bdb5df;
+    --noa-text-faint: #9890bf;
+    --noa-primary: #b9a3ff;
+    --noa-primary-strong: #6a4de8;
+    --noa-on-primary: #f7f4ff;
+    --noa-silver: #e8ebf7;
+    --noa-gold: #ecd9a8;
+    --noa-success: #7ee0b3;
+    --noa-warning: #f2c66f;
+    --noa-danger: #ff9aa6;
+    --noa-info: #9ad4ff;
+    --noa-shadow: 0 18px 44px rgba(2, 1, 10, 0.58);
+    --noa-shadow-soft: 0 8px 24px rgba(2, 1, 10, 0.38);
+    --noa-glow: 0 0 32px rgba(139, 113, 255, 0.32);
+    --noa-scrim: rgba(4, 2, 14, 0.66);
+    --noa-hero: radial-gradient(120% 86% at 82% 0%, rgba(150, 124, 255, 0.42) 0%, rgba(84, 62, 180, 0.18) 42%, rgba(10, 7, 23, 0) 72%), linear-gradient(168deg, #1b1440 0%, #120d28 52%, #0c081c 100%);
+    --noa-hero-dawn: radial-gradient(110% 80% at 20% 0%, rgba(255, 224, 178, 0.30) 0%, rgba(160, 120, 255, 0.22) 46%, rgba(10, 7, 23, 0) 76%), linear-gradient(170deg, #241a4e, #120d28 60%, #0c081c);
+    --noa-glass: rgba(16, 12, 34, 0.82);
+    --noa-skeleton: linear-gradient(100deg, rgba(190, 180, 255, 0.06) 20%, rgba(190, 180, 255, 0.16) 40%, rgba(190, 180, 255, 0.06) 60%);
+    --noa-starfield: radial-gradient(1px 1px at 12% 18%, rgba(230, 228, 255, 0.7) 50%, transparent 51%), radial-gradient(1px 1px at 78% 8%, rgba(230, 228, 255, 0.55) 50%, transparent 51%), radial-gradient(1.4px 1.4px at 42% 32%, rgba(214, 204, 255, 0.5) 50%, transparent 51%), radial-gradient(1px 1px at 88% 46%, rgba(230, 228, 255, 0.4) 50%, transparent 51%), radial-gradient(1px 1px at 22% 62%, rgba(230, 228, 255, 0.32) 50%, transparent 51%);
+  }
+
+  /* Daybreak (light) — 月白 × 薰衣草紫. */
+  .noa-theme-light {
+    color-scheme: light;
+    --noa-bg-0: #f4f6fc;
+    --noa-bg-1: #eef1fa;
+    --noa-bg-2: #e4e8f6;
+    --noa-bg-3: #d5daf0;
+    --noa-surface: rgba(255, 255, 255, 0.9);
+    --noa-surface-solid: #ffffff;
+    --noa-surface-2: rgba(238, 240, 252, 0.94);
+    --noa-surface-3: rgba(219, 222, 248, 0.86);
+    --noa-line: rgba(64, 56, 128, 0.16);
+    --noa-line-strong: rgba(72, 58, 148, 0.32);
+    --noa-text: #1b1736;
+    --noa-text-muted: #4f4a7a;
+    --noa-text-faint: #625d8c;
+    --noa-primary: #5b45c9;
+    --noa-primary-strong: #4a33b8;
+    --noa-on-primary: #ffffff;
+    --noa-silver: #3d3860;
+    --noa-gold: #7a5a1a;
+    --noa-success: #176a4c;
+    --noa-warning: #85520c;
+    --noa-danger: #a82f44;
+    --noa-info: #245c9b;
+    --noa-shadow: 0 18px 40px rgba(46, 36, 110, 0.14);
+    --noa-shadow-soft: 0 8px 22px rgba(46, 36, 110, 0.1);
+    --noa-glow: 0 0 28px rgba(110, 86, 230, 0.16);
+    --noa-scrim: rgba(24, 18, 58, 0.42);
+    --noa-hero: radial-gradient(120% 86% at 84% 0%, rgba(150, 130, 255, 0.34) 0%, rgba(110, 90, 230, 0.12) 44%, rgba(244, 246, 252, 0) 72%), linear-gradient(168deg, #e9e5ff 0%, #f3f1fc 54%, #f8f7fd 100%);
+    --noa-hero-dawn: radial-gradient(110% 80% at 20% 0%, rgba(255, 216, 160, 0.5) 0%, rgba(160, 140, 255, 0.2) 48%, rgba(244, 246, 252, 0) 76%), linear-gradient(170deg, #f1e9ff, #f7f5fd 60%, #fbfafe);
+    --noa-glass: rgba(248, 249, 254, 0.86);
+    --noa-skeleton: linear-gradient(100deg, rgba(90, 70, 180, 0.06) 20%, rgba(90, 70, 180, 0.14) 40%, rgba(90, 70, 180, 0.06) 60%);
+    --noa-starfield: none;
+  }
+
+  .noa-theme-root {
+    font-family: var(--noa-font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--noa-text);
+  }
+  .noa-shell, .noa-mcp, .noa-preview {
+    font-family: var(--noa-font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    letter-spacing: 0.01em;
+    color: var(--noa-text);
+    background-color: var(--noa-bg-0);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .noa-shell *, .noa-mcp *, .noa-preview * { box-sizing: border-box; }
+
+  /* Unified focus ring for every interactive element in the NOA surfaces. */
+  :where(.noa-shell, .noa-mcp, .noa-preview, .noa-theme-root) :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--noa-primary);
+    outline-offset: 2px;
+  }
+  :where(.noa-shell, .noa-mcp, .noa-preview, .noa-theme-root) ::selection {
+    background: color-mix(in srgb, var(--noa-primary) 35%, transparent);
+  }
+  :where(.noa-shell, .noa-mcp, .noa-preview, .noa-theme-root) a { color: var(--noa-primary); }
+}
+
+@layer components {
+  /* ---- Shell surfaces ------------------------------------------------- */
+  .noa-shell {
+    position: relative;
+    max-width: 760px;
+    margin: 0 auto;
+    min-height: 100dvh;
+    background: radial-gradient(120% 60% at 50% -10%, rgba(124, 98, 255, 0.18) 0%, rgba(124, 98, 255, 0) 60%), var(--noa-bg-0);
+    overflow-x: clip;
+  }
+  .noa-shell::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.5;
+    background-image: var(--noa-starfield);
+  }
+  .noa-theme-light.noa-shell::before { opacity: 0; }
+  .noa-preview {
+    position: relative;
+    max-width: 960px;
+    margin: 0 auto;
+    min-height: 100dvh;
+    background: var(--noa-bg-0);
+    overflow-x: clip;
+  }
+  .noa-mcp { padding: 12px; min-height: 0; height: auto; }
+
+  /* ---- Web shell chrome (top bar, scope selector, bottom nav) ---------- */
+  .noa-top {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--noa-line);
+    color: var(--noa-silver);
+  }
+  .noa-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .noa-brand-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: var(--radius-btn);
+    color: var(--noa-primary);
+    background: color-mix(in srgb, var(--noa-primary) 16%, transparent);
+    border: 1px solid var(--noa-line-strong);
+  }
+  .noa-brand-text { display: grid; min-width: 0; line-height: 1.2; }
+  .noa-brand-text b {
+    font-family: var(--noa-font-display);
+    font-size: 15px;
+    letter-spacing: 0.14em;
+    color: var(--noa-silver);
+  }
+  .noa-brand-text small {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--noa-text-muted);
+    white-space: nowrap;
+  }
+  .noa-top-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
+  .noa-scope {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px 16px 0;
+  }
+  .noa-scope label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: var(--noa-text-muted);
+  }
+  .noa-main {
+    position: relative;
+    z-index: 1;
+    padding: 16px 16px calc(96px + env(safe-area-inset-bottom));
+    overflow-wrap: anywhere;
+  }
+  .noa-nav {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    z-index: 40;
+    width: min(100%, 760px);
+    display: flex;
+    gap: 6px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    background: var(--noa-glass);
+    border-top: 1px solid var(--noa-line-strong);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .noa-nav button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 4px;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.2;
+    color: var(--noa-text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-btn);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+  .noa-nav button:hover { color: var(--noa-text); background: var(--noa-surface-2); }
+  .noa-nav button:active { transform: scale(0.97); }
+  .noa-nav button[aria-current="page"] {
+    color: var(--noa-silver);
+    background: color-mix(in srgb, var(--noa-primary) 20%, transparent);
+    border-color: var(--noa-line-strong);
+  }
+  .noa-nav-ico { display: inline-flex; align-items: center; justify-content: center; }
+
+  /* ---- Hero surfaces (gradient tokens only) --------------------------- */
+  .noa-hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    padding: 24px 20px 22px;
+    background: var(--noa-hero);
+    border: 1px solid var(--noa-line);
+    box-shadow: var(--noa-shadow-soft);
+  }
+  .noa-hero.tone-dawn { background: var(--noa-hero-dawn); }
+  .noa-hero.tone-silver { background: linear-gradient(160deg, var(--noa-surface-2), var(--noa-bg-1)); }
+  .noa-hero.has-art { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+  .noa-hero-art { width: clamp(76px, 24vw, 128px); max-width: 38%; pointer-events: none; }
+  .noa-hero-art svg { width: 100%; height: auto; display: block; }
+
+  /* ---- Dialog / Drawer (native <dialog>; radius 24px) ------------------ */
+  .noa-overlay {
+    width: min(94vw, 720px);
+    /* The UA stylesheet caps modal dialogs at `calc(100% - 6px - 2em)`;
+       our widths and insets are already bounded by the tokens below. */
+    max-width: none;
+    max-height: 86dvh;
+    overflow: auto;
+    color: var(--noa-text);
+    background: var(--noa-bg-1);
+    border: 1px solid var(--noa-line-strong);
+    border-radius: var(--radius-dialog);
+    padding: 18px;
+    box-shadow: var(--noa-shadow);
+  }
+  .noa-overlay[open] { animation: noa-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .noa-overlay.drawer {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: min(100%, 760px);
+    max-width: none;
+    max-height: 88dvh;
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .noa-overlay::backdrop {
+    background: var(--noa-scrim);
+    backdrop-filter: blur(4px);
+  }
+
+  /* ---- Progress (inline width style kept for deterministic rendering) - */
+  .noa-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(90deg, var(--noa-primary-strong), var(--noa-primary), var(--noa-silver));
+    transition: width 0.28s ease;
+  }
+
+  /* ---- Skeleton ------------------------------------------------------- */
+  .noa-skel { display: grid; gap: 10px; padding: 4px 0; }
+  .noa-skel i {
+    display: block;
+    height: 14px;
+    border-radius: var(--radius-pill);
+    background: var(--noa-skeleton);
+    background-size: 200% 100%;
+    animation: noa-shimmer 1.4s ease infinite;
+  }
+
+  /* ---- Markdown prose (SafeMarkdown container) ------------------------ */
+  .noa-markdown { overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.72; color: var(--noa-text); }
+  .noa-markdown h1, .noa-markdown h2, .noa-markdown h3 {
+    font-family: var(--noa-font-display); letter-spacing: 0.04em; margin: 0.8em 0 0.35em; color: var(--noa-silver);
+  }
+  .noa-markdown h1 { font-size: 21px; }
+  .noa-markdown h2 { font-size: 18px; }
+  .noa-markdown h3 { font-size: 15.5px; }
+  .noa-markdown p { margin: 0.5em 0; }
+  .noa-markdown ul, .noa-markdown ol { padding-inline-start: 1.35em; margin: 0.45em 0; list-style: revert; }
+  .noa-markdown li { margin: 0.2em 0; }
+  .noa-markdown blockquote {
+    margin: 0.6em 0; padding: 6px 12px; border-left: 3px solid var(--noa-primary);
+    background: var(--noa-card); border-radius: 0 12px 12px 0; color: var(--noa-text-muted);
+  }
+  .noa-markdown code {
+    font-family: var(--noa-font-mono); font-size: 0.9em; background: var(--noa-bg-2);
+    border: 1px solid var(--noa-line); border-radius: 6px; padding: 1px 5px;
+  }
+  .noa-markdown pre { background: var(--noa-bg-2); border: 1px solid var(--noa-line); border-radius: 12px; padding: 12px; overflow: auto; }
+  .noa-markdown pre code { border: 0; background: transparent; padding: 0; }
+  .noa-markdown table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 0.6em 0; }
+  .noa-markdown th, .noa-markdown td { border: 1px solid var(--noa-line-strong); padding: 6px 8px; text-align: left; }
+  .noa-markdown th { background: var(--noa-card-2); font-weight: 600; }
+  .noa-markdown a { color: var(--noa-primary); text-decoration: underline; }
+  .noa-markdown input[type="checkbox"] { margin-inline-end: 6px; vertical-align: middle; }
+  .noa-shell svg[role="img"], .noa-mcp svg[role="img"], .noa-preview svg[role="img"] { max-width: 100%; height: auto; display: block; }
+
+  /* ---- Structural helpers kept for host wrappers and data hooks -------- */
+  .noa-stack { display: grid; gap: 12px; min-width: 0; }
+  .noa-inline-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .noa-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 14px 2px 8px; }
+  .noa-section-head h2 {
+    margin: 0; font-family: var(--noa-font-display); font-size: 18px; font-weight: 700;
+    letter-spacing: 0.06em; color: var(--noa-silver);
+  }
+  .noa-section-head small { color: var(--noa-text-faint); font-size: 12px; }
+  .noa-section-label {
+    margin: 2px 0; font-family: var(--noa-font-display); font-size: 15px; font-weight: 700;
+    letter-spacing: 0.06em; color: var(--noa-silver);
+  }
+  .noa-order-label { margin: 0; font-size: 12px; color: var(--noa-text-faint); }
+  .noa-muted { color: var(--noa-text-muted); font-size: 13px; }
+  .noa-mono {
+    font-family: var(--noa-font-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap;
+    overflow-wrap: anywhere; background: var(--noa-bg-2); border: 1px solid var(--noa-line);
+    border-radius: var(--radius-btn); padding: 10px; max-height: 320px; overflow: auto;
+  }
+  .noa-surface-instance { display: grid; gap: 10px; min-width: 0; }
+  .noa-mcp-body { min-width: 0; }
+  .noa-mcp-fallback {
+    margin: 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--noa-danger) 55%, transparent);
+    border-radius: var(--radius-card); color: var(--noa-danger); font-size: 13px; line-height: 1.5;
+    overflow-wrap: anywhere; background: var(--noa-bg-1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noa-shell *, .noa-shell *::before, .noa-shell *::after,
+  .noa-mcp *, .noa-mcp *::before, .noa-mcp *::after,
+  .noa-preview *, .noa-preview *::before, .noa-preview *::after,
+  .noa-theme-root *, .noa-theme-root *::before, .noa-theme-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

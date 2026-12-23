@@ -13,6 +13,8 @@ const wasmName = 'RELEASE_SYNC.wasm';
 const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 execFileSync(process.execPath, [join(here, 'prepare-quickjs-wasm.mjs')], { cwd: sites, stdio: 'inherit' });
+// Recompile the NOA UI Kit Tailwind entry so the inlined CSS can never be stale.
+execFileSync(process.execPath, [join(here, 'build-css.mjs')], { cwd: sites, stdio: 'inherit' });
 mkdirSync(dist, { recursive: true });
 
 const uiSdk = await build({
@@ -76,6 +78,10 @@ if (!sitesBundle.includes('from "./RELEASE_SYNC.wasm"') || sitesBundle.includes(
 // V5.1: the independent A2UI MCP App host must be part of the real artifact.
 if (!sitesBundle.includes('ui://noa/a2ui/v1.html') || !sitesBundle.includes('noa-a2ui-mcp-host'))
   throw new Error('Sites bundle must contain the independent A2UI MCP App host resource');
+// V5.1 UI polish: the shared NOA UI Kit stylesheet (design tokens + Tailwind
+// utilities) must be inlined into the artifact for both Web and MCP surfaces.
+if (!sitesBundle.includes('--noa-bg-0') || !sitesBundle.includes('noa-theme-light') || !sitesBundle.includes('.noa-overlay'))
+  throw new Error('Sites bundle must inline the compiled NOA UI Kit stylesheet');
 
 console.log(JSON.stringify({
   ok: true,

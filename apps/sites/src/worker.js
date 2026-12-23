@@ -258,12 +258,12 @@ export default {
         if (bearer) {
           // The gate page carries no business data; it exchanges a token for
           // the protected shell (see auth-gate.js). API routes fail closed.
-          if (request.method === 'GET' && (['/world', '/noa', '/library', '/admin', '/'].includes(url.pathname))) return authGateResponse(authGateHtml);
+          if (request.method === 'GET' && (['/world', '/noa', '/library', '/admin', '/ui', '/'].includes(url.pathname))) return authGateResponse(authGateHtml);
           return bearerUnauthorized();
         }
         return json({ error: '需要 Sites 登录' }, 401);
       }
-      if (['/world', '/noa', '/library', '/admin', '/'].includes(url.pathname) && request.method === 'GET')
+      if (['/world', '/noa', '/library', '/admin', '/ui', '/'].includes(url.pathname) && request.method === 'GET')
         return new Response(a2uiWebPage, { headers: pageHeaders });
       if (url.pathname === '/api/tools' && request.method === 'POST') {
         return json(await executeTool(env, owner, await payload(request)));

@@ -28,11 +28,15 @@ export function a2uiMcpAppHtml(appImport) {
 <meta name="noa-mcp-resource" content="${A2UI_MCP_APP_URI}">
 <title>NOA · A2UI</title>
 <style>
+/* Boot/failure fallback only: these two states render before (or instead of)
+   the shared NOA UI Kit stylesheet, so they carry their own token mirrors. */
+:root{color-scheme:dark;--noa-boot-fg:#bdb5df;--noa-boot-bg:#1b1536;--noa-boot-danger:#ff9aa6}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--noa-boot-fg:#4f4a7a;--noa-boot-bg:#ffffff;--noa-boot-danger:#a82f44}}
 html,body{margin:0;padding:0;background:transparent}
 body{font-family:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif}
 #noa-mcp-root{min-height:1px}
-.noa-boot{margin:0;padding:12px;font-size:13px;line-height:1.5;color:#b9b1dc}
-.noa-mcp-fallback{margin:0;padding:12px;border:1px solid #ff92a0;border-radius:12px;color:#ff92a0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.noa-boot{margin:0;padding:12px;font-size:13px;line-height:1.5;color:var(--noa-boot-fg)}
+.noa-mcp-fallback{margin:0;padding:12px;border:1px solid color-mix(in srgb,var(--noa-boot-danger) 55%,transparent);border-radius:16px;color:var(--noa-boot-danger);background:var(--noa-boot-bg);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 </style>
 </head>
 <body>

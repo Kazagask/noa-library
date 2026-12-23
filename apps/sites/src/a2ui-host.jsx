@@ -2,14 +2,19 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {A2uiSurface, MarkdownComponentContext} from '@a2ui/react';
 import {MessageProcessor} from '@a2ui/web_core';
-import {basicCatalog, injectBasicCatalogStyles} from '@a2ui/web_core/catalogs/basic/v1';
+import {injectBasicCatalogStyles} from '@a2ui/web_core/catalogs/basic/v1';
 
 import {browserCore} from './a2ui-visuals.jsx';
+// Official basic catalog (v1) with NOA UI Kit render implementations. The
+// catalog id, schemas, functions and event bindings are unchanged.
+import {basicReactCatalog} from './a2ui-basic.jsx';
 import {createUi, renderViewModel, renderFallback} from './a2ui-view.js';
-import {injectNoaTheme, applyTheme, resolveTheme, readStoredTheme, storeTheme} from './a2ui-theme.js';
+import {injectNoaTheme, applyTheme} from './a2ui-theme.js';
+import {cn, ThemeProvider, ThemeSegmented, Dialog, Toaster, Alert, Button, Select, GlyphIcon, useTheme} from './ui/index.js';
+import {UiPreview} from './ui-preview.jsx';
 
 const roots=new WeakMap();
-const catalogId=basicCatalog.id;
+const catalogId=basicReactCatalog.id;
 
 // ---------------------------------------------------------------------------
 // A2UI wire: host owns lifecycle, data model and action dispatch. Every
@@ -25,7 +30,7 @@ export function Surface({messages,onAction}){
   const actionRef=useRef(onAction);
   actionRef.current=onAction;
   const processor=useMemo(()=>{
-    const p=new MessageProcessor([basicCatalog,browserCore],a=>actionRef.current?.(a));
+    const p=new MessageProcessor([basicReactCatalog,browserCore],a=>actionRef.current?.(a));
     try{p.processMessages(messages);return p;}
     catch(e){p.dispose();throw e;}
   },[messages]);
@@ -39,7 +44,7 @@ class Boundary extends React.Component {
   state={error:null};
   static getDerivedStateFromError(error){return {error};}
   componentDidCatch(error){console.error(error.stack);}
-  render(){return this.state.error?<p role="alert" className="noa-alert is-danger">A2UI 渲染失败：{this.state.error.message}</p>:this.props.children;}
+  render(){return this.state.error?<Alert tone="danger" role="alert">A2UI 渲染失败：{this.state.error.message}</Alert>:this.props.children;}
 }
 
 export function mount(root, element) {
@@ -200,20 +205,19 @@ function useTemplateRuntime(app,scope,setNotice){
 }
 
 function OverlayHost({app,overlay,onClose}){
-  const ref=useRef(null);
-  useEffect(()=>{
-    const d=ref.current;
-    if(overlay&&d&&!d.open)d.showModal();
-    return()=>{if(d?.open)d.close();};
-  },[overlay?.id]);
   if(!overlay)return null;
-  return <dialog ref={ref} className={'noa-overlay '+overlay.mount} aria-label={overlay.label} onClose={onClose}>
-    <div className="noa-overlay-head">
-      <strong>{overlay.label} · {MOUNT_LABEL[overlay.mount]??overlay.mount}</strong>
-      <button type="button" className="noa-icon-btn" aria-label="关闭" onClick={()=>ref.current?.close()}>✕</button>
-    </div>
+  const drawer=overlay.mount==='drawer';
+  return <Dialog
+    key={overlay.id}
+    open
+    variant={drawer?'drawer':'dialog'}
+    label={overlay.label}
+    title={overlay.label+' · '+(MOUNT_LABEL[overlay.mount]??overlay.mount)}
+    closeLabel="关闭"
+    onClose={onClose}
+  >
     <RegisteredSurface app={app} layout={overlay.layout}/>
-  </dialog>;
+  </Dialog>;
 }
 
 function MountedInstances({app,runtime}){
@@ -222,7 +226,7 @@ function MountedInstances({app,runtime}){
     {runtime.instances.map(x=><section key={x.id} className="noa-stack" aria-label={x.label+' '+MOUNT_LABEL[x.mount]}>
       <div className="noa-section-head"><h2>{x.label}</h2><small>{MOUNT_LABEL[x.mount]??x.mount}</small></div>
       <article aria-label={x.label+' '+x.mount}><RegisteredSurface app={app} layout={x.layout}/></article>
-      <div className="noa-inline-actions"><button type="button" className="noa-btn ghost" onClick={()=>runtime.closeInstance(x.id)}>关闭 {x.label}</button></div>
+      <div className="noa-inline-actions"><Button variant="ghost" size="sm" onClick={()=>runtime.closeInstance(x.id)}>关闭 {x.label}</Button></div>
     </section>)}
   </div>;
 }
@@ -340,9 +344,17 @@ function RegisteredSurface({app,layout,preview=false,refreshToken=0}){
         <Surface messages={current.messages} onAction={onAction}/>
       </Boundary>
     </div>
-    {status&&<p role="status" className="noa-alert is-info">{status}</p>}
+    {status&&<Alert tone="info" role="status">{status}</Alert>}
     {receipt&&<p className="noa-order-label" data-noa-receipt={receipt.id}>已提交回执 {receipt.id} · R{receipt.revision}</p>}
-    {failure&&<p role="alert" className="noa-alert is-danger" data-noa-error={failure.kind}>{failure.title}：{failure.detail}{failure.kind!=='rejected'&&failure.kind!=='conflict'?<button type="button" className="noa-btn ghost" disabled={retrying} onClick={retry}>{retrying?'重试中…':'重试读取'}</button>:null}</p>}
+    {failure&&<Alert
+      tone="danger"
+      role="alert"
+      data-noa-error={failure.kind}
+      title={failure.title}
+      action={failure.kind!=='rejected'&&failure.kind!=='conflict'
+        ?<Button variant="default" size="sm" loading={retrying} disabled={retrying} onClick={retry}>{retrying?'重试中…':'重试读取'}</Button>
+        :undefined}
+    >{failure.detail}</Alert>}
     {preview&&<p className="noa-order-label">预览模式 · 仅本机渲染，不写入草稿、不提交业务事务。</p>}
   </div>;
 }
@@ -496,9 +508,9 @@ function WorldPage({app,scope,data,title}){
     return renderViewModel({template:'world.overview',blocks},ui);
   });
   return <section aria-label="世界" className="noa-stack">
-    {error&&<p role="alert" className="noa-alert is-danger">{error}</p>}
+    {error&&<Alert tone="danger" role="alert">{error}</Alert>}
     <Boundary><Surface {...view}/></Boundary>
-    {notice&&<p role="status" className="noa-alert is-info">{notice}</p>}
+    {notice&&<Alert tone="info" role="status">{notice}</Alert>}
     <MountedInstances app={app} runtime={runtime}/>
     <OverlayHost app={app} overlay={runtime.overlay} onClose={runtime.closeOverlay}/>
   </section>;
@@ -674,8 +686,8 @@ function NoaPage({app}){
     return renderViewModel({template:'noa.home',blocks},ui);
   });
   return <section aria-label="诺娅" className="noa-stack">
-    {error&&<p role="alert" className="noa-alert is-danger">{error}</p>}
-    {notice&&<p role="status" className="noa-alert is-success">{notice}</p>}
+    {error&&<Alert tone="danger" role="alert">{error}</Alert>}
+    {notice&&<Alert tone="success" role="status">{notice}</Alert>}
     <Boundary><Surface {...view}/></Boundary>
   </section>;
 }
@@ -933,8 +945,8 @@ function LibraryPage({app,scope,data}){
     return renderViewModel({template:'library.reader',blocks},ui);
   });
   return <section aria-label="图书馆" className="noa-stack">
-    {error&&<p role="alert" className="noa-alert is-danger">{error}</p>}
-    {notice&&<p role="status" className="noa-alert is-success">{notice}</p>}
+    {error&&<Alert tone="danger" role="alert">{error}</Alert>}
+    {notice&&<Alert tone="success" role="status">{notice}</Alert>}
     <Boundary><Surface {...view}/></Boundary>
   </section>;
 }
@@ -1290,8 +1302,8 @@ function AdminPage({app,scope}){
 
   const activeList=data?.kind==='a2ui'?(data.active??[]):[];
   return <section aria-label="管理" className="noa-stack">
-    {error&&<p role="alert" className="noa-alert is-danger">{error}</p>}
-    {notice&&<p role="status" className="noa-alert is-success">{notice}</p>}
+    {error&&<Alert tone="danger" role="alert">{error}</Alert>}
+    {notice&&<Alert tone="success" role="status">{notice}</Alert>}
     <Boundary><Surface {...view}/></Boundary>
     {preview&&<section className="noa-stack" aria-label="模板预览">
       <div className="noa-section-head"><h2>实时渲染预览</h2><small>PREVIEW · 不提交事务</small></div>
@@ -1327,17 +1339,29 @@ const webApp={callServerTool:async input=>{
   return {structuredContent:await response.json()};
 }};
 
-function McpFrame({children,className='',hostTheme=''}){
+function McpThemeFrame({children,className=''}){
+  const {preference,resolved}=useTheme();
   const ref=useRef(null);
-  const [theme,setTheme]=useState('dark');
-  useEffect(()=>{
-    const mq=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: light)'):null;
-    const apply=()=>setTheme(resolveTheme(readStoredTheme(),hostTheme==='light'||hostTheme==='dark'?hostTheme:(mq?.matches?'light':'dark')));
-    apply();mq?.addEventListener?.('change',apply);
-    return()=>mq?.removeEventListener?.('change',apply);
-  },[hostTheme]);
-  useEffect(()=>{applyTheme(ref.current,theme);},[theme]);
-  return <div ref={ref} className={'noa-mcp noa-theme-dark a2ui-dark '+className}>{children}</div>;
+  useEffect(()=>{applyTheme(ref.current,resolved);},[resolved]);
+  return <div
+    ref={ref}
+    className={cn('noa-mcp','noa-theme-'+resolved,'a2ui-'+resolved,className)}
+    data-theme={resolved}
+    data-theme-pref={preference}
+    data-noa-theme-root="mcp"
+  >
+    {children}
+    <Toaster/>
+  </div>;
+}
+
+// MCP App frame: the shared ThemeProvider follows the explicit preference
+// (`starlight` | `daybreak` | `system`), then the MCP Host theme pushed via
+// the App SDK `hostContext`, then the OS colour scheme.
+function McpFrame({children,className='',hostTheme=''}){
+  return <ThemeProvider hostTheme={hostTheme}>
+    <McpThemeFrame className={className}>{children}</McpThemeFrame>
+  </ThemeProvider>;
 }
 
 function mcpResultData(result){
@@ -1418,7 +1442,7 @@ function McpAppHost({app,bind}){
   if(phase==='booting')body=<p role="status" className="noa-muted">正在接收 A2UI 视图…</p>;
   else if(phase==='ready'&&view)body=<section aria-label="世界" className="noa-stack" data-noa-mcp-instance="true">{view.builtin==='a2ui'?<RegisteredSurface app={app} layout={view}/>:<WorldPage app={app} scope={{campaignId:view.campaignId,worldlineId:view.worldlineId}} data={view} title={view.label??''}/>}</section>;
   else if(phase==='history')body=<HistoryReceiptView data={history??{}}/>;
-  else if(phase==='error'||phase==='empty')body=<p role="alert" className="noa-alert is-danger" data-noa-error={failure?.kind??'empty'}><strong>{failure?.title??'读取失败'}</strong>{failure?.detail?'：'+failure.detail:''}</p>;
+  else if(phase==='error'||phase==='empty')body=<Alert tone="danger" role="alert" data-noa-error={failure?.kind??'empty'} title={failure?.title??'读取失败'}>{failure?.detail?<p>{failure.detail}</p>:null}</Alert>;
   return <McpFrame hostTheme={hostTheme} className={'noa-mcp-host a2ui-display-'+displayMode}>
     <div ref={bodyRef} className="noa-mcp-body" data-noa-mcp-phase={phase} data-noa-display-mode={displayMode}>{body}</div>
   </McpFrame>;
@@ -1487,28 +1511,31 @@ function storeScope(scope){
   try{if(scope?.campaignId&&scope?.worldlineId)localStorage.setItem(SCOPE_KEY,JSON.stringify({campaignId:scope.campaignId,worldlineId:scope.worldlineId}));}catch{/* storage unavailable */}
 }
 
+// `/ui` is the unified component preview route (not a fifth business tab: the
+// four visible tabs 世界｜诺娅｜图书馆｜管理 stay unchanged).
+function routeId(){
+  if(location.pathname==='/ui')return 'ui';
+  return tabs.find(t=>t.enabled&&location.pathname==='/'+t.id)?.id??'world';
+}
+
 function WebHost({app}){
-  const initial=tabs.find(t=>t.enabled&&location.pathname==='/'+t.id)?.id??'world';
-  const [tab,setTab]=useState(initial);
+  // An embedding host may expose its theme on the document root; `system`
+  // preference follows it (then the OS colour scheme).
+  const hostTheme=typeof document!=='undefined'?(document.documentElement.dataset.theme??''):'';
+  return <ThemeProvider hostTheme={hostTheme}><WebShell app={app}/></ThemeProvider>;
+}
+
+function WebShell({app}){
+  const {preference:pref, resolved}=useTheme();
+  const [tab,setTab]=useState(routeId);
   const [list,setList]=useState([]);
   const [scope,setScope]=useState({});
   const [data,setData]=useState(null);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [compat,setCompat]=useState(null);
-  const [pref,setPref]=useState(()=>readStoredTheme());
-  const [systemTick,setSystemTick]=useState(0);
   const rootRef=useRef(null);
-  const hostTheme=typeof document!=='undefined'?(document.documentElement.dataset.theme??''):'';
-  const resolved=resolveTheme(pref,hostTheme);
-  useEffect(()=>{
-    const mq=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: light)'):null;
-    if(!mq)return;
-    const fn=()=>setSystemTick(n=>n+1);
-    mq.addEventListener?.('change',fn);
-    return()=>mq.removeEventListener?.('change',fn);
-  },[]);
-  useEffect(()=>{applyTheme(rootRef.current,resolveTheme(pref,hostTheme));},[pref,hostTheme,systemTick]);
+  useEffect(()=>{applyTheme(rootRef.current,resolved);},[resolved]);
   useEffect(()=>{
     let active=true;
     call(app,'worldline_manage',{op:'listCampaigns'}).then(r=>{
@@ -1529,7 +1556,7 @@ function WebHost({app}){
       const c=campaigns.find(x=>x.id===r.active?.campaignId)??campaigns[0];
       if(c)setScope({campaignId:c.id,worldlineId:Array.isArray(c.worldlines)&&c.worldlines.includes(r.active?.worldlineId)?r.active.worldlineId:c.worldlines?.[0]});
     }).catch(e=>{if(active)setError(errText(e));});
-    const pop=()=>setTab(tabs.find(t=>t.enabled&&location.pathname==='/'+t.id)?.id??'world');
+    const pop=()=>setTab(routeId());
     addEventListener('popstate',pop);
     return()=>{active=false;removeEventListener('popstate',pop);};
   },[]);
@@ -1548,41 +1575,51 @@ function WebHost({app}){
     });
     return()=>{active=false;};
   },[scope.campaignId,scope.worldlineId,v5State]);
-  function selectTab(id){if(tabs.some(t=>t.id===id&&t.enabled)){history.pushState(null,'','/'+id);setTab(id);}}
+  function selectTab(id){
+    if(tabs.some(t=>t.id===id&&t.enabled)){history.pushState(null,'','/'+id);setTab(id);}
+  }
   function chooseScope(next){
     if(!next?.campaignId||!next?.worldlineId)return;
     storeScope(next);setNotice('');setCompat(null);setScope({campaignId:next.campaignId,worldlineId:next.worldlineId});
   }
   const scopeKey=scope.campaignId+'/'+scope.worldlineId;
   const validData=!!data&&data?.campaignId===scope.campaignId&&data?.worldlineId===scope.worldlineId;
-  return <div ref={rootRef} className="noa-shell noa-theme-dark a2ui-dark">
+  const themeClass=['noa-theme-'+resolved,'a2ui-'+resolved];
+  if(tab==='ui'){
+    return <div ref={rootRef} className={cn('noa-preview',themeClass)} data-theme={resolved} data-theme-pref={pref} data-noa-theme-root="preview">
+      <UiPreview onExit={()=>selectTab('world')}/>
+      <Toaster/>
+    </div>;
+  }
+  const waiting=<Alert tone="info">等待世界状态…</Alert>;
+  return <div ref={rootRef} className={cn('noa-shell',themeClass)} data-theme={resolved} data-theme-pref={pref} data-noa-theme-root="shell">
     <header className="noa-top">
       <div className="noa-brand">
-        <span className="noa-brand-mark" aria-hidden="true">✦</span>
+        <span className="noa-brand-mark" aria-hidden="true"><GlyphIcon glyph="✦" size={18}/></span>
         <span className="noa-brand-text"><b>NOA</b><small>阿卡夏图书馆</small></span>
       </div>
       <div className="noa-top-actions">
-        <button type="button" className="noa-icon-btn" aria-label={'切换主题 · 当前'+(resolved==='dark'?'深色':'浅色')} onClick={()=>{const next=resolved==='dark'?'light':'dark';storeTheme(next);setPref(next);}}>{resolved==='dark'?'☾':'☀'}</button>
+        <ThemeSegmented/>
       </div>
     </header>
     {(tab==='world'||tab==='library'||tab==='admin')&&<div className="noa-scope" data-noa-scope={scopeKey} data-noa-v5={v5State===true?'enabled':v5State===false?'disabled':'unknown'}>
-      <label>世界<select value={scope.campaignId??''} onChange={e=>{const c=list.find(x=>x.id===e.target.value);if(c)chooseScope({campaignId:c.id,worldlineId:c.worldlines[0]});}}>
-        {!list.length&&<option value="">等待世界列表</option>}{list.map(c=><option key={c.id} value={c.id}>{c.title??c.id}</option>)}</select></label>
-      <label>世界线<select value={scope.worldlineId??''} onChange={e=>chooseScope({campaignId:scope.campaignId,worldlineId:e.target.value})}>{selected?.worldlines.map(w=><option key={w}>{w}</option>)}</select></label>
+      <label>世界<Select value={scope.campaignId??''} onChange={e=>{const c=list.find(x=>x.id===e.target.value);if(c)chooseScope({campaignId:c.id,worldlineId:c.worldlines[0]});}}>
+        {!list.length&&<option value="">等待世界列表</option>}{list.map(c=><option key={c.id} value={c.id}>{c.title??c.id}</option>)}</Select></label>
+      <label>世界线<Select value={scope.worldlineId??''} onChange={e=>chooseScope({campaignId:scope.campaignId,worldlineId:e.target.value})}>{selected?.worldlines.map(w=><option key={w}>{w}</option>)}</Select></label>
     </div>}
     <main className="noa-main">
-      {error&&<p role="alert" className="noa-alert is-danger">{error}</p>}
-      {notice&&<p role="status" className="noa-alert is-info" data-noa-scope-notice="true">{notice}</p>}
-      {compat&&(tab==='world'||tab==='library')&&<div role="status" className="noa-alert is-info" data-noa-compat="v5_required">
-        <strong>当前世界线尚未启用 V5 / A2UI</strong>
+      {error&&<Alert tone="danger" role="alert">{error}</Alert>}
+      {notice&&<Alert tone="info" role="status" data-noa-scope-notice="true">{notice}</Alert>}
+      {compat&&(tab==='world'||tab==='library')&&<Alert tone="info" role="status" data-noa-compat="v5_required" title="当前世界线尚未启用 V5 / A2UI">
         <p>世界 {compat.campaignId} · 世界线 {compat.worldlineId} 仍处于旧模式。系统不会自动初始化或切换存档；请在上方「世界 / 世界线」选择已启用 V5 的存档，或在管理页确认该存档的启用状态。</p>
-      </div>}
-      {tab==='world'&&(validData?<WorldPage key={scopeKey} app={app} data={data} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}} title={selected?.title}/>:compat?null:<p className="noa-alert is-info">等待世界状态…</p>)}
-      {tab==='library'&&(validData?<LibraryPage key={scopeKey} app={app} data={data} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}}/>:compat?null:<p className="noa-alert is-info">等待世界状态…</p>)}
+      </Alert>}
+      {tab==='world'&&(validData?<WorldPage key={scopeKey} app={app} data={data} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}} title={selected?.title}/>:compat?null:waiting)}
+      {tab==='library'&&(validData?<LibraryPage key={scopeKey} app={app} data={data} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}}/>:compat?null:waiting)}
       {tab==='noa'&&<NoaPage app={app}/>}
-      {tab==='admin'&&(scope.campaignId?<AdminPage key={scopeKey} app={app} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}}/>:<p className="noa-alert is-info">等待世界列表…</p>)}
+      {tab==='admin'&&(scope.campaignId?<AdminPage key={scopeKey} app={app} scope={{campaignId:scope.campaignId,worldlineId:scope.worldlineId}}/>:<Alert tone="info">等待世界列表…</Alert>)}
     </main>
-    <nav className="noa-nav" aria-label="底部导航">{tabs.filter(t=>t.enabled).map(t=><button key={t.id} type="button" aria-current={tab===t.id?'page':undefined} onClick={()=>selectTab(t.id)}><span className="noa-nav-ico" aria-hidden="true">{t.icon}</span>{t.label}</button>)}</nav>
+    <nav className="noa-nav" aria-label="底部导航">{tabs.filter(t=>t.enabled).map(t=><button key={t.id} type="button" aria-current={tab===t.id?'page':undefined} onClick={()=>selectTab(t.id)}><span className="noa-nav-ico" aria-hidden="true"><GlyphIcon glyph={t.icon} size={20}/></span>{t.label}</button>)}</nav>
+    <Toaster/>
   </div>;
 }
 export function renderWebShell(root,app=webApp){mount(root,<WebHost app={app}/>);}
