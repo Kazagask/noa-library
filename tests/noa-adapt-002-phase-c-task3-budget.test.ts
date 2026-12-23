@@ -7,7 +7,7 @@ import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, memoryWriteV3 } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 import { SITE_READ_BUDGETS, resolveMaxBytes, finalizeBudget, byteLengthOf } from '../apps/sites/src/response-budget.js';
 
@@ -97,7 +97,7 @@ test('Task 3: state and receipt reads expose bounded UTF-8 payloads', async () =
     assert.ok(byteLengthOf(state.data) <= 400, `${byteLengthOf(state.data)}`);
     assert.equal(state.data.budget.maxBytes, 400);
 
-    const record = await s.call('memory_record', { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', data: { id: 'budget-probe', knownBy: ['*'] }, idempotencyKey: 'BUDGET-PROBE' });
+    const record = await memoryWriteV3(s.db, s.owner, { campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity', data: { id: 'budget-probe', knownBy: ['*'] }, idempotencyKey: 'BUDGET-PROBE' });
     assert.equal(record.ok, true, JSON.stringify(record));
     const receipt = await s.call('event_receipt', { campaignId: 'demo', worldlineId: 'wl-main', lookup: 'BUDGET-PROBE', maxBytes: 1000 });
     assert.equal(receipt.ok, true, JSON.stringify(receipt));

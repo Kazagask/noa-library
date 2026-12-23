@@ -60,7 +60,7 @@ const definitions = {
     description: 'Action 定义管理（所有者）。saveAction 直接保存并启用（expectedRevision 创建=0、编辑=目录 revision）；enableAction/disableAction/deleteAction 切换定义；listActions/readAction 独立回读。最小 Headless 参数示例：program={language:"javascript",source:"globalThis.noaAction={run(ctx){ctx.emit({op:\'set\',path:\'x\',value:1});return {outcome:\'SETTLED\',projection:{value:1}}}};"}；config={rule:{kind:"noa-v4-action-program/v1",params:{},stateScope:{reads:[],writes:["x"]},limits:{rngBudget:0,maxEffects:1},v5:{adapter:"noa-v5-operations/v1",effects:{x:{section:"actors",id:"actor.key",path:"/field"}}}}}。替换实际目标 ID/字段；无需手工 version/digest。可选 config.presentation={mode:"native",instructions:"自然语言"}。',
     properties: {
       campaignId, op: { type: 'string', enum: ['saveAction', 'enableAction', 'disableAction', 'deleteAction', 'listActions', 'readAction'] },
-      actionId: str, expectedRevision: version, config: obj, program: obj, asset: obj, active: bool, version
+      actionId: str, expectedRevision: version, config: obj, program: obj, version
     },
     required: ['campaignId', 'op'], readOnly: false
   },

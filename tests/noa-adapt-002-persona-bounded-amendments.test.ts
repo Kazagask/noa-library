@@ -9,7 +9,7 @@ import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
 import {
-  promoteV3AndActivate, personaLoadV3, memoryRecordV3, memoryRecallV3
+  promoteV3AndActivate, personaLoadV3, memoryWriteV3, memoryRecallV3
 } from '../apps/sites/src/storage-v3.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
@@ -180,7 +180,7 @@ test('P1 legacy inline fixture: no full-history-read-then-truncate, explicit com
 test('GM07 capability: synthetic fixture proves paging, sourceRef, precise continuation, permission and scope isolation', async () => {
   const s = await setup('gm07');
   try {
-    const recorded = await memoryRecordV3(s.db, s.owner, {
+    const recorded = await memoryWriteV3(s.db, s.owner, {
       campaignId: 'demo', worldlineId: 'wl-main', kind: 'episode', idempotencyKey: 'GM07-SYNTHETIC-01',
       data: { id: 'ep-GM07-0001', title: 'synthetic fixture', summary: 'SYNTHETIC-FIXTURE-NOT-FACT', knownBy: ['*'], tags: ['synthetic'] }
     });

@@ -92,13 +92,11 @@ function configOf(actionId: string, version: number, adapted: boolean) {
 
 async function publish(s: any, actionId: string, adapted: boolean) {
   const program = { schema: 'noa-v4-action-program/v1', programId: 'v5.program', version: 1, language: 'javascript', source: SOURCE, digest: sha256(SOURCE) };
-  const asset = {
-    schema: 'noa-v4-ui-asset/v1', assetId: 'v5.panel', version: 1, surface: 'v5.surface',
-    format: 'html-fragment', html: '<section data-noa-surface="v5.surface">结算</section>', bindings: []
-  };
   const config = configOf(actionId, 1, adapted);
   if(adapted){
-    const result=await s.call('action_manage',{campaignId:CAMPAIGN,op:'saveAction',expectedRevision:0,actionId,config,program,asset});
+    // CUTOVER-001 Goddess review: legacy HTML asset registration (`asset` /
+    // config.ui) is retired; V5 Headless Actions bind A2UI templates instead.
+    const result=await s.call('action_manage',{campaignId:CAMPAIGN,op:'saveAction',expectedRevision:0,actionId,config,program});
     assert.equal(result.ok,true,JSON.stringify(result));
   }else{
     for(const [kind,key,value] of [

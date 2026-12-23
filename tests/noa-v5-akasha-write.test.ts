@@ -141,17 +141,15 @@ async function setup(options = {}) {
   const publishProbeAction = async () => {
     const source = `globalThis.noaAction={run(){return {outcome:'APPLIED'};}};`;
     const program = { schema: 'noa-v4-action-program/v1', programId: 'v5b.probe', version: 1, language: 'javascript', source, digest: sha256(source) };
-    const asset = { schema: 'noa-v4-ui-asset/v1', assetId: 'v5b.probe.surface', version: 1, surface: 'v5b.probe.surface', format: 'html-fragment', html: '<section data-noa-surface="v5b.probe.surface"></section>', bindings: [] };
-    const assetDigest = sha256({ ...asset, digest: undefined });
+    // CUTOVER-001 Goddess review: historic unadapted Program probe without a
+    // retired config.ui / HTML asset, so the V5 adaptation fence is what fires.
     const config = {
       schema: 'noa-v4-action-config/v1', actionId: 'v5b.probe', version: 1, campaignId: CAMPAIGN,
-      rule: { kind: 'noa-v4-action-program/v1', program: { programId: program.programId, version: 1, digest: program.digest }, params: {}, stateScope: { reads: [], writes: [] }, limits: { maxEffects: 1 } },
-      ui: { surface: asset.surface, assetId: asset.assetId, assetVersion: 1, assetDigest }
+      rule: { kind: 'noa-v4-action-program/v1', program: { programId: program.programId, version: 1, digest: program.digest }, params: {}, stateScope: { reads: [], writes: [] }, limits: { maxEffects: 1 } }
     };
     // Historical unadapted Action already present before upgrading to FINAL.
     for(const [kind,key,value] of [
       ['v4.action.program',v4IndexKey(CAMPAIGN,program.programId,1),program],
-      ['v4.ui.asset',v4IndexKey(CAMPAIGN,asset.assetId,1),{...asset,digest:assetDigest}],
       ['v4.action.config',v4IndexKey(CAMPAIGN,config.actionId,1),{...config,digest:sha256({...config,digest:undefined})}],
       ['v4.action.active',v4IndexKey(CAMPAIGN,config.actionId),{actionId:config.actionId,version:1,digest:sha256({...config,digest:undefined})}]
     ]) await db.prepare('INSERT INTO noa_v3_index VALUES (?,?,?,?)').bind(OWNER,kind,key,JSON.stringify(value)).run();

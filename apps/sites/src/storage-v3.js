@@ -16,7 +16,6 @@ import { runActionProgram } from './action-program-vm.js';
 import { finalizeBudget, earlyLimit, resolveMaxBytes, PERSONA_DOCUMENT_LIMITS, byteLengthOf, BUDGET_ENVELOPE_RESERVE } from './response-budget.js';
 import { knownByAllows } from '../../../packages/edge/domain.ts';
 import { CHAT_GROUP_FAMILY, CHAT_GROUP_OBJECT_TYPE, deriveChatGroupExtension, listAuthoritativeGroups, queryObjectTypes } from './world-extension-chat-group.js';
-import { INTERACTIVE_UI_ASSET_FORMAT, interactiveHtmlFailure } from './ui-asset-format.js';
 import { A2UI_FORMAT, templateFailure, templateObject, templateMessage, storeTemplate, readTemplate, resolveTemplateQuery } from './a2ui-template.js';
 import { normalizeRule, matchTemplates } from './a2ui-director.js';
 import { READ_QUERY_KIND, executeReadQuery, validateReadQueryRule } from './read-query.js';
@@ -3283,7 +3282,7 @@ export async function archiveImportV3(db, owner, archive, authoritySnapshot = nu
 }
 
 /** V3 记忆写入适配器：只写组件/文档/索引与回执，不加载历史，也不改 V2。 */
-async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
+export async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
   const invalid = requireExplicitScope(input);
   if (invalid) return invalid;
   const authority = await writableAuthority(db, owner, authoritySnapshot);
@@ -3359,6 +3358,17 @@ async function memoryWriteV3(db, owner, input, authoritySnapshot = null) {
 }
 
 export async function memoryRecordV3(db, owner, input, authoritySnapshot = null) {
+  const invalid = requireExplicitScope(input);
+  if (invalid) return invalid;
+  const authority = await writableAuthority(db, owner, authoritySnapshot);
+  if (authority.failure) return authority.failure;
+  const scope = await resolveV3Scope(db, owner, input);
+  if (!scope) return fail('scope_not_found', '指定的 Campaign/世界线不存在或不可访问');
+  // V5 is the only online authority: non-V5 worldlines are read-only shards.
+  // No memory_record write may recreate legacy entities, relations or the
+  // derived chat-group Extension on them.
+  if (!await worldlineV5Enabled(db, owner, scope))
+    return fail('v5_required', '非 V5 世界线禁止写入旧实体、关系与派生 Extension');
   return memoryWriteV3(db, owner, { ...input, op: 'record' }, authoritySnapshot);
 }
 
@@ -3565,7 +3575,6 @@ export async function todoStatusV3(db, owner, input, authoritySnapshot = null) {
 const V4_ACTION_CONFIG_SCHEMA = 'noa-v4-action-config/v1';
 const V4_ACTION_PROGRAM_SCHEMA = 'noa-v4-action-program/v1';
 const V4_ACTION_PROGRAM_KIND = 'noa-v4-action-program/v1';
-const V4_UI_ASSET_SCHEMA = 'noa-v4-ui-asset/v1';
 const V4_INDEX = Object.freeze({
   actionConfig: 'v4.action.config',
   actionActive: 'v4.action.active',
@@ -3781,11 +3790,8 @@ function validateActionConfig(config) {
       }
     }
   }
-  const ui = config.ui;
-  if (Object.hasOwn(config, 'ui') && (!v4Keys(ui, ['surface', 'assetId', 'assetVersion', 'assetDigest'])
-    || !v4Id(ui.surface, 32) || !v4Id(ui.assetId, 64) || !v4Version(ui.assetVersion)
-    || !v4Sha(ui.assetDigest)))
-    return { failure: fail('invalid_arguments', 'ui 引用无效') };
+  if (Object.hasOwn(config, 'ui'))
+    return { failure: fail('v5_legacy_retired', '旧 config.ui 引用已退役，请改用 A2UI 模板治理') };
   if (Object.hasOwn(config, 'presentation')) {
     const presentation = config.presentation;
     if (Object.hasOwn(config, 'ui') || !v4Keys(presentation, ['mode', 'instructions'])
@@ -3798,55 +3804,6 @@ function validateActionConfig(config) {
   if (config.digest !== undefined && config.digest !== digest)
     return { failure: fail('config_digest_mismatch', 'Action 配置摘要不匹配') };
   return { config: { ...config, digest } };
-}
-
-function validateUiAsset(asset) {
-  if (!v4Keys(asset, ['schema', 'assetId', 'version', 'surface', 'format', 'html', 'bindings', 'actions', 'digest']))
-    return { failure: fail('invalid_arguments', 'UI 资产含未知字段或不是对象') };
-  if (asset.schema !== V4_UI_ASSET_SCHEMA) return { failure: fail('invalid_arguments', 'UI 资产 schema 不支持') };
-  if (!v4Id(asset.assetId, 64) || !v4Version(asset.version) || !v4Id(asset.surface, 32))
-    return { failure: fail('invalid_arguments', 'UI 资产标识无效') };
-  const interactive = asset.format === INTERACTIVE_UI_ASSET_FORMAT;
-  if (asset.format !== 'html-fragment' && !interactive)
-    return { failure: fail('invalid_arguments', '仅支持 html-fragment 或 ' + INTERACTIVE_UI_ASSET_FORMAT + ' 资产') };
-  if (interactive) {
-    // REVIEW-009A: opt-in interactive probe format. Still a bounded,
-    // self-contained document; no external code, network or nested frames.
-    const htmlFailure = interactiveHtmlFailure(asset.html);
-    if (htmlFailure) return { failure: fail('invalid_arguments', htmlFailure) };
-    if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
-      || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
-        || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
-      return { failure: fail('invalid_arguments', '交互式 UI 绑定必须是至多 20 个安全投影路径') };
-    if (asset.actions !== undefined && (!Array.isArray(asset.actions) || asset.actions.length > 20
-      || asset.actions.some(action => !isObject(action) || !v4Id(action.id, 32))))
-      return { failure: fail('invalid_arguments', '交互式 UI 操作意图必须是有界声明式条目') };
-  } else {
-    if (typeof asset.html !== 'string' || asset.html.length > 20000 || /<script\b/i.test(asset.html)
-      || /\son[a-z]+\s*=/i.test(asset.html) || /javascript:/i.test(asset.html))
-      return { failure: fail('invalid_arguments', 'UI 资产必须是无脚本的有界 HTML 片段') };
-    if (!Array.isArray(asset.bindings) || asset.bindings.length > 20
-      || asset.bindings.some(binding => !v4Keys(binding, ['id', 'path', 'label'])
-        || !v4Id(binding.id, 32) || !parseProjectPath(binding.path)))
-      return { failure: fail('invalid_arguments', 'UI 绑定必须是至多 20 个安全投影路径') };
-    // Declarative action intents: inert metadata for a trusted host to render as
-    // business operations. They never execute code and never bypass action_execute.
-    if (asset.actions !== undefined && (!Array.isArray(asset.actions) || asset.actions.length > 20
-      || asset.actions.some(action => !v4Keys(action, ['id', 'actionId', 'label', 'params'])
-        || !v4Id(action.id, 32) || !v4Id(action.actionId, 64)
-        || (action.label !== undefined && (typeof action.label !== 'string' || action.label.length > 120))
-        || (action.params !== undefined && (!isObject(action.params)
-          || Object.keys(action.params).length > 16
-          || Object.entries(action.params).some(([key, value]) => !v4Id(key, 32)
-            || !['string', 'number', 'boolean'].includes(typeof value)
-            || (typeof value === 'string' && value.length > 256)))))))
-      return { failure: fail('invalid_arguments', 'UI 操作意图必须是至多 20 个声明式条目') };
-    if (Array.isArray(asset.actions) && new Set(asset.actions.map(action => action.id)).size !== asset.actions.length)
-      return { failure: fail('invalid_arguments', 'UI 操作意图 id 不得重复') };
-  }
-  const digest = v4Digest({ ...asset, digest: undefined });
-  if (asset.digest !== undefined && asset.digest !== digest) return { failure: fail('asset_digest_mismatch', 'UI 资产摘要不匹配') };
-  return { asset: { ...asset, digest } };
 }
 
 /** Read-only active/exact UI asset lookup, shared by action_manage.readAsset. */
@@ -4037,6 +3994,7 @@ async function manageCurrentAction(db, owner, input, authoritySnapshot) {
   if(!v4Id(actionId,64)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
     return fail('invalid_arguments','需要 actionId 与 expectedRevision（创建为 0）');
   if(!await hasV5Campaign(db,owner,campaignId)) return fail('v5_required','仅 V5 Campaign 支持直接编辑');
+  if(input.asset!==undefined)return fail('invalid_arguments','旧 asset 注册参数已退役');
   const authority=await writableAuthority(db,owner,authoritySnapshot); if(authority.failure)return authority.failure;
   const key=v4IndexKey(campaignId,actionId);
   const prior=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.actionActive,key).first();
@@ -4064,24 +4022,22 @@ async function manageCurrentAction(db, owner, input, authoritySnapshot) {
       raw.rule={...raw.rule,program:{programId:actionId,version,digest:program.digest}};
       inserts.push([V4_INDEX.actionProgram,v4IndexKey(campaignId,actionId,version),program]);
     }
-    if(input.asset!==undefined){
-      if(!isObject(input.asset))return fail('invalid_arguments','asset 必须是对象');
-      const {digest:ignoredAsset,...assetBody}=input.asset;
-      const checked=validateUiAsset({...assetBody,schema:V4_UI_ASSET_SCHEMA,assetId:actionId,version});
-      if(checked.failure)return checked.failure;
-      const asset=checked.asset;
-      raw.ui={surface:asset.surface,assetId:actionId,assetVersion:version,assetDigest:asset.digest};
-      inserts.push([V4_INDEX.uiAsset,v4IndexKey(campaignId,actionId,version),asset]);
-    }
     const checked=validateActionConfig(raw); if(checked.failure)return checked.failure;
     const config=checked.config;
     if(input.program===undefined){const r=await resolveActionProgram(db,owner,campaignId,config);if(r.failure)return r.failure;}
-    if(input.asset===undefined){const r=await resolveActionUiAsset(db,owner,campaignId,config);if(r.failure)return r.failure;}
     if(config.rule.kind!==READ_QUERY_KIND&&config.rule.v5?.adapter!=='noa-v5-operations/v1')
       return fail('v5_action_adaptation_required','须声明 V5 operations 适配');
     inserts.push([V4_INDEX.actionConfig,v4IndexKey(campaignId,actionId,version),config]);
-    next={actionId,version,digest:config.digest,surface:config.ui?.surface,definitionRevision:actual+1,enabled:input.active!==false,at};
+    next={actionId,version,digest:config.digest,definitionRevision:actual+1,enabled:true,at};
   }else{
+    if(op==='enableAction'){
+      // Historical Actions may still carry a config.ui pointer to a legacy HTML
+      // Asset; re-enabling them would revive the retired HTML runtime.
+      if(current?.surface)return fail('v5_legacy_retired','旧 HTML Asset Action 不可重新启用');
+      const cfgRow=await q(db,'SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?',owner,V4_INDEX.actionConfig,v4IndexKey(campaignId,actionId,current?.version)).first();
+      const cfg=cfgRow?decode(cfgRow.value):null;
+      if(cfg?.ui!==undefined)return fail('v5_legacy_retired','旧 HTML Asset Action 不可重新启用');
+    }
     next.enabled=op==='enableAction';
     if(op==='deleteAction')next.deleted=true;
   }
@@ -4281,6 +4237,7 @@ export async function actionQueryV3(db, owner, input) {
   const resolved = await resolveActiveActionConfig(db, owner, input.campaignId, input.actionId);
   if (resolved.failure) return resolved.failure;
   const config = resolved.config;
+  if (config.ui !== undefined) return fail('v5_legacy_retired', '旧 HTML Asset Action 已退役');
   if (config.campaignId !== input.campaignId || config.actionId !== input.actionId)
     return fail('scope_mismatch', 'Action 配置作用域不一致');
   if (config.rule?.kind !== READ_QUERY_KIND)
@@ -4316,6 +4273,11 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   if (authority.failure) return authority.failure;
   mark = markProfile(profile, 'authorityCheck', mark);
   const { campaignId, worldlineId, actionId, idempotencyKey, params } = input;
+  // V5 is the only online authority: non-V5 worldlines are read-only shards.
+  // Fence every execution path (including Headless Actions without uiBinding)
+  // before any idempotency lookup, state rebuild or effects application.
+  if (!await worldlineV5Enabled(db, owner, { campaignId, worldlineId }))
+    return fail('v5_required', '目标世界线未启用 V5，禁止 Action 执行');
   const txKey = scopedTxKey(campaignId, worldlineId, idempotencyKey);
   const prior = await priorTx(db, owner, txKey, legacyTxKey(worldlineId, idempotencyKey), { campaignId, worldlineId });
   if (prior?.error) return prior.error;
@@ -4352,6 +4314,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   const resolved = await resolveActiveActionConfig(db, owner, campaignId, actionId);
   if (resolved.failure) return resolved.failure;
   const config = resolved.config;
+  if (config.ui !== undefined) return fail('v5_legacy_retired', '旧 HTML Asset Action 已退役');
   mark = markProfile(profile, 'configLoad', mark);
   // These reads have no data dependency on one another. On D1 they can overlap;
   // error precedence is still applied in the original order below.
@@ -4383,6 +4346,7 @@ export async function actionExecuteV3(db, owner, input, options = {}) {
   // V5 worldlines have one write surface: state_commit/event_commit operations.
   // Only an explicitly adapted Program may translate its effects into V5
   // operations inside this same atomic batch; everything else stays fenced.
+  if (state.v5 === undefined) return fail('v5_required', '目标世界线缺少 V5 权威状态');
   const v5Adapter = state.v5 !== undefined ? config.rule.v5?.adapter : null;
   if (state.v5 !== undefined && v5Adapter !== 'noa-v5-operations/v1')
     return fail('v5_action_adaptation_required', 'V5 世界线禁止未适配的 Action Program 执行');

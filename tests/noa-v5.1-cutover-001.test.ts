@@ -8,7 +8,7 @@ import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, v4IndexKey } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 import { RETIRED_MCP_TOOLS, tools as TOOLS } from '../apps/sites/src/tools.js';
 import { RETIRED_ROUTES } from '../apps/sites/src/authority-matrix.js';
@@ -26,7 +26,7 @@ const TOOL_NAMES = [
   'director_query', 'ui_view', 'persona_manage'
 ];
 
-async function setup() {
+async function setup(withLegacyWorldline = false) {
   const dir = mkdtempSync(join(tmpdir(), 'noa-v51-cutover-'));
   const db = new D1Sqlite(join(dir, 'state.sqlite'));
   applyMigrations(db, SITES);
@@ -51,9 +51,19 @@ async function setup() {
     v5: { enabled: true, migrationId: 'fixture-cutover-001', enabledAtRevision: REVISION }
   };
   // Keep the legacy demo worldline alongside the V5 worldline to prove isolation.
+  const lines: Record<string, any> = { [WL]: base };
+  if (withLegacyWorldline) {
+    // Mixed Campaign: one V5 worldline and one non-V5 worldline share a campaignId.
+    const legacy = structuredClone(document.campaigns.demo.lines['wl-main']);
+    legacy.manifest = { ...legacy.manifest, id: CAMPAIGN, title: '旧世界线', campaignId: CAMPAIGN, worldlineId: 'wl-legacy' };
+    delete legacy.manifest.v5;
+    legacy.working = { ...legacy.working, campaignId: CAMPAIGN, worldlineId: 'wl-legacy' };
+    legacy.state = { ...legacy.state, campaignId: CAMPAIGN, worldlineId: 'wl-legacy' };
+    lines['wl-legacy'] = legacy;
+  }
   document.campaigns = {
     demo: document.campaigns.demo,
-    [CAMPAIGN]: { manifest: base.manifest, lines: { [WL]: base } }
+    [CAMPAIGN]: { manifest: base.manifest, lines }
   };
   await promoteVault(db, OWNER, { dryRun: false }, null, document);
   const activated = await promoteV3AndActivate(db, OWNER, document, { frozen: false });
@@ -653,4 +663,110 @@ test('CUT-08 no Undo/Redo, legacy compat or fallback public API exists', async t
   }
   assert.match(hostSource, /a2ui_manage/);
   assert.match(hostSource, /data-noa-actions-disabled|disabledAttr/);
+});
+
+// ---------------------------------------------------------------------------
+// 9. Goddess review: mixed Campaign fences every non-V5 / legacy HTML write path
+// ---------------------------------------------------------------------------
+test('CUT-09 mixed Campaign: non-V5 worldline and legacy HTML Asset write paths fail with zero state change', async t => {
+  const s = await setup(true);
+  t.after(s.close);
+  const mixedScope = { campaignId: CAMPAIGN, worldlineId: 'wl-legacy' };
+  const v5Scope = { campaignId: CAMPAIGN, worldlineId: WL };
+
+  // The same Campaign really contains both a V5 worldline and a non-V5 worldline.
+  assert.equal((await s.call('state_read', { ...mixedScope, section: 'manifest' })).ok, true);
+  const legacyV5View = await s.call('state_read', { ...mixedScope, section: 'actors', view: 'list' });
+  assert.equal(legacyV5View.ok, false);
+  assert.equal(legacyV5View.code, 'invalid_arguments');
+
+  // An adapted Headless Action is active for the whole Campaign.
+  await saveTrainAction(s);
+  const legacyRevision = (await s.row('SELECT revision FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? AND worldline_id=?', OWNER, CAMPAIGN, 'wl-legacy')).revision;
+
+  // Seed a historical read-only archive: a disabled Action with config.ui and an
+  // old HTML Asset (the exact shape the retired registration path used to write).
+  const legacyAsset = { schema: 'noa-v4-ui-asset/v1', assetId: 'legacy.asset', version: 1, surface: 'legacy.surface', format: 'html-fragment', html: '<section>旧资产</section>', bindings: [] };
+  const legacyConfig = { schema: 'noa-v4-action-config/v1', actionId: 'legacy.html', version: 1, campaignId: CAMPAIGN, digest: 'old-digest',
+    ui: { surface: 'legacy.surface', assetId: 'legacy.asset', assetVersion: 1, assetDigest: 'old-digest' },
+    rule: { kind: 'noa-v4-action-program/v1', program: { programId: 'legacy.program', version: 1, digest: 'old-digest' }, params: {}, stateScope: { reads: [], writes: [] }, limits: { rngBudget: 0, maxEffects: 1 } } };
+  const idx = (kind: string, key: string, value: any) => s.db.prepare('INSERT OR REPLACE INTO noa_v3_index VALUES (?,?,?,?)').bind(OWNER, kind, key, JSON.stringify(value)).run();
+  await idx('v4.ui.asset', v4IndexKey(CAMPAIGN, 'legacy.asset', 1), legacyAsset);
+  await idx('v4.action.config', v4IndexKey(CAMPAIGN, 'legacy.html', 1), legacyConfig);
+  await idx('v4.action.active', v4IndexKey(CAMPAIGN, 'legacy.html'), { actionId: 'legacy.html', version: 1, digest: 'old-digest', surface: 'legacy.surface', enabled: false, definitionRevision: 1 });
+
+  const snapshot = async () => JSON.stringify({
+    revs: (await s.db.prepare('SELECT worldline_id,revision,memory_revision,rng_cursor,state_hash FROM noa_v3_revision WHERE owner_id=? AND campaign_id=? ORDER BY worldline_id').bind(OWNER, CAMPAIGN).all()).results,
+    head: await s.db.prepare('SELECT version FROM noa_v3_head WHERE owner_id=?').bind(OWNER).first(),
+    counts: await s.db.prepare(`SELECT
+      (SELECT count(*) FROM noa_v3_index WHERE owner_id=?) AS idx,
+      (SELECT count(*) FROM noa_v3_collection_item WHERE owner_id=?) AS items,
+      (SELECT count(*) FROM noa_v3_doc WHERE owner_id=?) AS docs,
+      (SELECT count(*) FROM noa_v3_event WHERE owner_id=?) AS events,
+      (SELECT count(*) FROM noa_v3_tx WHERE owner_id=?) AS tx,
+      (SELECT count(*) FROM noa_v3_adjacency WHERE owner_id=?) AS adj`).bind(OWNER, OWNER, OWNER, OWNER, OWNER, OWNER).first(),
+    legacyActive: await s.db.prepare('SELECT value FROM noa_v3_index WHERE owner_id=? AND kind=? AND key=?').bind(OWNER, 'v4.action.active', v4IndexKey(CAMPAIGN, 'legacy.html')).first()
+  });
+  const before = await snapshot();
+
+  // 1. Headless Action on the non-V5 worldline is fenced before any effects.
+  const headless = await s.call('action_execute', { ...mixedScope, actionId: 'cutover.train', expectedRevision: legacyRevision, params: { amount: 1 }, idempotencyKey: 'CUT-LEGACY-HEADLESS' });
+  assert.equal(headless.ok, false);
+  assert.equal(headless.code, 'v5_required');
+
+  // 2. memory_record on the non-V5 worldline cannot recreate entities, relations
+  //    or the derived chat-group Extension (episodes are fenced too).
+  for (const [kind, data] of [
+    ['entity', { id: 'legacy.entity', name: '旧实体', knownBy: ['*'] }],
+    ['relation', { subject: 'legacy.entity', predicate: 'knows', object: 'actor.a', knownBy: ['*'] }],
+    ['episode', { id: 'legacy.episode', summary: '旧情景', knownBy: ['*'] }]
+  ] as const) {
+    const denied = await s.call('memory_record', { ...mixedScope, kind, data, idempotencyKey: 'CUT-LEGACY-MEM-' + kind });
+    assert.equal(denied.ok, false, kind + ': ' + JSON.stringify(denied));
+    assert.equal(denied.code, 'v5_required', kind);
+  }
+  // V5 worldlines keep their existing episode-only memory policy.
+  const v5Entity = await s.call('memory_record', { ...v5Scope, kind: 'entity', data: { id: 'v5.entity', knownBy: ['*'] }, idempotencyKey: 'CUT-V5-ENTITY' });
+  assert.equal(v5Entity.ok, false);
+  assert.equal(v5Entity.code, 'v5_legacy_retired');
+
+  // 3. action_manage: old asset registration parameter and config.ui are refused.
+  const oldAssetParam = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'saveAction', actionId: 'cutover.old-asset', expectedRevision: 0, config: makeConfig({ section: 'actors', id: 'actor.a', path: '/training' }), program: { language: 'javascript', source: 'globalThis.noaAction={run(ctx){return {outcome:"SETTLED"}}};' }, asset: legacyAsset });
+  assert.equal(oldAssetParam.ok, false);
+  assert.equal(oldAssetParam.code, 'invalid_arguments');
+  assert.ok(oldAssetParam.details.some((line: string) => line.includes('$.asset')));
+  const oldUiRef = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'saveAction', actionId: 'cutover.old-ui', expectedRevision: 0, config: makeConfig({ section: 'actors', id: 'actor.a', path: '/training' }, { ui: legacyConfig.ui }), program: { language: 'javascript', source: 'globalThis.noaAction={run(ctx){return {outcome:"SETTLED"}}};' } });
+  assert.equal(oldUiRef.ok, false);
+  assert.equal(oldUiRef.code, 'v5_legacy_retired');
+
+  // 4. Old HTML Asset registration / re-enable paths cannot revive the legacy runtime.
+  const reenable = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'enableAction', actionId: 'legacy.html', expectedRevision: 1 });
+  assert.equal(reenable.ok, false);
+  assert.equal(reenable.code, 'v5_legacy_retired');
+
+  // 5. Historical assets remain readable as a read-only archive.
+  const archive = await s.adminAs(OWNER, { action: 'export_actions' });
+  assert.equal(archive.status, 200);
+  assert.equal(archive.json.totalCounts.assets, 1, 'historical HTML asset stays in the read-only archive');
+  const readHistorical = await s.call('action_manage', { campaignId: CAMPAIGN, op: 'readAction', actionId: 'legacy.html', version: 1 });
+  assert.equal(readHistorical.ok, true);
+  assert.equal(readHistorical.data.record.ui.surface, 'legacy.surface');
+  assert.equal(readHistorical.data.active.enabled, false);
+
+  // An already-enabled legacy Action is still fenced by execution/query config.ui checks.
+  const enabledPointer = { actionId: 'legacy.html', version: 1, digest: 'old-digest', surface: 'legacy.surface', enabled: true, definitionRevision: 1 };
+  await idx('v4.action.active', v4IndexKey(CAMPAIGN, 'legacy.html'), enabledPointer);
+  const legacyExec = await s.call('action_execute', { ...v5Scope, actionId: 'legacy.html', expectedRevision: REVISION, params: {}, idempotencyKey: 'CUT-LEGACY-EXEC' });
+  assert.equal(legacyExec.ok, false);
+  assert.equal(legacyExec.code, 'v5_legacy_retired');
+  const legacyQuery = await s.call('action_query', { ...v5Scope, actionId: 'legacy.html', params: {} });
+  assert.equal(legacyQuery.ok, false);
+  assert.equal(legacyQuery.code, 'v5_legacy_retired');
+  const activateHtml = await s.call('a2ui_manage', { campaignId: CAMPAIGN, op: 'activateA2ui', surface: 'legacy.surface', assetId: 'legacy.asset', version: 1, expectedDigest: null });
+  assert.equal(activateHtml.ok, false);
+  assert.equal(activateHtml.code, 'ui_asset_format');
+  await idx('v4.action.active', v4IndexKey(CAMPAIGN, 'legacy.html'), { ...enabledPointer, enabled: false });
+
+  // Revision, memory, RNG, stateHash, head and transaction records are untouched.
+  assert.equal(await snapshot(), before);
 });

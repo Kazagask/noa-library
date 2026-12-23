@@ -7,7 +7,7 @@ import '../apps/sites/src/shared-hash.ts';
 import { D1Sqlite, applyMigrations } from '../apps/sites/test/d1-sqlite.mjs';
 import { initialVault } from '../apps/sites/src/vault.js';
 import { promoteVault } from '../apps/sites/src/storage-v2.js';
-import { promoteV3AndActivate, memoryRecallV3 } from '../apps/sites/src/storage-v3.js';
+import { promoteV3AndActivate, memoryRecallV3, memoryWriteV3 } from '../apps/sites/src/storage-v3.js';
 import worker from '../apps/sites/src/worker.js';
 
 const SITES = join(process.cwd(), 'apps', 'sites');
@@ -37,7 +37,7 @@ async function setup() {
 test('Task 5: alias and event resolution return provenance and sourceRefs', async () => {
   const s = await setup();
   try {
-    const record = await s.call('memory_record', {
+    const record = await memoryWriteV3(s.db, s.owner, {
       campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity',
       data: { id: 'person.alias-target', name: '别名目标', aliases: ['别名-甲', 'ALIAS-B'], sourceEventId: 'evt-alias-001', knownBy: ['*'] },
       idempotencyKey: 'TASK5-ALIAS'
@@ -67,7 +67,7 @@ test('Task 5: deterministic cursor is stable across pages and rejects stale stat
   const s = await setup();
   try {
     for (let i = 0; i < 5; i++) {
-      const r = await s.call('memory_record', {
+      const r = await memoryWriteV3(s.db, s.owner, {
         campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity',
         data: { id: `cursor-entity-${i}`, name: `游标实体${i}`, knownBy: ['*'] },
         idempotencyKey: `TASK5-CURSOR-${i}`
@@ -87,7 +87,7 @@ test('Task 5: deterministic cursor is stable across pages and rejects stale stat
     assert.equal(second.data.hits.some((row: any) => idsFirst.includes(row.id)), false);
 
     // A memory write advances memoryRevision; the old cursor must fail closed.
-    const mutation = await s.call('memory_record', {
+    const mutation = await memoryWriteV3(s.db, s.owner, {
       campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity',
       data: { id: 'cursor-mutation', name: '游标实体突变', knownBy: ['*'] },
       idempotencyKey: 'TASK5-CURSOR-MUTATION'
@@ -114,7 +114,7 @@ test('Task 5: keyword miss is reported as coverage, not as absence of history', 
 test('Task 5: bounded compatibility fallback is labelled and still scoped', async () => {
   const s = await setup();
   try {
-    const record = await s.call('memory_record', {
+    const record = await memoryWriteV3(s.db, s.owner, {
       campaignId: 'demo', worldlineId: 'wl-main', kind: 'entity',
       data: { id: 'attribute-only', name: '属性实体', attributes: { hiddenNote: 'ATTRIBUTE-ONLY-TEXT' }, knownBy: ['*'] },
       idempotencyKey: 'TASK5-ATTR'
